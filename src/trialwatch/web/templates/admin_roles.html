@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% block title %}Roles · TrialWatch{% endblock %}
 {% block content %}
 <h1>Roles and actions</h1>
 <p class="sub">Who may do what. "public" is anyone not signed in.</p>
-<div class="table-wrap"><table class="chart">
+{% call data_table(class="chart") %}
   <tr><th>Action</th><th>What it lets you do</th>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr>
   {% for action in chart %}
   <tr>
@@ -14,5 +15,5 @@
     {% endfor %}
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endblock %}

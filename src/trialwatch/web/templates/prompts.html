@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Prompts · TrialWatch{% endblock %}
 {% block content %}
@@ -16,7 +17,7 @@
 
 <h2>Used by check runs</h2>
 {% if uses %}
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Prompt</th><th>Text (sha256)</th><th class="num">Runs</th><th>Last used</th><th></th></tr>
   {% for use in uses %}{% set key = use.prompt_sha256.hex() %}
   <tr>
@@ -27,6 +28,6 @@
     <td class="small"><details><summary>text</summary><pre>{{ used_texts[key] }}</pre></details></td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No check runs yet.</p>{% endif %}
 {% endblock %}

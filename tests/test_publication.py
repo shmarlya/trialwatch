@@ -129,7 +129,7 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
     # staff still see the workflow, not the public table
     moderator = signed_in_client(app_conn, "moderator")
     staff_home = moderator.get("/").text
-    assert "So far" in staff_home and 'class="checked-trials' not in staff_home
+    assert "So far" in staff_home and 'checked-trials' not in staff_home
 
 
 def test_a_judgement_with_an_error_is_not_published(app_conn, trial):

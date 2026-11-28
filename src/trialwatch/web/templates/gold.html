@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table, filter_bar, filter_text, filter_select %}
 {% from "macros.html" import label, part, outcome %}
 {% block title %}Gold datasets · TrialWatch{% endblock %}
 {% block content %}
@@ -8,21 +9,14 @@
 {% if not dataset %}
 <p class="muted">No gold datasets yet. Build one with <code>trialwatch gold build bruckner</code>.</p>
 {% else %}
-<form class="search" method="get" action="/gold">
-  <select name="dataset">{% for ref in refs %}<option value="{{ ref }}" {% if ref == dataset.ref %}selected{% endif %}>{{ ref }}</option>{% endfor %}</select>
-  <input type="text" name="q" value="{{ q }}" placeholder="Search identifiers, titles, comments, details">
-  <select name="label">
-    <option value="">any gold label</option>
-    {% for value in dataset.labels %}<option value="{{ value }}" {% if label_filter == value %}selected{% endif %}>gold: {{ value }}</option>{% endfor %}
-    <option value="none" {% if label_filter == "none" %}selected{% endif %}>gold: no label</option>
-  </select>
-  <select name="reviewers">
-    <option value="">any reviewers</option>
-    <option value="disagreed" {% if reviewers == "disagreed" %}selected{% endif %}>reviewers disagreed</option>
-  </select>
-  <select name="ours">{% for value, text in ours_filters.items() %}<option value="{{ value }}" {% if ours == value %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
-  <button>Search</button>
-</form>
+{% set gold_options = [] %}{% for value in dataset.labels %}{% set _ = gold_options.append((value, "gold: " ~ value)) %}{% endfor %}{% set _ = gold_options.append(("none", "gold: no label")) %}
+{% call filter_bar("/gold", active=(q or label_filter or reviewers or ours)) %}
+  {{ filter_select("dataset", refs, dataset.ref, label="Dataset") }}
+  {{ filter_text("q", q, "Search identifiers, titles, comments, details") }}
+  {{ filter_select("label", gold_options, label_filter, any="any gold label", label="Gold label") }}
+  {{ filter_select("reviewers", [("disagreed", "reviewers disagreed")], reviewers, any="any reviewers", label="Reviewers") }}
+  {{ filter_select("ours", ours_filters.items() | list, ours, label="Ours") }}
+{% endcall %}
 
 <div class="grid">
   <div class="panel">
@@ -47,7 +41,13 @@
 </div>
 
 <p class="small muted">{{ rows | length }} shown</p>
-<div class="table-wrap"><table>
+{% set gold_legend = [
+  ("Gold label", "The hand-checked verdict: full or not full; empty when the reviewers had no results document."),
+  ("participants · outcomes · cancelled", "The reviewers' answers to the three questions: yes, no, or ? (not answered)."),
+  ("Reviewers", "How many read the item; disagreed when their first answers differed."),
+  ("Ours", "Our newest finished judgement of the trial, with its run; not synced, or not checked yet."),
+  ("Compared", "agree, disagree, or ours open (we left it undecided); set aside when we read newer documents; false accusation when we said not full and they said full.")] %}
+{% call data_table(legend=gold_legend) %}
   <tr><th>Item</th><th>Title</th><th>Gold label</th>{% for name in dataset.parts %}<th>{{ name }}</th>{% endfor %}<th>Reviewers</th><th>Ours</th><th>Compared</th></tr>
   {% for row in rows %}
   <tr>
@@ -65,6 +65,6 @@
   {% else %}
   <tr><td colspan="{{ 6 + dataset.parts | length }}" class="muted">Nothing matches.</td></tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endif %}
 {% endblock %}

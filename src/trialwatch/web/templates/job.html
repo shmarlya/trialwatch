@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Job {{ job.id }} · TrialWatch{% endblock %}
 {% block content %}
@@ -52,7 +53,7 @@
   <button class="small">Transfer all {{ failed | selectattr("redo") | list | length }} again</button>
 </form>
 {% endif %}
-<div class="table-wrap"><table class="failed">
+{% call data_table(class="failed") %}
   <tr><th>Trial</th><th>What went wrong</th><th></th></tr>
   {% for item in failed %}
   <tr>
@@ -70,7 +71,7 @@
     </div></td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endif %}
 
 <h2 id="lines">Lines <span class="muted small">({{ line_total }}{% if problems %} that say something went wrong{% endif %})</span></h2>

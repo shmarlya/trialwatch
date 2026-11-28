@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import label, part, outcome, when %}
 {% block title %}{{ item.key }} · {{ dataset.ref }} · TrialWatch{% endblock %}
 {% block content %}
@@ -64,7 +65,7 @@
 
 <h2>Reviewers</h2>
 {% if reviewers_disagreed %}<p class="small"><span class="badge undecided">disagreed</span> the reviewers answered some part differently{% if item.reviewers_agreed %}, then agreed{% endif %}.</p>{% endif %}
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Reviewer</th>{% for name in dataset.parts %}<th>{{ name }}</th>{% endfor %}<th>Asked for a check</th><th>Comment</th></tr>
   {% for review in item.reviews %}
   <tr><td>{{ review.reviewer }}</td>
@@ -72,14 +73,14 @@
     <td class="small">{% if review.asked_to_check %}yes{% elif review.asked_to_check is sameas false %}no{% else %}—{% endif %}</td>
     <td class="small">{{ review.comment or "" }}</td></tr>
   {% else %}<tr><td colspan="{{ 3 + dataset.parts | length }}" class="muted">No reviews for this item.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 
 <h2>Ours</h2>
 {% if trial_id is none %}
 <p class="muted">Not in our database, so not checked.</p>
 {% else %}
 <p class="small muted">Our judgements under {{ dataset.requirements }}, newest first. Our documents may differ from the reviewers'.</p>
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Run</th><th>Ours</th>{% for name in dataset.parts %}<th>{{ name }}</th>{% endfor %}<th>Label</th></tr>
   {% for judgement, comparison in compared %}
   <tr>
@@ -89,15 +90,15 @@
     <td>{% if comparison %}{{ outcome(comparison.label) }}{% if comparison.false_accusation %} <span class="flag">false accusation</span>{% endif %}{% else %}<span class="muted" title="Read a newer document than the reviewers">set aside</span>{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="{{ 3 + dataset.parts | length }}" class="muted">Not checked yet under {{ dataset.requirements }}.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 <h3>Our documents for this trial</h3>
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Kind</th><th>Title</th><th>Version</th><th>Fetched</th></tr>
   {% for document in documents %}
   <tr><td class="small">{{ document.kind_label }}</td><td class="small"><a href="/files/{{ document.sha256.hex() }}">{{ document.title or "untitled" }}</a></td>
     <td class="small">{{ document.version }}{% if document.versions > 1 %} <span class="muted">({{ document.versions }} versions)</span>{% endif %}</td>
     <td class="small">{{ when(document.fetched_at) }}</td></tr>
   {% else %}<tr><td colspan="4" class="muted">No documents.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 {% endif %}
 {% endblock %}

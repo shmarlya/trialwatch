@@ -158,8 +158,10 @@ def _version_dir(root: Path, ref: str) -> Path:
     # A ref is exactly "<name>/<version>": nothing else may reach outside the gold folder
     if len(pieces) != 2 or not _plain_name(pieces[0]) or not _plain_name(pieces[1]):
         raise FileNotFoundError(f"no gold dataset {ref!r}")
-    version_dir = root / pieces[0] / pieces[1]
-    if not (version_dir / DATASET_FILE).is_file():
+    base = root.resolve()
+    version_dir = (base / pieces[0] / pieces[1]).resolve()
+    # and, resolved, it is inside the gold folder (a link elsewhere is refused too)
+    if not version_dir.is_relative_to(base) or not (version_dir / DATASET_FILE).is_file():
         raise FileNotFoundError(f"no gold dataset {ref!r}")
     return version_dir
 

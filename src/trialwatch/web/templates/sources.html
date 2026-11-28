@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Sources · TrialWatch{% endblock %}
 {% block content %}
@@ -6,7 +7,7 @@
 <p class="sub">Where trials come from.</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Source</th><th>Adapter</th><th class="num">Listed</th><th class="num">Not transferred</th>
       <th class="num">Complete</th><th class="num">Stale</th><th class="num">Failed</th><th class="num">No longer listed</th>
       <th>List synced</th><th>Last transfer</th></tr>
@@ -24,7 +25,7 @@
     <td class="small">{{ when(row.last_transferred) }}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 
 {% if free_adapters and can("source.register") %}
 <h2>Register a source</h2>

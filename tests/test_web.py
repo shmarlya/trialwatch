@@ -75,7 +75,7 @@ def test_only_requests_addressed_to_this_machine_are_answered(monkeypatch):
 def test_pages_carry_the_brand_and_its_styles_are_served(admin_client):
     client = TestClient(web.app)
     page = client.get("/login").text
-    assert '<img src="/static/logo.svg"' in page and 'href="/static/brand.css"' in page
+    assert '<img src="/static/logo.svg"' in page and 'href="/static/brand.css?v=' in page
     staff_page = admin_client.get("/requirements").text
     assert '<a href="/requirements" aria-current="page">Requirements</a>' in staff_page
     for name, kind in (("brand.css", "text/css"), ("components.css", "text/css"), ("logo.svg", "image/svg+xml"),
@@ -318,10 +318,10 @@ def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their
     public = TestClient(web.app)
     home = public.get("/").text
     assert 'action="/find"' in home and "Last scheduled run" in home and "Spent on AI so far" in home
-    assert 'class="checked-trials' not in home and 'id="by-country"' not in home
+    assert 'checked-trials' not in home and 'id="by-country"' not in home
     assert '<a href="/checked">Checked trials</a>' in home and 'href="/faq"' in home
     checked = public.get("/checked").text
-    assert 'class="checked-trials' in checked and "What the results mean" in checked
+    assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the results mean" in checked
     for words in ("Participants", "Primary endpoints", "Nobody enrolled", "outdated", "withdrawn"):
         assert words in checked, words
     assert '<a href="/checked" aria-current="page">Checked trials</a>' in checked
@@ -337,3 +337,26 @@ def test_the_faq_is_public_and_answers_what_people_ask():
     assert 8 <= len(questions) <= 12, questions
     assert "Where does the data come from?" in questions and 'What do "full", "not full" and "undecided" mean?' in questions
     assert '<a href="/faq" aria-current="page">FAQ</a>' in faq.text
+
+
+def test_every_table_is_the_shared_sortable_table_and_lists_filter_alike(app_conn, monkeypatch):
+    """One table component (components.html data_table: sortable by static/tables.js) and one filter bar, on
+    every page that has them: no table is written by hand."""
+    templates = Path(web.__file__).parent / "templates"
+    for path in templates.glob("*.html"):
+        text = path.read_text()
+        assert '<div class="table-wrap"><table' not in text or path.name == "components.html", path.name
+        assert 'form class="search" method="get"' not in text and "public-filter" not in text, path.name
+    public = TestClient(web.app)
+    checked = public.get("/checked").text
+    assert '<form class="filter-bar" method="get" action="/checked" role="search">' in checked
+    # linked with the static files' hash, so a browser fetches them again after a release changes them
+    assert re.search(r'<script src="/static/tables\.js\?v=[0-9a-f]{12}" defer></script>', checked)
+    assert re.search(r'href="/static/components\.css\?v=[0-9a-f]{12}"', checked)
+    assert public.get("/static/tables.js").status_code == 200
+    from conftest import signed_in_client
+
+    staff = signed_in_client(app_conn, "admin")
+    trials = staff.get("/trials").text
+    assert "data-sortable" in trials and 'class="panel table-legend"' in trials
+    assert '<form class="filter-bar" method="get" action="/sponsors" role="search">' in staff.get("/sponsors").text

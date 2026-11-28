@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import label, part, when, run_status %}
 {% block title %}Run {{ run.id }} · TrialWatch{% endblock %}
 {% block content %}
@@ -32,7 +33,7 @@
 
 <h2>Judgements</h2>
 {% if not can("view.internal") %}<p class="small muted">A trial the check failed on has no judgement.</p>{% endif %}
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Trial</th><th>Label</th><th>Parts</th><th class="num">Tokens in</th>{% if can("spend.view") %}<th class="num">Cost</th>{% endif %}<th class="num">Time</th><th></th></tr>
   {% for j in judgements %}
   <tr>
@@ -45,5 +46,5 @@
     <td class="small">{% if j.error %}<span class="muted">{{ j.error[:100] }}</span>{% else %}<a href="/trials/{{ j.trial_id }}?run={{ run.id }}">{% if can("view.internal") %}trace{% else %}answers{% endif %} →</a>{% if j.withdrawn_at %} <span class="badge error" title="{{ j.withdrawn_note }}">withdrawn</span>{% endif %}{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="8" class="muted">No trials judged.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 {% endblock %}

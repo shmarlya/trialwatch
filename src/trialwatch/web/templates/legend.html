@@ -1,8 +1,8 @@
 {% from "macros.html" import label %}
 {#- What a checked trial's result, flags and columns mean: above the checked trials (requirement set
     eu-ctr-results: its three questions and its labels' rules). `statuses`: the registry statuses shown. -#}
-{% macro result_legend(statuses) %}
-<details class="panel result-legend" open>
+{% macro result_legend(statuses, open=true) %}
+<details class="panel result-legend"{% if open %} open{% endif %}>
   <summary><h3 class="panel-title">What the results mean</h3></summary>
   <p class="small muted">Each trial's results documents (its summary of results and clinical study reports in CTIS) are
     read for three questions. An AI model finds and quotes the evidence, code checks every quote is really on its page,

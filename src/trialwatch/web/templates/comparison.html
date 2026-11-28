@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import label, part, outcome %}
-{% from "components.html" import page_header %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_text, filter_select %}
 {% block title %}Compared with people · TrialWatch{% endblock %}
 {% set part_names = {"participants": "Participants reported", "outcomes": "Outcomes reported", "cancelled": "Nobody enrolled"} %}
 {% block content %}
@@ -29,8 +29,8 @@
   </section>
 </div>
 
-<details class="panel result-legend">
-  <summary><h3 class="panel-title">How to read this table</h3></summary>
+<details class="panel table-legend">
+  <summary><span class="panel-title">How to read this table</span></summary>
   <dl class="legend-flags small">
     <div><dt>People's result</dt><dd>The researchers' final verdict on the trial's summary of results: full or not
       full. Empty when they had no results document to read.</dd></div>
@@ -47,20 +47,15 @@
   </dl>
 </details>
 
-<form class="search public-filter" method="get" action="/comparison">
-  {% if refs | length > 1 %}<select name="dataset" aria-label="Dataset">{% for ref in refs %}<option value="{{ ref }}" {% if ref == dataset.ref %}selected{% endif %}>{{ ref }}</option>{% endfor %}</select>{% endif %}
-  <input type="text" name="q" value="{{ q }}" placeholder="Search by identifier or title" aria-label="Search">
-  <select name="label" aria-label="People's result">
-    <option value="">any people's result</option>
-    {% for value in dataset.labels %}<option value="{{ value }}" {% if label_filter == value %}selected{% endif %}>people: {{ value }}</option>{% endfor %}
-    <option value="none" {% if label_filter == "none" %}selected{% endif %}>people: no result</option>
-  </select>
-  <select name="ours" aria-label="TrialWatch">{% for value, text in ours_filters.items() %}<option value="{{ value }}" {% if ours == value %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
-  <button>Filter</button>
-  {% if q or label_filter or ours %}<a class="small" href="/comparison">clear</a>{% endif %}
-</form>
+{% set people_options = [] %}{% for value in dataset.labels %}{% set _ = people_options.append((value, "people: " ~ value)) %}{% endfor %}{% set _ = people_options.append(("none", "people: no result")) %}
+{% call filter_bar("/comparison", active=(q or label_filter or ours)) %}
+  {% if refs | length > 1 %}{{ filter_select("dataset", refs, dataset.ref, label="Dataset") }}{% endif %}
+  {{ filter_text("q", q, "Search by identifier or title") }}
+  {{ filter_select("label", people_options, label_filter, any="any people's result", label="People's result") }}
+  {{ filter_select("ours", ours_filters.items() | list, ours, label="TrialWatch") }}
+{% endcall %}
 <p class="small muted">{{ rows | length }} trial{% if rows | length != 1 %}s{% endif %} shown</p>
-<div class="table-wrap"><table class="comparison stack">
+{% call data_table(class="comparison stack") %}
   <tr><th>Trial</th><th>Title</th><th>People's result</th>{% for name in dataset.parts %}<th>{{ part_names.get(name, name) }}</th>{% endfor %}<th>Reviewers</th><th>TrialWatch</th><th>Compared</th></tr>
   {% for row in rows %}
   <tr>
@@ -77,6 +72,6 @@
   {% else %}
   <tr><td colspan="{{ 6 + dataset.parts | length }}" class="muted">No trial matches.</td></tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endif %}
 {% endblock %}

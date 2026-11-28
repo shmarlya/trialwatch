@@ -4,6 +4,7 @@ part (trials/routes.py, checks/routes.py, search/routes.py, gold/routes.py, sour
 jobs/routes.py, auth/routes.py, web/home.py); web/app.py puts them together."""
 
 import json
+import hashlib
 from pathlib import Path
 from urllib.parse import quote as url_quote
 from urllib.parse import urlsplit
@@ -69,6 +70,20 @@ def trace_link(trace_id: str) -> str:
 
 TEMPLATES.env.globals["trace_link"] = trace_link
 TEMPLATES.env.globals["grafana"] = GRAFANA
+
+
+def asset_version() -> str:
+    """A short hash of the static files (CSS, scripts, images): pages link them with ?v=<it>, so a browser
+    fetches them again when they change instead of using the copy it kept from an earlier release."""
+    digest = hashlib.sha256()
+    for path in sorted((Path(__file__).parent / "static").iterdir()):
+        if path.is_file():
+            digest.update(path.name.encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+TEMPLATES.env.globals["asset_version"] = asset_version()
 
 
 def host_name(netloc: str) -> str:

@@ -1,6 +1,7 @@
 {#- The home page's charts: checked trials by result, one bar per country or sponsor.
     Bars are SVG rects (widths as attributes, no style=); static/charts.js adds sorting, "show all"
     and the details line. Without it the bars still show, and the table holds every number. -#}
+{% from "components.html" import data_table %}
 
 {% set SHOWN = 15 %}
 
@@ -51,12 +52,12 @@
   <p class="small muted chart-detail" data-detail aria-live="polite">{% if rows | length > SHOWN %}Top {{ SHOWN }} of {{ rows | length }}. {% endif %}% = share with full results.</p>
   <details class="small">
     <summary>Table</summary>
-    <div class="table-wrap"><table>
+    {% call data_table() %}
       <tr><th>{{ title }}</th><th>Trials</th><th>Full</th><th>Not full</th><th>Undecided</th><th>% full</th></tr>
       {% for row in rows %}
       <tr><td>{{ row.name }}</td><td>{{ row.total }}</td><td>{{ row.full }}</td><td>{{ row.not_full }}</td><td>{{ row.undecided }}</td><td>{{ row.reported | round | int }}%</td></tr>
       {% endfor %}
-    </table></div>
+    {% endcall %}
   </details>
   {% else %}
   <p class="small muted">{{ empty }}</p>

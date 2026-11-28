@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import when, run_status %}
 {% block title %}Jobs · TrialWatch{% endblock %}
 {% macro schedule_when(schedule) -%}
@@ -16,7 +17,13 @@
   {% endfor %}
 </p>
 {% if jobs %}
-<div class="table-wrap"><table>
+{% set job_legend = [
+  ("Status", "queued, running, waiting (on a Message Batch), held, succeeded, partial (some items failed or were left to a person), failed, or cancelled."),
+  ("Attempts", "Tries so far; a failed attempt is tried again after a growing pause, until the job's limit."),
+  ("Next try", "When a queued job is tried again."),
+  ("Cost", "What the job's model calls cost."),
+  ("Last error", "Why its last attempt failed, if it did.")] %}
+{% call data_table(legend=job_legend) %}
   <tr><th>Job</th><th>What</th><th>By</th><th>Created</th><th>Status</th><th class="num">Attempts</th><th>Next try</th><th class="num">Cost</th><th>Last error</th><th></th></tr>
   {% for job in jobs %}
   <tr>
@@ -32,12 +39,12 @@
     <td>{% if job.status in ("failed", "partial", "cancelled", "held") and can("job.retry") %}<form method="post" action="/jobs/{{ job.id }}/retry"><button class="small">{% if job.status == "held" %}Release{% else %}Try again{% endif %}</button></form>{% endif %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">None.</p>{% endif %}
 
 <h2 id="schedules">Schedules</h2>
 <p class="small muted">Times are UTC. Scheduled checks count against the <a href="/admin/spend">monthly cap</a>. Stopping a schedule doesn't stop a job already running.</p>
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Schedule</th><th>What</th><th>How often</th><th>Next</th><th>Last job</th><th></th></tr>
   {% for schedule in schedules %}
   <tr>
@@ -65,5 +72,5 @@
     </div>{% endif %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endblock %}

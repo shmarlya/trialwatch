@@ -26,6 +26,15 @@ from trialwatch.web.deps import TEMPLATES, Requires, default_settings, running
 router = APIRouter()
 
 
+def _known_ref(refs: list[str], wanted: str) -> str:
+    """The dataset a page shows: the one asked for when it exists, as the list of datasets names it (never the
+    text a request sent), else the last in name order (the newest version of the last-named dataset)."""
+    for ref in refs:
+        if ref == wanted:
+            return ref
+    return refs[-1]
+
+
 def _load_dataset(ref: str) -> gold_datasets.Dataset:
     try:
         return gold_datasets.load(ref)
@@ -61,8 +70,7 @@ def comparison_page(request: Request, dataset: str = "", q: str = "", label: str
     }
     if not refs:
         return TEMPLATES.TemplateResponse(request, "comparison.html", context)
-    chosen_ref = dataset if dataset in refs else refs[-1]
-    chosen = _load_dataset(chosen_ref)
+    chosen = _load_dataset(_known_ref(refs, dataset))
     with db.connect_system() as conn:
         rows = gold_rows(conn, chosen)
     shown = [row for row in rows if keeps(row, q.strip(), label, "", context["ours"])]
@@ -96,11 +104,7 @@ def gold_page(
     }
     if not refs:
         return TEMPLATES.TemplateResponse(request, "gold.html", context)
-    chosen_ref = dataset
-    if chosen_ref not in refs:
-        # by default the last in name order: the newest version of the last-named dataset
-        chosen_ref = refs[-1]
-    chosen = _load_dataset(chosen_ref)
+    chosen = _load_dataset(_known_ref(refs, dataset))
     with db.connect_system() as conn:
         rows = gold_rows(conn, chosen)
     shown = []

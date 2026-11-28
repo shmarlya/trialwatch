@@ -326,3 +326,31 @@ details.result-legend:not([open]) > summary::after { content: " ▸"; }
 .faq p, .faq ol { margin: 0 0 var(--sp-3); }
 .faq ol { padding-left: var(--sp-5); }
 .faq li { margin-bottom: var(--sp-1); }
+
+/* --- Tables (components.html data_table), their legend and filters --------------------------------------- */
+table.data-table tr:hover > td { background: var(--bg); }
+table.sortable th button.sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+                                font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+table.sortable th button.sort:focus-visible { box-shadow: var(--focus-ring); border-radius: 2px; }
+table.sortable th button.sort::after { content: "↕"; opacity: .35; font-size: 11px; }
+table.sortable th[aria-sort="ascending"] button.sort::after { content: "↑"; opacity: 1; }
+table.sortable th[aria-sort="descending"] button.sort::after { content: "↓"; opacity: 1; }
+table.sortable th[aria-sort] { color: var(--text); }
+details.table-legend { margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-4); }
+details.table-legend > summary { cursor: pointer; font-size: var(--fs-sm); }
+details.table-legend > summary .panel-title { display: inline; font-size: var(--fs-sm); }
+details.table-legend[open] > summary { margin-bottom: var(--sp-2); }
+form.filter-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin: 0 0 var(--sp-3); }
+form.filter-bar input[type=text], form.filter-bar select, form.filter-bar input[type=date] { width: auto; margin: 0; }
+form.filter-bar input.wide { flex: 1 1 240px; }
+form.filter-bar .filter-date { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+form.filter-bar .filter-actions { display: inline-flex; gap: var(--sp-3); align-items: center; }
+@media (max-width: 640px) {
+  form.filter-bar { flex-direction: column; align-items: stretch; }
+  form.filter-bar input[type=text], form.filter-bar select { width: 100%; }
+  form.filter-bar .filter-date { justify-content: space-between; }
+}
+/* In a table, a word breaks only when it alone is wider than its cell: columns keep their words whole (a
+   trial number, a status), and a table too wide for the page scrolls in its .table-wrap */
+table.data-table td { overflow-wrap: break-word; }
+table.data-table td a[href*="?run="] { white-space: nowrap; }

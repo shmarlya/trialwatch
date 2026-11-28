@@ -11,7 +11,7 @@ from trialwatch import db
 from trialwatch.db import overview
 from trialwatch.db import reports as reports_db
 from trialwatch.geo import countries
-from trialwatch.web.deps import TEMPLATES, default_settings
+from trialwatch.web.deps import TEMPLATES, default_settings, see_other
 
 router = APIRouter()
 # The trials a report lists; the checked trials page has them all
@@ -20,7 +20,7 @@ TRIALS_SHOWN = 100
 
 @router.get("/reports")
 def reports() -> RedirectResponse:
-    return RedirectResponse("/reports/countries", status_code=303)
+    return see_other("/reports/countries")
 
 
 @router.get("/reports/countries", response_class=HTMLResponse)
@@ -32,7 +32,7 @@ def countries_report(request: Request, country: str = "") -> HTMLResponse:
     # the picker: a country chosen goes to its report
     for row in rows:
         if country and row.name.lower() == country.lower():
-            return RedirectResponse(f"/reports/countries/{quote(row.name, safe='')}", status_code=303)
+            return see_other(f"/reports/countries/{quote(row.name, safe='')}")
     # the map knows countries by code; one it can't place is still in the table
     values = {}
     unmapped = []
@@ -65,7 +65,7 @@ def country_report(request: Request, country: str) -> HTMLResponse:
             # a country counts once whatever the case of its name: another spelling goes to the one shown
             for name in known:
                 if name.lower() == country.lower():
-                    return RedirectResponse(f"/reports/countries/{quote(name, safe='')}", status_code=303)
+                    return see_other(f"/reports/countries/{quote(name, safe='')}")
             raise HTTPException(404, f"No checked trial runs in {country}.")
         found = overview.PublicFilter(country=country)
         context = {
@@ -98,7 +98,7 @@ def sponsor_report(request: Request, organisation_id: int, country: str = "") ->
         if sponsor is None:
             raise HTTPException(404, "No such sponsor.")
         if sponsor.id != organisation_id:
-            return RedirectResponse(f"/reports/sponsors/{sponsor.id}", status_code=303)
+            return see_other(f"/reports/sponsors/{sponsor.id}")
         by_country = reports_db.sponsor_countries(conn, requirements, sponsor.id)
         if not by_country:
             raise HTTPException(404, f"{sponsor.name} has no checked trial.")

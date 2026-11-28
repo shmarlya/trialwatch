@@ -7,14 +7,14 @@ from typing import Annotated
 from urllib.parse import quote as url_quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 
 from trialwatch import db
 from trialwatch.db import core, overview
 from trialwatch.jobs import tasks
 from trialwatch.sources import registry
 from trialwatch.db import auth as auth_db
-from trialwatch.web.deps import TEMPLATES, Requires, default_settings, running, short_error, with_error
+from trialwatch.web.deps import TEMPLATES, Requires, default_settings, running, short_error, with_error, see_other
 
 router = APIRouter()
 
@@ -85,7 +85,7 @@ def register_source(
             )
     except Exception as exc:  # e.g. a code already used: shown on the page
         return with_error("/sources", short_error(exc))
-    return RedirectResponse(f"/sources/{chosen_code}", status_code=303)
+    return see_other(f"/sources/{chosen_code}")
 
 
 @router.get("/sources/{code}", response_class=HTMLResponse)
@@ -159,4 +159,4 @@ def save_source_config(
             core.set_source_config(conn, code, chosen, enabled)
         except ValueError as exc:
             return with_error(f"/sources/{code}", str(exc), "#config")
-    return RedirectResponse(f"/sources/{code}?saved=true#config", status_code=303)
+    return see_other(f"/sources/{code}?saved=true#config")

@@ -26,7 +26,7 @@ from trialwatch.jobs import PRIORITY_AUTOMATIC, PRIORITY_PERSON, failures, tasks
 from trialwatch.llm import dollars
 from trialwatch.sources import registry
 from trialwatch.db import auth as auth_db
-from trialwatch.web.deps import TEMPLATES, Requires, is_whole_number, require, whole_number, with_error
+from trialwatch.web.deps import TEMPLATES, Requires, is_whole_number, require, whole_number, with_error, see_other
 
 router = APIRouter()
 
@@ -205,7 +205,7 @@ def start_job(
             job_id = enqueue_request(conn, job_request)
     except ValueError as exc:
         return redirect_back(back, str(exc))
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return see_other(f"/jobs/{job_id}")
 
 
 def ids_of(found: list[jobs_db.Job]) -> list[int]:
@@ -233,7 +233,7 @@ def stop_job(job_id: int, user: auth_db.User = Depends(Requires("job.stop.own", 
         else:
             require(user, "job.stop.any")
         jobs_db.request_cancel(conn, job_id)
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return see_other(f"/jobs/{job_id}")
 
 
 @router.post("/jobs/{job_id}/retry")
@@ -243,7 +243,7 @@ def retry_job(job_id: int, user: auth_db.User = Depends(Requires("job.retry"))) 
         _job_or_404(conn, job_id)
         if not jobs_db.retry_now(conn, job_id):
             return with_error(f"/jobs/{job_id}", "only a failed, cancelled or held job can be tried again")
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return see_other(f"/jobs/{job_id}")
 
 
 # A job's page shows its lines this many at a time
@@ -469,7 +469,7 @@ def edit_schedule(
         jobs_db.set_schedule(
             conn, schedule_id, frequency=frequency, weekday=weekday, hour_utc=hour_utc, enabled=enabled
         )
-    return RedirectResponse("/admin/jobs#schedules", status_code=303)
+    return see_other("/admin/jobs#schedules")
 
 
 @router.post("/admin/schedules/{schedule_id}/switch")
@@ -482,7 +482,7 @@ def switch_schedule(
         if jobs_db.schedule(conn, schedule_id) is None:
             raise HTTPException(404, "no such schedule")
         jobs_db.switch_schedule(conn, schedule_id, enabled)
-    return RedirectResponse("/admin/jobs#schedules", status_code=303)
+    return see_other("/admin/jobs#schedules")
 
 
 @router.post("/admin/schedules/{schedule_id}/run")
@@ -503,7 +503,7 @@ def run_schedule_now(schedule_id: int, user: auth_db.User = Depends(Requires("sc
             schedule_id=schedule.id,
             priority=PRIORITY_AUTOMATIC,
         )
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return see_other(f"/jobs/{job_id}")
 
 
 @router.get("/admin/spend", response_class=HTMLResponse)
@@ -546,4 +546,4 @@ def set_spend_cap(
             return with_error("/admin/spend", "the cap must be 0 or more")
     with db.connect(actor=user.email) as conn:
         costs_db.set_monthly_cap(conn, chosen)
-    return RedirectResponse("/admin/spend", status_code=303)
+    return see_other("/admin/spend")

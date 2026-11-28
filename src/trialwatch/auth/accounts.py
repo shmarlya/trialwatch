@@ -18,7 +18,9 @@ from trialwatch.db import auth as auth_db
 ADMIN_EMAIL = config.ADMIN_EMAIL
 ADMIN_PASSWORD = config.ADMIN_PASSWORD
 # The same rule as the auth.app_user check: something@something.something, no spaces or slashes
-EMAIL = re.compile(r"[^@\s/]+@[^@\s/]+\.[^@\s/]+")
+# A name, "@", and a domain of dot-separated labels (at least two): no label holds a dot, so a match is
+# found in one pass however long the text (a pattern whose parts could each take the dots is slow on some)
+EMAIL = re.compile(r"[^@\s/]+@(?:[^@\s/.]+\.)+[^@\s/.]+")
 LONGEST_EMAIL = 254
 # Who the audit log names for the seeded admin's row: TrialWatch itself
 SEED_ACTOR = "trialwatch"

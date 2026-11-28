@@ -4,7 +4,7 @@ requirement sets as they are now, and a moderator withdrawing a published judgem
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 
 from trialwatch import db
 from trialwatch.checks import prompts
@@ -12,7 +12,7 @@ from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import checks as checks_db
 from trialwatch.db import overview
 from trialwatch.db import auth as auth_db
-from trialwatch.web.deps import TEMPLATES, Requires, default_settings, or_none, staff_view, with_error
+from trialwatch.web.deps import TEMPLATES, Requires, default_settings, or_none, staff_view, with_error, see_other
 
 router = APIRouter()
 
@@ -31,7 +31,7 @@ def withdraw_judgement(
         return with_error(f"/trials/{trial_id}?run={run_id}", "say why it is withdrawn: the public sees the reason")
     with db.connect(actor=user.email) as conn:
         checks_db.withdraw_judgement(conn, run_id, trial_id, reason)
-    return RedirectResponse(f"/trials/{trial_id}?run={run_id}", status_code=303)
+    return see_other(f"/trials/{trial_id}?run={run_id}")
 
 
 @router.get("/prompts", response_class=HTMLResponse)

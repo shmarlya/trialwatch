@@ -8,7 +8,7 @@ from urllib.parse import quote as url_quote
 
 import psycopg
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from trialwatch import db
 from trialwatch.auth import accounts, actions, passwords, sessions
@@ -23,6 +23,7 @@ from trialwatch.web.deps import (
     short_error,
     wants_page,
     with_error,
+    see_other,
 )
 
 router = APIRouter()
@@ -100,7 +101,7 @@ def secure_cookie(request: Request) -> bool:
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, next: str = "/", error: str | None = None) -> Response:
     if signed_in(request) is not None:
-        return RedirectResponse(safe_next(next), status_code=303)
+        return see_other(safe_next(next))
     return TEMPLATES.TemplateResponse(request, "login.html", {"next": safe_next(next), "error": error})
 
 
@@ -123,7 +124,7 @@ def login(
     if token is None:
         return with_error(f"/login?next={url_quote(target)}", "wrong email or password")
     login_throttle.succeeded(keys)
-    response = RedirectResponse(target, status_code=303)
+    response = see_other(target)
     response.set_cookie(
         sessions.COOKIE,
         token,
@@ -140,7 +141,7 @@ def login(
 def logout(request: Request) -> Response:
     with db.connect_system() as conn:
         sessions.sign_out(conn, request.cookies.get(sessions.COOKIE))
-    response = RedirectResponse("/", status_code=303)
+    response = see_other("/")
     response.delete_cookie(sessions.COOKIE, path="/")
     return response
 
@@ -163,7 +164,7 @@ def grafana_access(request: Request) -> Response:
             target = request.headers.get("x-forwarded-uri", "")
             if not target.startswith("/grafana"):
                 target = "/grafana/"
-            return RedirectResponse(f"/login?next={url_quote(safe_next(target))}", status_code=303)
+            return see_other(f"/login?next={url_quote(safe_next(target))}")
         return PlainTextResponse("sign in first", status_code=401)
     if not actions.allowed(user.role, "ops.view"):
         return PlainTextResponse(f"your role ({user.role}) may not open Grafana", status_code=403)
@@ -213,7 +214,7 @@ def add_user(
         return with_error("/admin/users", str(exc))
     except psycopg.Error as exc:  # an email already taken
         return with_error("/admin/users", short_error(exc))
-    return RedirectResponse("/admin/users", status_code=303)
+    return see_other("/admin/users")
 
 
 @router.post("/admin/users/{email}/role")
@@ -228,7 +229,7 @@ def change_role(
         if not auth_db.set_role(conn, email, role):
             raise HTTPException(404, f"no user {email}")
         auth_db.drop_sessions_of(conn, email)
-    return RedirectResponse("/admin/users", status_code=303)
+    return see_other("/admin/users")
 
 
 @router.post("/admin/users/{email}/password")
@@ -243,7 +244,7 @@ def reset_password(
         if not auth_db.set_password_hash(conn, email, password_hash):
             raise HTTPException(404, f"no user {email}")
         auth_db.drop_sessions_of(conn, email)
-    return RedirectResponse("/admin/users", status_code=303)
+    return see_other("/admin/users")
 
 
 @router.post("/admin/users/{email}/disable")
@@ -254,7 +255,7 @@ def disable_user(email: str, user: auth_db.User = Depends(Requires("user.manage"
         if not auth_db.set_disabled(conn, email, True):
             raise HTTPException(404, f"no user {email}")
         auth_db.drop_sessions_of(conn, email)
-    return RedirectResponse("/admin/users", status_code=303)
+    return see_other("/admin/users")
 
 
 @router.post("/admin/users/{email}/enable")
@@ -262,7 +263,7 @@ def enable_user(email: str, user: auth_db.User = Depends(Requires("user.manage")
     with db.connect(actor=user.email) as conn:
         if not auth_db.set_disabled(conn, email, False):
             raise HTTPException(404, f"no user {email}")
-    return RedirectResponse("/admin/users", status_code=303)
+    return see_other("/admin/users")
 
 
 @router.get("/admin/roles", response_class=HTMLResponse)

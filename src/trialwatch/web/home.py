@@ -5,7 +5,7 @@ and the FAQ. For staff, the home page is the workflow (sync → transfer → che
 from datetime import date
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
@@ -17,7 +17,7 @@ from trialwatch.db import search as search_db
 from trialwatch.jobs import tasks
 from trialwatch.jobs.routes import ids_of
 from trialwatch.trials import readiness
-from trialwatch.web.deps import TEMPLATES, default_settings, running, staff_view
+from trialwatch.web.deps import TEMPLATES, default_settings, running, staff_view, see_other
 
 router = APIRouter()
 TRIALS_PER_PAGE = 100
@@ -33,7 +33,7 @@ def home(request: Request, error: str | None = None) -> HTMLResponse:
         return workflow(request, error)
     # a link from when the checked trials were on the home page: their page now
     if any(name in request.query_params for name in CHECKED_FILTERS):
-        return RedirectResponse(f"/checked?{request.url.query}", status_code=303)
+        return see_other(f"/checked?{request.url.query}")
     with db.connect_system() as conn:
         times = jobs_db.schedule_times(conn)
         spend = costs_db.spend_totals(conn)

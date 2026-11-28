@@ -7,7 +7,7 @@ import json
 import hashlib
 from pathlib import Path
 from urllib.parse import quote as url_quote
-from urllib.parse import urlsplit
+from urllib.parse import urlparse, urlsplit
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -207,11 +207,25 @@ def wants_page(request: Request) -> bool:
     return "text/html" in request.headers.get("accept", "")
 
 
-def safe_next(target: str) -> str:
-    """Where to go after signing in: a path on this site only, never another site."""
-    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
+def local_path(target: str) -> str:
+    """`target` when it is a path on this site ("/…"), else "/": never another site ("//host", "https://…",
+    a backslash some browsers read as a slash). Every redirect goes through it (see_other)."""
+    if "\\" in target or not target.startswith("/") or target.startswith("//"):
+        return "/"
+    parsed = urlparse(target)
+    if not parsed.netloc and not parsed.scheme:
         return target
     return "/"
+
+
+def safe_next(target: str) -> str:
+    """Where to go after signing in: a path on this site only, never another site."""
+    return local_path(target)
+
+
+def see_other(path: str) -> RedirectResponse:
+    """A redirect after a form post or to another page (303): to a path on this site only (local_path)."""
+    return RedirectResponse(local_path(path), status_code=303)
 
 
 # --- small helpers for routes ----------------------------------------------------------------------
@@ -220,7 +234,7 @@ def safe_next(target: str) -> str:
 def with_error(path: str, message: str, anchor: str = "") -> RedirectResponse:
     """Back to one of our pages after a form post, with a message it shows above its forms (?error=)."""
     joiner = "&" if "?" in path else "?"
-    return RedirectResponse(f"{path}{joiner}error={url_quote(message)}{anchor}", status_code=303)
+    return see_other(f"{path}{joiner}error={url_quote(message)}{anchor}")
 
 
 def running() -> jobs_db.Job | None:

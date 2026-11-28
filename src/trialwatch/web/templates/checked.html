@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% from "components.html" import data_table, filter_bar, filter_text, filter_select, filter_date %}
 {% from "macros.html" import label %}
-{% from "charts.html" import reported_bars %}
 {% from "legend.html" import result_legend %}
-{% block title %}Checked trials · TrialWatch{% endblock %}
+{% block title %}Trials · TrialWatch{% endblock %}
 {% block content %}
-<h1>Checked trials</h1>
+<h1>Trials</h1>
 <p class="sub">Every EU clinical trial we checked, whether its results documents report them fully, and the evidence for
-  each. <a href="/faq">How it works</a></p>
+  each. <a href="/reports">Reports</a> sum them up by country and sponsor; <a href="/faq">how it works</a>.</p>
 
 <p class="small muted" id="checked">Newest first. Every check is published as it finishes, whatever it found. Click a
   column's name to sort this page by it.</p>
@@ -47,14 +46,5 @@
   {% endfor %}
 {% endcall %}
 {% if pages > 1 %}{{ public_pager() }}{% endif %}
-
-<h2 id="charts">Results reported</h2>
-<p class="sub">Share of checked trials with full results. Tap a bar to see its trials. The
-  <a href="/reports/countries">reports</a> have every country on a world map, every sponsor, and each one's details.</p>
-<div class="grid charts">
-  {{ reported_bars("by-country", "By country", by_country, "country", "No checked trials yet.") }}
-  {{ reported_bars("by-sponsor", "By sponsor", by_sponsor, "q", "No sponsor has 3 checked trials yet.") }}
-</div>
-<script src="/static/charts.js?v={{ asset_version }}" defer></script>
 
 {% endblock %}

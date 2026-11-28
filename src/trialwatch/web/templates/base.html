@@ -53,12 +53,13 @@
     <summary>Menu</summary>
     <nav class="app-nav" aria-label="Main">
       {{ nav("/", "Workflow" if can("view.internal") else "Home") }}
-      {{ nav("/checked", "Checked trials") }}
       {{ nav("/reports", "Reports") }}
+      {{ nav("/checked", "Trials") }}
       {{ nav("/comparison", "Compared with people") }}
+      {{ nav("/faq", "FAQ") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}
-      {{ nav("/trials", "Trials") }}
+      {{ nav("/trials", "All trials") }}
       {{ nav("/sponsors", "Sponsors") }}
       {{ nav("/prompts", "Prompts") }}
       {{ nav("/requirements", "Requirements") }}
@@ -68,7 +69,6 @@
       {% if can("spend.view") %}{{ nav("/admin/spend", "Spend") }}{% endif %}
       {% if can("user.manage") %}{{ nav("/admin/users", "Users") }}{% endif %}
       {% if can("ops.view") %}<a href="{{ grafana }}/" title="Dashboards and alerts (server setup only)">Grafana</a>{% endif %}
-      {{ nav("/faq", "FAQ") }}
     </nav>
   </details>
   {% block header_extra %}{% endblock %}

@@ -198,8 +198,8 @@ def test_the_public_opens_only_published_results_and_staff_pages_need_sign_in(ap
     for path in ("/", "/login", "/prompts", "/requirements", f"/files/{sha}", f"/files/{sha}/raw"):
         assert public.get(path).status_code == 200, path
     home = public.get("/").text
-    assert "Checked trials" in home
-    for link in ("Trials</a>", "Sponsors</a>", "Prompts</a>", "Requirements</a>", "Sources</a>", "Gold</a>"):
+    assert '<a href="/checked">Trials</a>' in home
+    for link in ("All trials</a>", "Sponsors</a>", "Prompts</a>", "Requirements</a>", "Sources</a>", "Gold</a>"):
         assert link not in home, link
     finish(app_conn, run_id)
     page = public.get(f"/trials/{trial}").text
@@ -224,13 +224,14 @@ def test_files_staff_see_are_marked_public_only_when_a_published_judgement_or_th
 def test_the_home_page_shows_the_schedule_and_what_was_spent(app_conn, trial):
     """Anyone sees when the last scheduled run was, when the next is due, and the money spent so far."""
     home = TestClient(web.app).get("/").text
-    assert "Last scheduled run" in home and "No scheduled run yet." in home
-    # schedules start switched off
-    assert "Next scheduled run" in home and "No schedule is switched on." in home
+    # one card: the last run and the next; schedules start switched off
+    assert "Scheduled runs" in home and "No schedule is switched on." in home
     core.act_as(app_conn, "test-person")
     schedule_id = jobs_db.schedules(app_conn)[0].id
     jobs_db.switch_schedule(app_conn, schedule_id, True)
     assert "weekly-refresh" in TestClient(web.app).get("/").text
     assert "Spent on AI so far" in home and "$0.00" in home
     staff = signed_in_client(app_conn, "moderator").get("/").text
-    assert "Next scheduled run" in staff and "Spent on AI so far" in staff
+    assert "Scheduled runs" in staff and "Spent on AI so far" in staff
+    # the trials recruiting now are on the public home page, not on staff's workflow
+    assert "Looking for participants" in home and "Looking for participants" not in staff

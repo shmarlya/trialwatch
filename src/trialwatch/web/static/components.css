@@ -158,30 +158,6 @@ dl.kv dd { margin: 0; }
 .pager { display: flex; gap: var(--sp-3); align-items: center; margin: var(--sp-2) 0; }
 .selected-bar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin: var(--sp-2) 0; }
 
-/* --- Bar chart (templates/charts.html): checked trials by result per country or sponsor ---------- */
-.grid.charts { margin: var(--sp-4) 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
-.bar-chart .chart-head { display: flex; gap: var(--sp-2); align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
-.chart-controls { display: flex; gap: var(--sp-2); align-items: center; }
-.chart-controls[hidden] { display: none; }
-.chart-controls label { flex-direction: row; align-items: center; gap: 6px; }
-.chart-controls select { width: auto; }
-.legend { display: flex; gap: var(--sp-3); flex-wrap: wrap; list-style: none; padding: 0; margin: 0 0 var(--sp-2); color: var(--muted); }
-.legend li { display: flex; align-items: center; gap: 6px; }
-.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-.swatch.full, .bar .full { background: var(--full); fill: var(--full); }
-.swatch.not-full, .bar .not-full { background: var(--notfull); fill: var(--notfull); }
-.swatch.undecided, .bar .undecided { background: var(--undecided); fill: var(--undecided); }
-ol.bars { list-style: none; padding: 0; margin: 0; }
-.bar-row a { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 6.5em; gap: var(--sp-2);
-             align-items: center; min-height: 32px; padding: 2px var(--sp-1); border-radius: var(--radius-sm); color: var(--text); }
-.bar-row a:hover, .bar-row a:focus-visible { background: var(--code); text-decoration: none; }
-.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-svg.bar { width: 100%; height: 14px; display: block; border-radius: 3px; background: var(--code); }
-.bar-value { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.bar-row.extra { display: none; }
-.bar-chart.all .bar-row.extra { display: block; }
-.chart-detail { min-height: 1.5em; margin: var(--sp-2) 0; }
-
 /* --- Phones ------------------------------------------------------------------------------------- */
 /* The menu: on phones the nav folds into a <details> in base.html; on wider screens it is always open */
 .menu > summary { display: none; }
@@ -231,15 +207,6 @@ td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
                                        text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   table.stack td:empty, table.stack .hide-phone { display: none; }
 
-  /* Charts: the name above its bar */
-  .bar-row a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "bar bar"; row-gap: 2px;
-               padding: var(--sp-1); min-height: 44px; }
-  .bar-name { grid-area: name; }
-  .bar-value { grid-area: value; }
-  svg.bar { grid-area: bar; }
-  .chart-controls { width: 100%; }
-  .chart-controls label { flex: 1; }
-  .chart-controls select { flex: 1; }
 
   .hero-search .row { flex-wrap: wrap; }
   .hero-search button { flex: 1 1 100%; }
@@ -285,12 +252,6 @@ details.criteria h4 { font-size: var(--fs-sm); margin: var(--sp-2) 0 var(--sp-1)
 table.failed td { vertical-align: top; }
 
 /* What the results mean (legend.html): the three questions, the results they give, the flags and columns */
-details.result-legend { margin-bottom: var(--sp-4); }
-details.result-legend > summary { cursor: pointer; list-style: none; }
-details.result-legend > summary::-webkit-details-marker { display: none; }
-details.result-legend > summary .panel-title { display: inline; }
-details.result-legend > summary::after { content: " ▾"; color: var(--muted); }
-details.result-legend:not([open]) > summary::after { content: " ▸"; }
 .legend-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); gap: var(--sp-3);
                align-items: center; margin: var(--sp-3) 0; }
 .legend-questions { list-style: none; counter-reset: question; margin: 0; padding: 0; display: flex;
@@ -368,3 +329,13 @@ td.bar-cell { width: 120px; vertical-align: middle; }
 .world-map { width: 100%; min-height: 320px; margin-top: var(--sp-2); border-radius: var(--radius-sm); overflow: hidden; }
 .report-nav { flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 table.data-table tr.current > td { background: var(--brand-accent-soft); }
+
+/* A card that is a link as a whole (the home page's recruiting trials) */
+a.card-link { display: block; color: inherit; text-decoration: none; }
+a.card-link:hover { border-color: var(--link); text-decoration: none; }
+a.card-link .small.muted { color: var(--link); }
+
+/* The hand-checked datasets to compare with (comparison.html) */
+.dataset-picker { margin-bottom: var(--sp-4); }
+.dataset-card.current { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
+.dataset-card p:last-child { margin-bottom: 0; }

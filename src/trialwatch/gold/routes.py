@@ -55,11 +55,13 @@ PUBLIC_OURS_FILTERS = {
 
 @router.get("/comparison", response_class=HTMLResponse)
 def comparison_page(request: Request, dataset: str = "", q: str = "", label: str = "", ours: str = "") -> HTMLResponse:
-    """Public: each gold dataset's items, the hand-checked answer next to TrialWatch's published result. Only
-    published judgements are shown (checks.judgement_current: runs that ended), as on every public page."""
+    """Public: every hand-checked (gold) dataset, each with how often TrialWatch agrees with it, to choose one;
+    and the chosen one's items, the people's answer next to TrialWatch's published result. Only published
+    judgements are shown (checks.judgement_current: runs that ended), as on every public page."""
     refs = gold_datasets.dataset_refs()
     context = {
         "refs": refs,
+        "datasets": [],
         "dataset": None,
         "rows": [],
         "summary": None,
@@ -70,11 +72,15 @@ def comparison_page(request: Request, dataset: str = "", q: str = "", label: str
     }
     if not refs:
         return TEMPLATES.TemplateResponse(request, "comparison.html", context)
-    chosen = _load_dataset(_known_ref(refs, dataset))
+    chosen_ref = _known_ref(refs, dataset)
     with db.connect_system() as conn:
-        rows = gold_rows(conn, chosen)
-    shown = [row for row in rows if keeps(row, q.strip(), label, "", context["ours"])]
-    context.update({"dataset": chosen, "rows": shown, "summary": gold_summary(rows)})
+        for ref in refs:
+            each = _load_dataset(ref)
+            rows = gold_rows(conn, each)
+            context["datasets"].append({"dataset": each, "summary": gold_summary(rows)})
+            if ref == chosen_ref:
+                shown = [row for row in rows if keeps(row, q.strip(), label, "", context["ours"])]
+                context.update({"dataset": each, "rows": shown, "summary": gold_summary(rows)})
     return TEMPLATES.TemplateResponse(request, "comparison.html", context)
 
 

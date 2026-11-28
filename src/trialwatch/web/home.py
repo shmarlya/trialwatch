@@ -13,6 +13,7 @@ from trialwatch.checks import settings as check_settings
 from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
+from trialwatch.db import search as search_db
 from trialwatch.jobs import tasks
 from trialwatch.jobs.routes import ids_of
 from trialwatch.trials import readiness
@@ -37,7 +38,9 @@ def home(request: Request, error: str | None = None) -> HTMLResponse:
         times = jobs_db.schedule_times(conn)
         spend = costs_db.spend_totals(conn)
         checked = overview.published_trial_count(conn, default_settings().requirements, overview.PublicFilter())
-    return TEMPLATES.TemplateResponse(request, "home.html", {"times": times, "spend": spend, "checked": checked})
+        recruiting = search_db.recruiting_count(conn)
+    context = {"times": times, "spend": spend, "checked": checked, "recruiting": recruiting}
+    return TEMPLATES.TemplateResponse(request, "home.html", context)
 
 
 @router.get("/checked", response_class=HTMLResponse)
@@ -72,8 +75,8 @@ def public_home(
     city: str,
     page: int,
 ) -> HTMLResponse:
-    """The checked trials: every trial with a published result (ADR-007), filtered, with the charts of the
-    share reported fully and what each result means; nothing of the workflow."""
+    """The checked trials: every trial with a published result (ADR-007), filtered, with what each result
+    means; nothing of the workflow. The reports sum them up by country and sponsor (web/reports.py)."""
     defaults = default_settings()
     # an address someone typed may ask for any page: its offset must still fit the database
     page = min(max(page, 1), LAST_PAGE)
@@ -96,8 +99,6 @@ def public_home(
         rows = overview.published_trial_rows(
             conn, defaults.requirements, found, offset=(page - 1) * TRIALS_PER_PAGE, limit=TRIALS_PER_PAGE
         )
-        by_country = overview.reported_by_country(conn, defaults.requirements)
-        by_sponsor = overview.reported_by_sponsor(conn, defaults.requirements)
     shown = {
         "q": q,
         "result": found.label or "",
@@ -118,8 +119,6 @@ def public_home(
         "page": page,
         "pages": max(1, -(-total // TRIALS_PER_PAGE)),
         "defaults": defaults,
-        "by_country": by_country,
-        "by_sponsor": by_sponsor,
     }
     return TEMPLATES.TemplateResponse(request, "checked.html", context)
 

@@ -728,24 +728,6 @@ def reported_by_country(conn: psycopg.Connection, requirements: str) -> list[Rep
         ).fetchall()
 
 
-def reported_by_sponsor(conn: psycopg.Connection, requirements: str, at_least: int = 3) -> list[ReportedRow]:
-    """Checked trials by result for each primary sponsor with at least `at_least` of them, most first."""
-    with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
-        return cur.execute(
-            "SELECT o.name, " + _RESULT_COUNTS + """
-            FROM core.trial t
-            JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
-            JOIN core.trial_sponsor s ON s.trial_id = t.id AND s.is_primary AND s.removed_at IS NULL
-            JOIN core.organisation o ON o.id = s.organisation_id
-            WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL AND o.merged_into IS NULL
-            GROUP BY o.id, o.name
-            HAVING count(*) >= %(at_least)s
-            ORDER BY total DESC, o.name
-            """,
-            {"requirements": requirements, "at_least": at_least},
-        ).fetchall()
-
-
 @dataclass(frozen=True)
 class LocationRow:
     country: str

@@ -317,14 +317,20 @@ def database_down():
 def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their_own_page(app_conn):
     public = TestClient(web.app)
     home = public.get("/").text
-    assert 'action="/find"' in home and "Last scheduled run" in home and "Spent on AI so far" in home
+    assert 'action="/find"' in home and "Scheduled runs" in home and "Spent on AI so far" in home
+    assert "Looking for participants" in home and '<a class="panel card-link" href="/find">' in home
     assert 'checked-trials' not in home and 'id="by-country"' not in home
-    assert '<a href="/checked">Checked trials</a>' in home and 'href="/faq"' in home
+    assert '<a href="/checked">Trials</a>' in home and 'href="/faq"' in home
+    menu = re.findall(r'<a href="(/[a-z]*)"[^>]*>[^<]+</a>', home.split('aria-label="Main"')[1].split("</nav>")[0])
+    assert menu == ["/", "/reports", "/checked", "/comparison", "/faq"]
     checked = public.get("/checked").text
     assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the results mean" in checked
     for words in ("Participants", "Primary endpoints", "Nobody enrolled", "outdated", "withdrawn"):
         assert words in checked, words
-    assert '<a href="/checked" aria-current="page">Checked trials</a>' in checked
+    assert '<a href="/checked" aria-current="page">Trials</a>' in checked
+    # the page is the table: no charts (the reports have them)
+    assert 'id="by-country"' not in checked and "charts.js" not in checked
+    assert '<details class="panel table-legend result-legend">' in checked
     # a link to the old home page's filters still finds its trials
     moved = public.get("/?country=Spain&q=x", follow_redirects=False)
     assert moved.status_code == 303 and moved.headers["location"] == "/checked?country=Spain&q=x"

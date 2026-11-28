@@ -493,10 +493,6 @@ class IndexCounts:
     by_method: dict[str, int] = field(default_factory=dict)
 
 
-def recruiting_count(conn: psycopg.Connection) -> int:
-    """How many trials search can find (they recruit now)."""
-    return conn.execute("SELECT count(*) FROM search.document WHERE recruiting").fetchone()[0]
-
 
 def index_counts(conn: psycopg.Connection) -> IndexCounts:
     counts = IndexCounts()
@@ -590,6 +586,13 @@ def document_annotation(conn: psycopg.Connection, trial_id: int) -> Annotation |
             """,
             (trial_id,),
         ).fetchone()
+
+
+def recruiting_count(conn: psycopg.Connection) -> int:
+    """How many trials search can find: recruiting now, and not since called otherwise by their list (as the
+    search itself keeps them, _STILL_RECRUITING)."""
+    row = conn.execute(f"SELECT count(*)::int FROM search.document d WHERE d.recruiting AND {_STILL_RECRUITING}").fetchone()
+    return row[0]
 
 
 def recruiting_trials(conn: psycopg.Connection) -> list[int]:

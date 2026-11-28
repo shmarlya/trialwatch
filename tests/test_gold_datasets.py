@@ -199,3 +199,19 @@ def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_re
     assert CT in public.get("/comparison", params={"ours": "false-accusation"}).text
     assert '<a href="/comparison" aria-current="page">Compared with people</a>' in page.text
     assert public.get("/gold").status_code == 401
+
+
+def test_the_comparison_offers_every_hand_checked_dataset_to_compare_with(app_conn, tmp_path, monkeypatch):
+    datasets.write_version(tmp_path, a_meta("v1"), [an_item(label="full")])
+    datasets.write_version(tmp_path, a_meta("v2"), [an_item(label="not full")])
+    monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
+    public = TestClient(web.app)
+    page = public.get("/comparison").text
+    # one card per dataset, the newest shown below by default, the other offered
+    assert page.count('class="panel dataset-card') == 2 and "Version v1" in page and "Version v2" in page
+    assert 'href="/comparison?dataset=test/v1">Compare with this one →</a>' in page
+    chosen = public.get("/comparison", params={"dataset": "test/v1"}).text
+    assert 'href="/comparison?dataset=test/v2">Compare with this one →</a>' in chosen
+    assert '<input type="hidden" name="dataset" value="test/v1">' in chosen
+    # a dataset that doesn't exist shows the default one, never a path built from the request
+    assert public.get("/comparison", params={"dataset": "../../etc"}).status_code == 200

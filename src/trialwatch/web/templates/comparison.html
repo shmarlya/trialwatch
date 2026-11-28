@@ -8,9 +8,27 @@
 {% if not dataset %}
 <p class="muted">No hand-checked dataset yet.</p>
 {% else %}
+<h2>Hand-checked datasets</h2>
+<p class="small muted">Each is a set of trials that researchers checked by hand, with their answers to the questions
+  TrialWatch asks. Choose one to compare TrialWatch with.</p>
+<div class="grid dataset-picker">
+  {% for each in datasets %}
+  {% set decided_here = each.summary.agree + each.summary.disagree %}
+  <section class="panel dataset-card{% if each.dataset.ref == dataset.ref %} current{% endif %}">
+    <h3 class="panel-title">{{ each.dataset.title }}</h3>
+    <p class="small muted">Version {{ each.dataset.version }} · {{ "{:,}".format(each.summary.items) }} trials ·
+      {{ each.dataset.evidence.document_kinds | join(", ") | replace("-", " ") }} as of {{ each.dataset.evidence.as_of }}</p>
+    <div class="stat"><span>TrialWatch agrees</span><b>{% if decided_here %}{{ "%.0f" | format(100 * each.summary.agree / decided_here) }}% of {{ decided_here }}{% else %}—{% endif %}</b></div>
+    {% if each.dataset.ref == dataset.ref %}<p class="small"><b>Shown below</b></p>
+    {% else %}<p class="small"><a href="/comparison?dataset={{ each.dataset.ref | urlencode }}">Compare with this one →</a></p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<h2>Compared with this dataset</h2>
 <div class="grid">
   <section class="panel">
-    <h3 class="panel-title">{{ dataset.title }}</h3>
+    <h3 class="panel-title">About this dataset</h3>
     <p class="small">{{ dataset.description }}</p>
     <p class="small muted">The people's answers: {{ dataset.evidence.description }}</p>
     {% if dataset.citation %}<p class="small muted">{{ dataset.citation }}{% if dataset.url %} · <a href="{{ dataset.url }}">data and protocol</a>{% endif %}.
@@ -49,7 +67,7 @@
 
 {% set people_options = [] %}{% for value in dataset.labels %}{% set _ = people_options.append((value, "people: " ~ value)) %}{% endfor %}{% set _ = people_options.append(("none", "people: no result")) %}
 {% call filter_bar("/comparison", active=(q or label_filter or ours)) %}
-  {% if refs | length > 1 %}{{ filter_select("dataset", refs, dataset.ref, label="Dataset") }}{% endif %}
+  <input type="hidden" name="dataset" value="{{ dataset.ref }}">
   {{ filter_text("q", q, "Search by identifier or title") }}
   {{ filter_select("label", people_options, label_filter, any="any people's result", label="People's result") }}
   {{ filter_select("ours", ours_filters.items() | list, ours, label="TrialWatch") }}

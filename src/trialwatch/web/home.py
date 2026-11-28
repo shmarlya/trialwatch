@@ -1,10 +1,11 @@
-"""The home page: for the public, what TrialWatch is, the patient search and the trials with a
-published result (ADR-007); for staff, the workflow (sync → transfer → check) with the runs and jobs."""
+"""The public's pages: the home page (what TrialWatch is, the patient search, when it last ran and what it
+spent), the checked trials (every trial with a published result, ADR-007, with what each result means)
+and the FAQ. For staff, the home page is the workflow (sync → transfer → check) with the runs and jobs."""
 
 from datetime import date
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
@@ -21,12 +22,27 @@ router = APIRouter()
 TRIALS_PER_PAGE = 100
 # A page further than any list goes (an address someone typed): its offset must still fit the database
 LAST_PAGE = 10_000
+# The checked trials' filters: once on the home page, so a link with them goes to /checked
+CHECKED_FILTERS = ("q", "result", "status", "checked_from", "checked_to", "country", "city", "page")
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(
+def home(request: Request, error: str | None = None) -> HTMLResponse:
+    if staff_view(request):
+        return workflow(request, error)
+    # a link from when the checked trials were on the home page: their page now
+    if any(name in request.query_params for name in CHECKED_FILTERS):
+        return RedirectResponse(f"/checked?{request.url.query}", status_code=303)
+    with db.connect_system() as conn:
+        times = jobs_db.schedule_times(conn)
+        spend = costs_db.spend_totals(conn)
+        checked = overview.published_trial_count(conn, default_settings().requirements, overview.PublicFilter())
+    return TEMPLATES.TemplateResponse(request, "home.html", {"times": times, "spend": spend, "checked": checked})
+
+
+@router.get("/checked", response_class=HTMLResponse)
+def checked(
     request: Request,
-    error: str | None = None,
     q: str = "",
     result: str = "",
     status: str = "",
@@ -36,9 +52,13 @@ def home(
     city: str = "",
     page: int = 1,
 ) -> HTMLResponse:
-    if staff_view(request):
-        return workflow(request, error)
     return public_home(request, q, result, status, checked_from, checked_to, country, city, page)
+
+
+@router.get("/faq", response_class=HTMLResponse)
+def faq(request: Request) -> HTMLResponse:
+    """Questions people ask about TrialWatch, its data and what its results mean."""
+    return TEMPLATES.TemplateResponse(request, "faq.html", {})
 
 
 def public_home(
@@ -52,7 +72,8 @@ def public_home(
     city: str,
     page: int,
 ) -> HTMLResponse:
-    """The public's front page: the trials with a published result (ADR-007), nothing of the workflow."""
+    """The checked trials: every trial with a published result (ADR-007), filtered, with the charts of the
+    share reported fully and what each result means; nothing of the workflow."""
     defaults = default_settings()
     # an address someone typed may ask for any page: its offset must still fit the database
     page = min(max(page, 1), LAST_PAGE)
@@ -77,8 +98,6 @@ def public_home(
         )
         by_country = overview.reported_by_country(conn, defaults.requirements)
         by_sponsor = overview.reported_by_sponsor(conn, defaults.requirements)
-        times = jobs_db.schedule_times(conn)
-        spend = costs_db.spend_totals(conn)
     shown = {
         "q": q,
         "result": found.label or "",
@@ -99,12 +118,10 @@ def public_home(
         "page": page,
         "pages": max(1, -(-total // TRIALS_PER_PAGE)),
         "defaults": defaults,
-        "times": times,
-        "spend": spend,
         "by_country": by_country,
         "by_sponsor": by_sponsor,
     }
-    return TEMPLATES.TemplateResponse(request, "home.html", context)
+    return TEMPLATES.TemplateResponse(request, "checked.html", context)
 
 
 def workflow(request: Request, error: str | None) -> HTMLResponse:

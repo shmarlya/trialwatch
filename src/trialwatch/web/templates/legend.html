@@ -1,0 +1,49 @@
+{% from "macros.html" import label %}
+{#- What a checked trial's result, flags and columns mean: above the checked trials (requirement set
+    eu-ctr-results: its three questions and its labels' rules). `statuses`: the registry statuses shown. -#}
+{% macro result_legend(statuses) %}
+<details class="panel result-legend" open>
+  <summary><h3 class="panel-title">What the results mean</h3></summary>
+  <p class="small muted">Each trial's results documents (its summary of results and clinical study reports in CTIS) are
+    read for three questions. An AI model finds and quotes the evidence, code checks every quote is really on its page,
+    and fixed rules give the result.</p>
+  <div class="legend-flow">
+    <ol class="legend-questions">
+      <li><b>Participants</b><span>Does it say how many people actually took part (enrolled, randomised, treated or
+        analysed)?</span></li>
+      <li><b>Primary endpoints</b><span>Is there a result, with data, for every primary endpoint the trial
+        registered?</span></li>
+      <li><b>Nobody enrolled</b><span>Does it say the trial enrolled nobody?</span></li>
+    </ol>
+    <div class="legend-arrow" aria-hidden="true">→</div>
+    <dl class="legend-results">
+      <div><dt>{{ label("full") }}</dt>
+        <dd>Participants and every primary endpoint are reported, and the trial enrolled people. Data for some of
+          an endpoint's parts counts as reported.</dd></div>
+      <div><dt>{{ label("not full") }}</dt>
+        <dd>The participants or a primary endpoint are not reported: missing from documents read whole, or given
+          only in words, only in a chart, redacted, or "not analysed". Or the trial enrolled nobody.</dd></div>
+      <div><dt>{{ label("undecided") }}</dt>
+        <dd>The rules can't settle it, so a person should look: for example a stage of the trial that never ran,
+          pages that could not be read, or a quote not found on its page. It is not an accusation.</dd></div>
+    </dl>
+  </div>
+  <h4 class="legend-sub">Flags</h4>
+  <dl class="legend-flags small">
+    <div><dt><span class="flag">outdated</span></dt>
+      <dd>The trial's documents or record changed after it was checked; a new check is due.</dd></div>
+    <div><dt><span class="badge error">withdrawn</span></dt>
+      <dd>Staff withdrew this result. It stays public, with their reason and the date.</dd></div>
+  </dl>
+  <h4 class="legend-sub">Columns</h4>
+  <dl class="legend-flags small">
+    <div><dt>Status</dt><dd>The trial's status in the EU register (CTIS) as it gives it{% if statuses %}:
+      {{ statuses | join(", ") }}{% endif %}.</dd></div>
+    <div><dt>Where</dt><dd>Cities and countries of its sites.</dd></div>
+    <div><dt>Checked · Published</dt><dd>When the check ran, and when its result went public.</dd></div>
+    <div><dt>Model</dt><dd>The AI model that found and quoted the evidence.</dd></div>
+    <div><dt>evidence →</dt><dd>Every step of the check: the questions, the pages read, the model's answers and quotes,
+      and the rules that decided.</dd></div>
+  </dl>
+</details>
+{% endmacro %}

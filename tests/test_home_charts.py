@@ -59,15 +59,15 @@ def test_by_sponsor_counts_primary_sponsors_with_enough_trials(app_conn):
     assert counts(overview.reported_by_sponsor(app_conn, "eu-ctr-results", at_least=4)) == {}
 
 
-def test_the_home_page_draws_both_charts_with_links_to_the_filter(app_conn):
+def test_the_checked_trials_page_draws_both_charts_with_links_to_the_filter(app_conn):
     checked_trials(app_conn)
-    home = TestClient(web.app).get("/").text
+    home = TestClient(web.app).get("/checked").text
     assert 'id="by-country"' in home and 'id="by-sponsor"' in home
-    assert 'href="/?country=Spain#checked"' in home and 'href="/?q=Acme#checked"' in home
+    assert 'href="/checked?country=Spain#checked"' in home and 'href="/checked?q=Acme#checked"' in home
     assert "/static/charts.js" in home
     assert "style=" not in home
 
 
 def test_with_nothing_checked_the_charts_say_so(app_conn):
-    home = TestClient(web.app).get("/").text
+    home = TestClient(web.app).get("/checked").text
     assert 'id="by-country"' in home and "data-bars" not in home

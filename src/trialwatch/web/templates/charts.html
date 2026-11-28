@@ -36,7 +36,7 @@
     <li class="bar-row{% if loop.index > SHOWN %} extra{% endif %}" data-name="{{ row.name }}" data-total="{{ row.total }}"
         data-reported="{{ '%.4f' | format(row.reported) }}"
         data-detail="{{ row.name }}: {{ row.full }} full, {{ row.not_full }} not full, {{ row.undecided }} undecided">
-      <a href="/?{{ {filter: row.name} | urlencode }}#checked" title="{{ row.full }} full · {{ row.not_full }} not full · {{ row.undecided }} undecided">
+      <a href="/checked?{{ {filter: row.name} | urlencode }}#checked" title="{{ row.full }} full · {{ row.not_full }} not full · {{ row.undecided }} undecided">
         <span class="bar-name">{{ row.name }}</span>
         <svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
           <rect class="full" x="0" y="0" height="10" width="{{ '%.2f' | format(full) }}"></rect>

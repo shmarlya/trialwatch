@@ -62,12 +62,12 @@ def trial(app_conn):
 
 def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(app_conn, trial):
     public = TestClient(web.app)
-    assert "No published results yet." in public.get("/").text
+    assert "No published results yet." in public.get("/checked").text
     run_id = judged(app_conn, trial)
     # nobody published it by hand: its run finished, and recorded how judgements of its kind agreed with gold
     basis = app_conn.execute("SELECT agreement->>'basis' FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchone()
     assert "gold items agreed" in basis[0]
-    home = public.get("/").text
+    home = public.get("/checked").text
     assert CT in home and '<span class="badge not-full">not full</span>' in home and "So far" not in home
     assert f'href="/trials/{trial}?run={run_id}"' in home
     # the trial page shows how the evidence was collected, step by step, but nothing of staff's work
@@ -88,7 +88,7 @@ def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(
     assert overview.trial_judgements(app_conn, trial)[0].withdrawn_at is None
     moderator.post(f"/trials/{trial}/judgements/{run_id}/withdraw", data={"note": "quote misread"})
     # still public, marked withdrawn with the reason, and no staff name
-    home = public.get("/").text
+    home = public.get("/checked").text
     assert CT in home and "withdrawn" in home and "quote misread" in home
     page = public.get(f"/trials/{trial}").text
     assert "Withdrawn" in page and "quote misread" in page and "TrialWatch staff" in page
@@ -96,7 +96,7 @@ def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(
     assert public.get(f"/runs/{run_id}").status_code == 200
 
 
-def test_the_public_home_page_filters_the_published_trials(app_conn, trial):
+def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
     other_ct = "2023-500099-11-00"
     other = seed(app_conn, ct_number=other_ct)
     unpublished_ct = "2023-500077-22-00"
@@ -108,7 +108,7 @@ def test_the_public_home_page_filters_the_published_trials(app_conn, trial):
     public = TestClient(web.app)
 
     def shown(query=""):
-        home = public.get("/" + query).text
+        home = public.get("/checked" + query).text
         return {ct for ct in (CT, other_ct, unpublished_ct) if ct in home}
 
     assert shown() == {CT, other_ct}
@@ -117,7 +117,7 @@ def test_the_public_home_page_filters_the_published_trials(app_conn, trial):
     assert shown("?result=nonsense") == {CT, other_ct}
     assert shown(f"?q={other_ct}") == {other_ct}
     assert shown("?q=no-such-trial") == set()
-    assert "No trials match." in public.get("/?q=no-such-trial").text
+    assert "No trials match." in public.get("/checked?q=no-such-trial").text
     today = app_conn.execute("SELECT current_date").fetchone()[0]
     assert shown(f"?checked_from={today}&checked_to={today}") == {CT, other_ct}
     assert shown(f"?checked_from={today + timedelta(days=1)}") == set()
@@ -129,7 +129,7 @@ def test_the_public_home_page_filters_the_published_trials(app_conn, trial):
     # staff still see the workflow, not the public table
     moderator = signed_in_client(app_conn, "moderator")
     staff_home = moderator.get("/").text
-    assert "So far" in staff_home and "Checked trials" not in staff_home
+    assert "So far" in staff_home and 'class="checked-trials' not in staff_home
 
 
 def test_a_judgement_with_an_error_is_not_published(app_conn, trial):

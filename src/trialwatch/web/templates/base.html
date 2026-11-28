@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>{% block title %}TrialWatch{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/brand.css">
@@ -52,7 +53,7 @@
     <summary>Menu</summary>
     <nav class="app-nav" aria-label="Main">
       {{ nav("/", "Workflow" if can("view.internal") else "Home") }}
-      {% if can("view.recruiting") %}{{ nav("/find", "Find a trial") }}{% endif %}
+      {{ nav("/checked", "Checked trials") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}
       {{ nav("/trials", "Trials") }}
@@ -65,6 +66,7 @@
       {% if can("spend.view") %}{{ nav("/admin/spend", "Spend") }}{% endif %}
       {% if can("user.manage") %}{{ nav("/admin/users", "Users") }}{% endif %}
       {% if can("ops.view") %}<a href="{{ grafana }}/" title="Dashboards and alerts (server setup only)">Grafana</a>{% endif %}
+      {{ nav("/faq", "FAQ") }}
     </nav>
   </details>
   {% block header_extra %}{% endblock %}
@@ -82,7 +84,7 @@
 {% block content %}{% endblock %}
 </main>
 <footer class="app-footer small muted">
-  Alpha version: results and features may change or be wrong. ·
+  Alpha version: results and features may change or be wrong. · <a href="/faq">How it works</a> ·
   Trial data: EU Clinical Trials Information System (CTIS), European Medicines Agency ·
   Medical concepts: MeSH, U.S. National Library of Medicine ·
   Place data © <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0

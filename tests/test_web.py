@@ -84,23 +84,23 @@ def test_pages_carry_the_brand_and_its_styles_are_served(admin_client):
         assert response.status_code == 200 and response.headers["content-type"].startswith(kind), name
 
 
-def test_brand_colours_meet_wcag_aa_contrast_in_both_themes():
-    """Every text colour on the background it is drawn on reaches 4.5:1, light and dark (brand.css)."""
+def test_brand_colours_meet_wcag_aa_contrast_in_one_light_theme():
+    """Every text colour on the background it is drawn on reaches 4.5:1 (brand.css), and the theme is the
+    same light one for everyone, whatever their system's setting."""
     css = (Path(web.__file__).parent / "static/brand.css").read_text()
-    light, dark = css.split("@media (prefers-color-scheme: dark)")
+    assert "prefers-color-scheme" not in css and "color-scheme: light;" in css
     pairs = [("text", "bg"), ("text", "surface"), ("muted", "surface"), ("muted", "bg"), ("link", "surface"),
              ("link", "bg"), ("on-primary", "primary"), ("on-danger", "danger"), ("header-text", "header-bg"),
              ("header-link", "header-bg"), ("full", "full-bg"), ("notfull", "notfull-bg"),
              ("undecided", "undecided-bg"), ("info", "info-bg")]
-    for name, block in (("light", light), ("dark", dark + light)):
-        tokens = colour_tokens(block)
-        for fore, back in pairs:
-            ratio = contrast(tokens[fore], tokens[back])
-            assert ratio >= 4.5, f"{name}: --{fore} on --{back} is {ratio:.2f}:1"
+    tokens = colour_tokens(css)
+    for fore, back in pairs:
+        ratio = contrast(tokens[fore], tokens[back])
+        assert ratio >= 4.5, f"--{fore} on --{back} is {ratio:.2f}:1"
 
 
 def colour_tokens(css):
-    """--name: #rrggbb, following var(--other); the first definition wins (dark before light)."""
+    """--name: #rrggbb, following var(--other); the first definition wins."""
     tokens = {}
     for name, value in re.findall(r"--([\w-]+):\s*([^;]+);", css):
         tokens.setdefault(name, value.strip())
@@ -310,3 +310,30 @@ def test_health_says_the_server_is_up_and_readiness_that_the_database_answers(ap
 
 def database_down():
     raise psycopg.OperationalError("connection refused")
+
+
+# --- the public's pages ----------------------------------------------------------------------------
+
+def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their_own_page(app_conn):
+    public = TestClient(web.app)
+    home = public.get("/").text
+    assert 'action="/find"' in home and "Last scheduled run" in home and "Spent on AI so far" in home
+    assert 'class="checked-trials' not in home and 'id="by-country"' not in home
+    assert '<a href="/checked">Checked trials</a>' in home and 'href="/faq"' in home
+    checked = public.get("/checked").text
+    assert 'class="checked-trials' in checked and "What the results mean" in checked
+    for words in ("Participants", "Primary endpoints", "Nobody enrolled", "outdated", "withdrawn"):
+        assert words in checked, words
+    assert '<a href="/checked" aria-current="page">Checked trials</a>' in checked
+    # a link to the old home page's filters still finds its trials
+    moved = public.get("/?country=Spain&q=x", follow_redirects=False)
+    assert moved.status_code == 303 and moved.headers["location"] == "/checked?country=Spain&q=x"
+
+
+def test_the_faq_is_public_and_answers_what_people_ask():
+    faq = TestClient(web.app).get("/faq")
+    assert faq.status_code == 200
+    questions = re.findall(r"<summary>(.*?)</summary>", faq.text)
+    assert 8 <= len(questions) <= 12, questions
+    assert "Where does the data come from?" in questions and 'What do "full", "not full" and "undecided" mean?' in questions
+    assert '<a href="/faq" aria-current="page">FAQ</a>' in faq.text

@@ -142,10 +142,16 @@ recomputed on each view.
 A moderator or admin may withdraw a published judgement with a reason (`judgement.withdraw`); it stays public,
 marked withdrawn with that reason and the date, so nothing disappears silently. This is the only manual step.
 
-**What the public sees** (`view.published`): the home page's table of trials with a published result (when it
-was checked and published, by which model), searchable by identifier, title or sponsor and filtered by country,
-city, result, registry status and the day it was checked; when the last scheduled run was and the next is due;
-how much the model calls have cost so far. From the table, a trial with a published judgement: where it runs
+**What the public sees** (`view.published`):
+- **The home page:** the search for trials that recruit now; when the last scheduled run was and the next is due;
+  and how much the model calls have cost so far.
+- **Checked trials** (`/checked`): the table of trials with a published result (when it was checked and
+  published, by which model), searchable by identifier, title or sponsor and filtered by country, city, result,
+  registry status and the day it was checked. Above it: the charts of the share reported fully, and what every
+  result, flag and column means.
+- **The FAQ** (`/faq`).
+
+From the table, a trial with a published judgement: where it runs
 (each site with its city and postcode, by country, with the trial's status there; never the people at a site) and
 how its evidence was collected, as staff see it: the questions, the pages searched and read, the system prompt
 and the exact message sent, the model's raw answer, each quote checked against its page, and the rules that

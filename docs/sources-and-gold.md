@@ -131,12 +131,23 @@ answer means the trial doesn't exist (`TrialNotFound`).
   `core.document_version` says which file it had from when, keeping replaced ones (CTIS serves only the current
   version, so every version we download is kept). `core.trial_document` links documents to trials with basis and
   confidence. Each file's page text is extracted once with pypdf (`core.page`, `trials/pages.py`); only PDFs are
-  read. Pages with under 200 letters are then looked at by OCR in the same child (`trials/ocr.py`, files of at
-  most `TRIALWATCH_OCR_MAX_PAGES`, default 1,000): a page that is a picture (an image over 30% of it, or 50 or more drawn shapes: a chart, text drawn as
-  outlines) is drawn with pypdfium2 at 200
-  dpi and read with tesseract (`TRIALWATCH_OCR_LANGUAGES`, default `eng`; about a second a page, at most 400
-  such pages a file), and `core.page_ocr` keeps what it read, beside the text layer, which never changes; checks
-  read `core.page_text`, the OCR text where there is one. Files read before OCR: the weekly refresh's `ocr` step, or `trialwatch source ocr --all`. Each file is read in a child process of its own: pypdf needs about ten times a file's size while it reads
+  read. Each page is then looked at by OCR in the same child (`trials/ocr.py`, files of at most
+  `TRIALWATCH_OCR_MAX_PAGES`, default 1,000), for three cases:
+  - **a picture**: a page under 200 letters that an image covers by over 30%, or that is drawn with 50 or more
+    shapes (a chart, text drawn as outlines). Its whole text is read, and **replaces** the text layer.
+  - **a garbled text layer**: over 10% control, private-use or replacement characters, or a font whose
+    characters are shifted ("7KH" for "The": a shift of 29, found by the common words it gives back). The
+    whole page is read, and **replaces** the text layer.
+  - **images on a page with text**: an image at least 40% of the page wide and 5% high, but under 80% of its
+    area (a results table, chart or flowchart as a picture; not a logo, nor a scan under its own text). Only
+    those areas are read, and their text is **added** after the text layer.
+
+  Pages are drawn with pypdfium2 at 200 dpi and read with tesseract (`TRIALWATCH_OCR_LANGUAGES`, default `eng`;
+  about a second a page, at most 400 such pages a file). `core.page_ocr` keeps what it read and how
+  (`read_as`: `page` replaces, `images` adds), beside the text layer, which never changes. Checks read
+  `core.page_text`: OCR's text instead of the layer, or the layer followed by OCR's text. `core.file.ocr_looked_for`
+  says what OCR looked for in a file (`ocr.LOOKS_FOR`): a file looked at for less is looked at again, for its
+  pages not looked at yet. Files read before OCR: the weekly refresh's `ocr` step, or `trialwatch source ocr --all`. Each file is read in a child process of its own: pypdf needs about ten times a file's size while it reads
   (a 38 MB, 3,000-page CTIS study report: 420 MB), and the child gives that memory back when it ends. A child that
   runs out of memory or takes over 20 minutes fails only its file, like a broken PDF. A trial's files are read
   two at a time in the worker (pypdf is pure Python: one process uses one CPU), and a file starts only when

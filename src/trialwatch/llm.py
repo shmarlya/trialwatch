@@ -243,6 +243,9 @@ class CallResult:
     # its row in core.llm_call when it is recorded already: a batch answer is recorded when it is
     # collected, and recording it again brings that row up to date
     llm_call_id: int | None = None
+    # an earlier call's answer to the very same request (RecordedAnswers): nothing was sent or billed,
+    # and its row (llm_call_id) stays as it is
+    reused: bool = False
 
     @property
     def tier(self) -> str:
@@ -283,7 +286,13 @@ def call(messages_client: MessagesClient, request: dict, operation: str) -> Call
     """Send one request and price it. `operation` says what it is for (check, annotate). An error a
     retry may fix (overloaded, too large, a timeout), a refusal or running out of tokens is the
     result's error; bad credentials raise (the same for every call). Given a BatchReplay instead of a
-    client, the answer comes from the run's batches (or Pending says it is not there yet)."""
+    client, the answer comes from the run's batches (or Pending says it is not there yet). Given
+    RecordedAnswers in front of either, a request asked before, exactly, is answered from its record."""
+    if isinstance(messages_client, RecordedAnswers):
+        found = messages_client.recorded(request)
+        if found is not None:
+            return found
+        messages_client = messages_client.client
     if isinstance(messages_client, BatchReplay):
         # a run that sends its calls in batches: the answer comes from its batch, or the trial waits
         return messages_client.answer(request, operation)
@@ -294,6 +303,9 @@ def call(messages_client: MessagesClient, request: dict, operation: str) -> Call
         span.set_attribute("gen_ai.request.model", model)
         span.set_attribute("trialwatch.operation", operation)
         result = _send(messages_client, request, started)
+        # its id is the one a batch would give it, so the same request finds this answer later
+        if result.custom_id is None:
+            result.custom_id = request_key(request)
         if result.served_by:
             span.set_attribute("gen_ai.response.model", result.served_by)
         span.set_attribute("gen_ai.usage.input_tokens", result.input_tokens)
@@ -386,7 +398,9 @@ def record(
     ended, and each billed attempt priced. A call that failed is recorded too; a call answered in a batch
     names its batch (core.llm_batch) and its id in it, and that request is marked recorded. A call
     recorded already (a batch answer, recorded when collected) is brought up to date, never added twice.
-    Returns its id."""
+    Returns its id. A reused answer (RecordedAnswers) is its earlier call's: that row is not touched."""
+    if result.reused and result.llm_call_id is not None:
+        return result.llm_call_id
     attempts = attempt_rows(result.costs)
     if result.llm_call_id is not None:
         costs_db.update_call(
@@ -674,6 +688,44 @@ class Pending(Exception):
 BATCH_MOST_SENDS = 3
 # Batch results that may be worth sending again; any other error is the call's error
 RESENDABLE = ("BatchErrored", "BatchExpired", "BatchCanceled")
+
+
+class RecordedAnswers:
+    """Stands in front of a client or a BatchReplay: a request the model was already asked, exactly (the
+    same custom id: the sha256 of the model, prompt, documents, questions and settings sent), is answered
+    from the newest successful call that asked it, for this operation, in any run. Nothing is sent or
+    billed again, so checking a trial again costs only what changed in what it is asked: new evidence,
+    other retrieved pages, another prompt or question. An answer is the model's to that request; how it
+    is read, verified and judged is today's code. A refusal or failed call is never reused."""
+
+    def __init__(self, client: Any, conn: psycopg.Connection, operation: str) -> None:
+        self.client = client
+        self.conn = conn
+        self.operation = operation
+        self.reused = 0
+
+    @property
+    def beta(self) -> Any:
+        return self.client.beta
+
+    def __getattr__(self, name: str) -> Any:
+        # the client's own (a BatchReplay's pending requests, begin(), ...)
+        return getattr(self.client, name)
+
+    def recorded(self, request: dict) -> CallResult | None:
+        row = costs_db.reusable_call(self.conn, request_key(request), self.operation)
+        if row is None:
+            return None
+        self.reused += 1
+        return CallResult(
+            served_by=row.served_by,
+            stop_reason=row.stop_reason,
+            raw_text=row.response,
+            request_id=row.request_id,
+            custom_id=row.custom_id,
+            llm_call_id=row.id,
+            reused=True,
+        )
 
 
 class BatchReplay:

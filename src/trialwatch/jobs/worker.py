@@ -240,6 +240,13 @@ def _record(
         ctx.add("cancelled")
         return "cancelled"
     if ctx.hold_reason is not None and error is None:
+        if job.automatic:
+            # TrialWatch's own job stops at the cap, it is not held until the cap allows (ADR-010): what it
+            # did not reach is named in the next currency report, and the next refresh does it
+            reason = f"stopped: {ctx.hold_reason.removeprefix('held: ')}"
+            jobs_db.finish(queue, job.id, "failed", result, reason)
+            ctx.add(reason)
+            return "failed"
         jobs_db.hold(queue, job.id, result, ctx.hold_reason)
         return "held"
     if outcome is not None and outcome.waiting is not None and error is None:

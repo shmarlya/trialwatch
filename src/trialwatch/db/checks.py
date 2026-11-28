@@ -94,8 +94,9 @@ def run_identity(conn: psycopg.Connection, run_id: int) -> RunIdentity | None:
 
 
 def judged_trials(conn: psycopg.Connection, run_id: int) -> set[int]:
-    """The trials the run has a judgement for (judged, or failed)."""
-    rows = conn.execute("SELECT trial_id FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchall()
+    """The trials the run is done with: judged, failed, or a judgement confirmed."""
+    rows = conn.execute("SELECT trial_id FROM checks.judgement WHERE run_id = %s "
+                        "UNION SELECT trial_id FROM checks.confirmation WHERE run_id = %s", (run_id, run_id)).fetchall()
     judged = set()
     for row in rows:
         judged.add(row[0])
@@ -200,6 +201,69 @@ def save_answer(conn: psycopg.Connection, run_id: int, trial_id: int, key: str, 
     )
     row = cursor.fetchone()
     return row[0]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What a judgement says, compared to tell whether a check judged a trial exactly as before: its label
+    and parts, the trial record and document versions it read, and each question's answer by key
+    ((the registered item's text, asked again with every page, the answer or None))."""
+
+    label: str | None
+    parts: dict
+    record_id: int | None
+    document_versions: tuple[int, ...]
+    answers: dict
+
+
+@dataclass(frozen=True)
+class CurrentOutcome:
+    run_id: int
+    outcome: Outcome
+
+
+def current_outcome(conn: psycopg.Connection, trial_id: int, requirements: str) -> CurrentOutcome | None:
+    """The trial's current judgement against the requirement set (checks.judgement_current) as an
+    Outcome, or None when it has none."""
+    row = conn.execute(
+        "SELECT run_id, label, parts, trial_record_id, document_versions FROM checks.judgement_current "
+        "WHERE trial_id = %s AND requirements = %s",
+        (trial_id, requirements),
+    ).fetchone()
+    if row is None:
+        return None
+    run_id, label, parts, record_id, versions = row
+    answers = {}
+    for (key, item_text, widened, evidence_id, found, kind, quote, version_id, file_sha256, page_no, note,
+         verified) in conn.execute(
+        "SELECT key, item_text, widened, evidence_id, found, kind, quote, document_version_id, file_sha256, "
+        "page_no, note, verified FROM checks.answer WHERE run_id = %s AND trial_id = %s",
+        (run_id, trial_id),
+    ).fetchall():
+        answer = None
+        if evidence_id is not None:
+            sha = None
+            if file_sha256 is not None:
+                sha = bytes(file_sha256)
+            answer = Answer(found=found, kind=kind, quote=quote, document_version_id=version_id, file_sha256=sha,
+                            page_no=page_no, note=note, verified=verified)
+        answers[key] = (item_text, widened, answer)
+    outcome = Outcome(label=label, parts=parts, record_id=record_id,
+                      document_versions=tuple(sorted(versions or [])), answers=answers)
+    return CurrentOutcome(run_id, outcome)
+
+
+def confirm(conn: psycopg.Connection, run_id: int, trial_id: int, judgement_run_id: int) -> None:
+    """Record that this run judged the trial exactly as the judgement of `judgement_run_id`."""
+    conn.execute("INSERT INTO checks.confirmation (run_id, trial_id, judgement_run_id) VALUES (%s, %s, %s)",
+                 (run_id, trial_id, judgement_run_id))
+
+
+def confirmed_trials(conn: psycopg.Connection, run_id: int) -> dict[int, int]:
+    """The trials this run confirmed, each with the run whose judgement it confirmed."""
+    rows = conn.execute("SELECT trial_id, judgement_run_id FROM checks.confirmation WHERE run_id = %s",
+                        (run_id,)).fetchall()
+    return dict(rows)
 
 
 def save_judgement(conn: psycopg.Connection, run_id: int, trial_id: int, *, parts: dict, label: str | None,
@@ -500,7 +564,12 @@ def failed_on_unchanged_evidence(conn: psycopg.Connection, trial_ids: list[int],
                                                                                  -> 'document_kinds')))
                     OR EXISTS (SELECT FROM core.trial_record_current c
                                WHERE c.trial_id = j.trial_id AND c.id IS DISTINCT FROM j.trial_record_id
-                                 AND c.fetched_at > r.started_at)) AS outdated
+                                 AND c.fetched_at > r.started_at)
+                    -- OCR read text from a picture in a file it read since (a scanned PDF that had none)
+                    OR EXISTS (SELECT FROM core.document_version v
+                               JOIN core.page_ocr o ON o.file_sha256 = v.file_sha256
+                               WHERE v.id = ANY (j.document_versions) AND o.text IS NOT NULL
+                                 AND o.created_at > r.started_at)) AS outdated
               FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
              WHERE j.trial_id = ANY(%(ids)s) AND r.requirements = %(requirements)s AND r.finished_at IS NOT NULL
              ORDER BY j.trial_id, j.run_id DESC

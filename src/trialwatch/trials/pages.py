@@ -268,7 +268,7 @@ def read_pictures(content: bytes, texts: list[str]) -> FileText:
     if not ocr.ocr_available() or len(texts) > config.ocr_max_pages():
         return FileText(texts)
     try:
-        looks = ocr.look_at_pages(content, ocr.pages_to_look_at(texts), config.ocr_languages())
+        looks = ocr.look_at_pages(content, dict(enumerate(texts, start=1)), config.ocr_languages())
         return FileText(texts, looks, ocr.extractor())
     except Exception as exc:  # the text layer is still the file's text
         log.warning("OCR failed (%s: %s); the file keeps its text layer only", type(exc).__name__, exc)
@@ -276,21 +276,22 @@ def read_pictures(content: bytes, texts: list[str]) -> FileText:
 
 
 def _child_looks(sha256: bytes, answer: Connection) -> None:
-    """In the child, for a file read before OCR ran (`trialwatch source ocr`): fetch the file and its pages
-    under ocr.MIN_LETTERS letters, and send ("pages", FileText(None, looks, extractor), measures)."""
+    """In the child, for a file OCR has not looked at for ocr.LOOKS_FOR (`trialwatch source ocr`, the
+    refresh): fetch the file, its text layer and the pages looked at before, look at the others, and send
+    ("pages", what to store of them, measures)."""
     _first_to_go()
     started = time.monotonic()
     size = 0
     try:
         with psycopg.connect(config.database_url(), **db.LIVENESS) as conn:
             content = core.file_content(conn, sha256)
-            layer = core.pages_under_letters(conn, sha256, ocr.MIN_LETTERS)
+            layer, looked = core.pages_to_look_at(conn, sha256)
         size = len(content)
     except Exception as exc:  # the database, not the file: tried again later
         answer.send(("failed", f"{type(exc).__name__}: {exc}", _measures(size, started)))
         return
     try:
-        looks = ocr.look_at_pages(content, sorted(layer), config.ocr_languages())
+        looks = ocr.look_at_pages(content, layer, config.ocr_languages(), skip=looked)
         stored = page_looks(layer, looks, ocr.extractor())
     except MemoryError as exc:  # not the file's fault: tried again later
         answer.send(("failed", f"{type(exc).__name__}: {exc}", _measures(size, started)))
@@ -470,6 +471,7 @@ def _record(conn: psycopg.Connection, result: PagesResult, outcome: Read, progre
             EXTRACTOR,
             text_fingerprint(texts),
             page_looks(texts, outcome.looks, outcome.ocr_extractor),
+            ocr.LOOKS_FOR if outcome.looks is not None else None,
         )
     except (UnreadableFile, FileNotRead) as exc:  # the message already says what went wrong
         result.failed[short_sha] = str(exc)
@@ -495,23 +497,36 @@ def _record(conn: psycopg.Connection, result: PagesResult, outcome: Read, progre
 def page_looks(
     texts: Sequence[str] | Mapping[int, str], looks: dict[int, ocr.Look] | None, extractor: str | None
 ) -> dict[int, core.PageLook] | None:
-    """What to store of OCR's looks (None: OCR did not run): for each page looked at, whether it is an
-    image page, and the text read from its picture when that has more letters than its text layer
-    (`texts`: every page's, in order, or some pages' by number)."""
+    """What to store of OCR's looks (None: OCR did not run), page by page (`texts`: every page's text layer,
+    in order, or by number): whether it is a picture, and OCR's text where it is worth more than the layer.
+    A picture's or a garbled page's text replaces the layer when it has more letters (a garbled layer's
+    letters are noise: at least ocr.MIN_LETTERS then); the text of a page's images is added to it."""
     if looks is None:
         return None
     stored = {}
     for page_no, look in looks.items():
+        layer = texts_of(texts, page_no)
         text = None
         if look.text is not None:
-            if isinstance(texts, Mapping):
-                layer = texts.get(page_no, "")
-            else:
-                layer = texts[page_no - 1] if 0 < page_no <= len(texts) else ""
-            if ocr.letters(look.text) > ocr.letters(layer):
+            if look.read_as == ocr.ADDS:
                 text = look.text
-        stored[page_no] = core.PageLook(look.is_picture, text, extractor)
+            elif look.is_picture:
+                if ocr.letters(look.text) > ocr.letters(layer):
+                    text = look.text
+            elif ocr.letters(look.text) >= ocr.MIN_LETTERS:
+                text = look.text
+        # images with no text read, or a garbled page OCR could not read: nothing to store, the text layer stays
+        if text is None and (look.read_as == ocr.ADDS or ocr.letters(layer) >= ocr.MIN_LETTERS):
+            continue
+        stored[page_no] = core.PageLook(look.is_picture, text, extractor, look.read_as)
     return stored
+
+
+def texts_of(texts: Sequence[str] | Mapping[int, str], page_no: int) -> str:
+    """One page's text layer, from every page's in order or some pages' by number."""
+    if isinstance(texts, Mapping):
+        return texts.get(page_no, "")
+    return texts[page_no - 1] if 0 < page_no <= len(texts) else ""
 
 
 @dataclass
@@ -520,6 +535,9 @@ class OcrResult:
     # pages found to be pictures, and of them those whose text now comes from OCR
     image_pages: int = 0
     read_pages: int = 0
+    # pages with text whose garbled text layer OCR read again, and pages whose images OCR read
+    garbled_pages: int = 0
+    image_area_pages: int = 0
     trial_ids: set[int] = field(default_factory=set)
     # files whose OCR failed for a reason that may pass (the process reading it killed): tried again by the
     # next pass, after the others
@@ -539,15 +557,15 @@ def ocr_missing(
     seconds: float | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> OcrResult:
-    """OCR for the files read before OCR ran (or without it): their pages under ocr.MIN_LETTERS letters,
-    of these trials or all, of these document kinds or all, files of at most config.ocr_max_pages() pages.
+    """OCR for the files OCR has not looked at for ocr.LOOKS_FOR (never, or for less): their pages not looked
+    at yet, of these trials or all, of these document kinds or all, files of at most config.ocr_max_pages() pages.
     Child processes do it, `readers` at once; returns the trials whose page text changed (to check again).
     With `seconds`, or once `should_stop()` is true, no file starts after that: the rest are left for
     another pass (OcrResult.left)."""
     result = OcrResult()
     if not ocr.ocr_available():
         raise RuntimeError("tesseract is not installed here: OCR can't run (the Docker image has it)")
-    files = core.files_for_ocr(conn, trial_ids, kinds, config.ocr_max_pages(), ocr.MIN_LETTERS)
+    files = core.files_for_ocr(conn, trial_ids, kinds, config.ocr_max_pages(), ocr.LOOKS_FOR)
     if not files:
         return result
     if readers is None:
@@ -572,7 +590,7 @@ def _save_ocr(conn: psycopg.Connection, result: OcrResult, outcome: Read, progre
     short_sha = outcome.sha256.hex()[:12]
     if outcome.error is not None:
         lasting = isinstance(outcome.error, UnreadableFile)
-        core.save_ocr_error(conn, outcome.sha256, str(outcome.error), lasting)
+        core.save_ocr_error(conn, outcome.sha256, str(outcome.error), lasting, ocr.LOOKS_FOR)
         if lasting:
             result.lasting[short_sha] = str(outcome.error)
         else:
@@ -580,14 +598,22 @@ def _save_ocr(conn: psycopg.Connection, result: OcrResult, outcome: Read, progre
         report(progress, f"{short_sha}: failed: {outcome.error}")
         return
     stored = outcome.looks or {}
-    changed = core.save_page_looks(conn, outcome.sha256, stored)
+    changed = core.save_page_looks(conn, outcome.sha256, stored, ocr.LOOKS_FOR)
     result.files += 1
     pictures = [look for look in stored.values() if look.is_picture]
     read_here = [look for look in pictures if look.text is not None]
+    garbled = [look for look in stored.values() if not look.is_picture and look.read_as == ocr.REPLACES and look.text]
+    images = [look for look in stored.values() if look.read_as == ocr.ADDS]
     result.image_pages += len(pictures)
     result.read_pages += len(read_here)
+    result.garbled_pages += len(garbled)
+    result.image_area_pages += len(images)
     result.trial_ids.update(changed)
-    report(progress, f"{short_sha}: {len(pictures)} picture pages, {len(read_here)} read by OCR")
+    report(
+        progress,
+        f"{short_sha}: {len(pictures)} picture pages, {len(read_here)} read by OCR; "
+        f"{len(garbled)} garbled pages read again, {len(images)} pages' images read",
+    )
 
 
 def _read_here(conn: psycopg.Connection, sha256: bytes, extract: Callable[[bytes], list[str]] | None) -> list[str]:

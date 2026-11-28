@@ -87,22 +87,19 @@ instead.
 
 One-off commands run in the same image: `docker compose run --rm web source list`.
 
-**OCR for files read before it**: transfers OCR each file they read, and the weekly refresh looks at the files
-stored before (its `ocr` step, before the checks: up to `TRIALWATCH_OCR_MINUTES_PER_REFRESH`, default 240,
-then the rest wait for the next refresh; about a second per picture page, `TRIALWATCH_PDF_READERS` files at
-once). The first refresh after the release that brought OCR had about 1,300 such files, some 3–4 hours. To do it
-sooner, by hand: `docker compose run --rm worker source ocr --all` (on Coolify, in the worker's terminal:
-`trialwatch source ocr --all`). A trial whose page text OCR changed has an outdated judgement, which the refresh
-checks again; a trial to be checked again only for other rules waits until OCR has looked at its files, so it
-is not paid for twice. A file whose OCR fails is listed on the refresh's page (the refresh ends partial, and is
-not tried again for it) with the reason in `core.file.ocr_error`: a failure of the file itself (tesseract can't
-read a page, or takes too long) is not tried again; another (the reader killed for memory) is, by the next
-refresh, after the files never tried. Either way no trial waits for that file before its check.
+**OCR for files read before it**: transfers OCR each file they read, and every refresh looks at every file stored
+before that OCR has not looked at for everything it looks for now (pictures, garbled text layers, images on text
+pages: `ocr.LOOKS_FOR`), for its pages not looked at yet (its `ocr` step, before the checks, however long it takes:
+about a second per page read, `TRIALWATCH_PDF_READERS` files at once). The release that added garbled layers and
+images on text pages has every file of up to 1,000 pages looked at once more by the next refresh: hours. To do it sooner, by hand: `docker compose run --rm worker
+source ocr --all` (on Coolify, in the worker's terminal: `trialwatch source ocr --all`). A file whose OCR fails is
+listed on the refresh's page with the reason in `core.file.ocr_error`, and in the currency report.
 
-**A release that changes the rules or the prompt** (`checks/requirement_sets/`, `checks/prompts/`) makes the
-refreshes after it check every judged trial again (about $0.015 a trial with Haiku): undecided ones first, held
-by the monthly spending cap, so a low cap spreads it over several refreshes. Its job page says how many are
-"judged under other rules or prompt".
+**A release** (any change to the code, the prompts, the requirement sets or the setups) is reached by the next
+refresh, for every trial (ADR-010). What changes how answers are read or judged (the count parser, quote
+verification, the rules) costs nothing: the recorded answers are judged again. What changes what the model is asked
+(the prompt, retrieval, page text) asks every affected trial again once (about $0.015 a trial with Haiku, half in
+batches), within the monthly cap.
 
 ## Coolify
 
@@ -218,10 +215,9 @@ answers and may send a second batch (widening), or finish. A batch not ended 25 
 at Anthropic (its unanswered requests come back canceled, and are sent again). A job whose batch can't be found with
 the API key fails at once; one that can't be reached for two days fails. Cancelling a waiting job cancels its batch
 at Anthropic; cancelling one queued or held between rounds lets it run once more: either way the answers it got are
-recorded (they are billed) and the job ends cancelled. A batched job held by the cap stays held until the cap leaves
-room for its next batch's estimate (what was spent and what batches in flight may cost are taken off). The refresh does not run batched checks or
-tags itself: it queues a check job and a tagging job (automatic, held by the cap), and queues no other while one is
-open.
+recorded (they are billed) and the job ends cancelled. TrialWatch's own batched job that reaches the cap stops (it is not held): its run ends and what it
+judged is published. The refresh does not run batched checks or tags itself: it queues a check job and a tagging
+job (automatic); one still open from an earlier refresh fails the refresh's step, loudly.
 
 How a job ends: **succeeded**, everything done; **partial**, it ran to its end but some items did not succeed (a
 trial whose transfer still failed on the last attempt, a check call that failed, or a file or answer left to a
@@ -243,13 +239,20 @@ there are any), their errors and their progress per attempt; an admin can try on
 **Schedules** (`jobs.schedule`) start switched off: an admin starts or stops one and sets how often it runs (daily,
 weekly or monthly, at an hour UTC) under Schedules on `/admin/jobs`; stopping one leaves a job it already started
 running. The first is `weekly-refresh`, every Monday at 03:00 UTC by default (daily keeps the search's
-"recruiting" fresher). It starts the **refresh**: one job that, step after step, syncs every switched-on source's
-list, transfers the trials that are new, changed at the source (stale) or failed last time, recruiting ones first,
-tags with AI the recruiting trials whose profile has no tags yet, then checks with the default setup the trials that
-were never judged or whose judgement is outdated (`src/trialwatch/jobs/refresh.py`). Nothing changed, nothing is
-checked and nothing is spent. A step that fails doesn't stop the others: a step that broke as a whole fails the
-refresh, items that failed inside a step make it partial; either way the next attempt carries on from what is stored (a source synced in an earlier attempt isn't listed again). The spending cap holds the
-refresh before its tagging and checking. While it runs, a job a person queues waits for it, unless a second worker
+"recruiting" fresher). It starts the **refresh** (ADR-010): one workflow for every trial, whatever happened to it before. Step after step it
+syncs every switched-on source's list, transfers every trial a source lists (its record fetched again; a document
+downloaded when its version is new or missing), OCRs every file not looked at yet, tags with AI every recruiting
+trial, then checks every trial ready for a check with the default setup and today's code (`src/trialwatch/jobs/refresh.py`).
+A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
+nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and
+published. Nothing is left out for an earlier result: no "stuck" trials, no failures left to a person, no "nothing
+changed". The last of its jobs to end writes the **currency report** (its result's `currency` and its lines): every
+trial not current with its source, its documents or today's code, step by step (transfer, OCR, check, tags), with
+why (`src/trialwatch/jobs/currency.py`). A step that fails doesn't stop the others: a step that broke as a whole
+fails the refresh, items that failed inside a step make it partial; either way the next attempt carries on from
+what is stored (a source synced in an earlier attempt isn't listed again; a trial transferred since the refresh
+began isn't transferred again). The spending cap stops the refresh, or its check or tagging job, when it is
+reached: nothing waits for the cap, and what it did not reach is in the next report. While it runs, a job a person queues waits for it, unless a second worker
 runs. Everything it does, and what TrialWatch publishes by itself, is recorded as the actor `trialwatch`
 (`core.actor` 1), not as a person.
 
@@ -374,7 +377,7 @@ in a Message Batch is priced at `batch_discount` (half) of each list price, and 
 its id in it); `/admin/spend` shows what batches cost this month and about what they saved. Runs,
 judgements, trace steps and jobs show their cost to staff, and `/admin/spend` shows the totals: this month, the
 last 30 days, all time, by month, model, operation and actor, and the costliest runs. An admin sets a monthly cap
-there (`core.app_setting`): once this month's spend reaches it, or before a batch whose estimated cost would pass it, the refresh's checks and tags are held, not failed (they go on by themselves next month or when the cap is raised); checks a person starts always
+there (`core.app_setting`): once this month's spend reaches it, or before a batch whose estimated cost would pass it, the refresh and its checks and tags stop (they are not held: the next refresh does what they did not reach, ADR-010); checks a person starts always
 run. The gold evaluation reports show the cost too.
 
 ## Database

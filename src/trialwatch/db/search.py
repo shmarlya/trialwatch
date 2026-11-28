@@ -592,6 +592,14 @@ def document_annotation(conn: psycopg.Connection, trial_id: int) -> Annotation |
         ).fetchone()
 
 
+def recruiting_trials(conn: psycopg.Connection) -> list[int]:
+    """Every trial patient search shows as recruiting now, in trial order."""
+    rows = conn.execute(
+        f"SELECT d.trial_id FROM search.document d WHERE d.recruiting AND {_STILL_RECRUITING} ORDER BY d.trial_id"
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
 def trials_to_annotate(conn: psycopg.Connection, prompt_sha256: bytes | None = None) -> list[int]:
     """Recruiting trials with no annotation of their current profile (`prompt_sha256`: also those
     annotated with another prompt), in trial order."""
@@ -664,6 +672,19 @@ def resume_annotation_run(conn: psycopg.Connection, run_id: int) -> bool:
         (run_id,),
     )
     return cursor.rowcount == 1
+
+
+def current_tags(conn: psycopg.Connection, trial_id: int) -> tuple[bytes, dict, list] | None:
+    """The tags patient search shows for the trial now: (the profile they were made for, facts, dropped),
+    or None when it shows none."""
+    row = conn.execute(
+        "SELECT a.profile_hash, a.facts, a.dropped FROM search.document d "
+        "JOIN search.annotation a ON a.id = d.annotation_id WHERE d.trial_id = %s",
+        (trial_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return bytes(row[0]), row[1], row[2]
 
 
 def annotated_trials(conn: psycopg.Connection, run_id: int) -> set[int]:

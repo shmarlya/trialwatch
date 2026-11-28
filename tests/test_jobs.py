@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 
 from trialwatch import cli, db
 from trialwatch.db import SESSION_OPTIONS, core
+from trialwatch.db import checks as checks_db
 from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.jobs import refresh, retry, steps, tasks, worker
@@ -414,7 +415,9 @@ def checked_trials(model):
     return len(model.client.requests)
 
 
-def test_the_refresh_syncs_transfers_and_checks_what_is_new(app_conn, fake_world, monkeypatch):
+def test_the_refresh_takes_every_trial_and_pays_only_for_what_changed(app_conn, fake_world, monkeypatch):
+    """Every listed trial is transferred and checked at every refresh (ADR-010); a request asked before is
+    answered from its record, so an unchanged trial costs nothing and its judgement is confirmed."""
     fake, model = fake_world
     job_id = refresh_job(app_conn)
     work(app_conn, monkeypatch)
@@ -422,86 +425,77 @@ def test_the_refresh_syncs_transfers_and_checks_what_is_new(app_conn, fake_world
     assert job.status == "succeeded", (job.last_error, line_texts(app_conn, job_id))
     assert job.result["synced"] == ["ctis"]
     assert job.result["transfer ctis"]["trials"] == 2
-    assert (job.result["check"]["ready"], job.result["check"]["trials"]) == (2, 2)
+    assert job.result["check"]["trials"] == 2
     assert checked_trials(model) == 2
     # its check is a job of its own, its calls in batches: the refresh's runs name the refresh, the check
     # run names that job, and both are TrialWatch's own
-    check_job = job.result["check"]["queued_job"]
-    assert jobs_db.job(app_conn, check_job).status == "succeeded"
-    assert jobs_db.job(app_conn, check_job).automatic
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.status == "succeeded" and check_job.automatic
     runs = jobs_db.runs_of(app_conn, job_id)
     assert len(runs.check_runs) == 0 and len(runs.ingest_runs) == 2
-    assert len(jobs_db.runs_of(app_conn, check_job).check_runs) == 1
+    assert len(jobs_db.runs_of(app_conn, check_job.id).check_runs) == 1
     actors = app_conn.execute("SELECT DISTINCT a.name FROM checks.run r JOIN core.actor a ON a.id = r.actor_id "
-                              "WHERE r.job_id = %s", (check_job,)).fetchall()
+                              "WHERE r.job_id = %s", (check_job.id,)).fetchall()
     assert actors == [(db.SYSTEM_ACTOR,)]
+    # the last job of the refresh says every trial is current
+    assert check_job.result["currency"]["not_current"] == 0, check_job.result["currency"]
+    judgements = app_conn.execute("SELECT count(*) FROM checks.judgement").fetchone()[0]
 
-    # a week later nothing changed: nothing is transferred or checked, nothing spent
+    # a week later nothing changed: both trials are transferred and checked again, nothing is asked anew,
+    # and their judgements are confirmed, not saved twice
     second = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, second)
-    assert job.status == "succeeded"
-    assert job.result["transfer ctis"]["trials"] == 0 and job.result["check"]["trials"] == 0
+    assert job.status == "succeeded", job.last_error
+    assert job.result["transfer ctis"]["trials"] == 2 and job.result["check"]["trials"] == 2
     assert checked_trials(model) == 2
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.result["confirmed"] == 2 and check_job.result["currency"]["not_current"] == 0
+    assert app_conn.execute("SELECT count(*) FROM checks.judgement").fetchone()[0] == judgements
 
-    # CTIS changed one trial's results summary: only that trial is transferred and checked again
+    # CTIS changed the results summary (the day before; in this world both trials link the same document):
+    # its new version's page text is the same, so each request is too and its answer is reused; both trials
+    # still get a new judgement, since they read another document version. (A trial changed on the
+    # refresh's own day stays stale until the next one: the list gives the day of a change, not its time.)
     fake.records[CT]["documents"][0]["systemVersion"] = "2"
-    fake.listing = [listed_row(CT, updated=datetime.now(UTC).strftime("%d/%m/%Y")), listed_row(CT_2)]
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    app_conn.execute("UPDATE core.evidence_transfer SET transferred_at = transferred_at - interval '2 days'")
+    fake.listing = [listed_row(CT, updated=yesterday.strftime("%d/%m/%Y")), listed_row(CT_2)]
     third = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, third)
     assert job.status == "succeeded", job.last_error
-    assert job.result["transfer ctis"]["trials"] == 1 and job.result["check"]["trials"] == 1
-    assert checked_trials(model) == 3
+    assert job.result["transfer ctis"]["trials"] == 2 and job.result["check"]["trials"] == 2
+    assert checked_trials(model) == 2
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.result["confirmed"] == 0 and check_job.result["labels"] == {"not full": 2}
+    assert app_conn.execute("SELECT count(*) FROM checks.judgement").fetchone()[0] == judgements + 2
+    assert check_job.result["currency"]["not_current"] == 0
 
 
-def test_the_refresh_checks_again_what_other_rules_or_another_prompt_judged(app_conn, fake_world, monkeypatch):
-    """A change to the requirement set or the prompt is checked again everywhere; reformatting the set's
-    file is not a change. A changed model or setup is not either (a person's experiment)."""
-    import json
-
-    from trialwatch.checks import prompts, requirements
-    from trialwatch.jobs import refresh
+def test_the_refresh_asks_again_only_what_another_prompt_changes(app_conn, fake_world, monkeypatch):
+    """Another prompt changes every request, so every trial is asked again; the same prompt asks nothing."""
+    from trialwatch.checks import prompts
 
     fake, model = fake_world
     refresh_job(app_conn)
     work(app_conn, monkeypatch)
     assert checked_trials(model) == 2
-    current = requirements.load("eu-ctr-results")
-
-    def with_rules(text):
-        monkeypatch.setattr(refresh.requirement_sets, "load", lambda name: dataclasses.replace(current, text=text))
-        job_id = refresh_job(app_conn)
-        work(app_conn, monkeypatch)
-        return jobs_db.job(app_conn, job_id)
-
-    # the same rules, written differently: nothing to check
-    reformatted = json.dumps(json.loads(current.text), indent=4, sort_keys=True)
-    found = with_rules(reformatted)
-    assert "check" in found.result, (found.last_error, line_texts(app_conn, found.id)[-15:])
-    assert found.result["check"]["trials"] == 0
-    # other rules: both trials again
-    changed = json.loads(current.text)
-    changed["description"] = changed["description"] + " Changed."
-    job = with_rules(json.dumps(changed))
-    assert job.result["check"]["trials"] == 2 and checked_trials(model) == 4
-    assert "2 judged under other rules or prompt" in " ".join(line_texts(app_conn, job.id))
-    # judged under those rules now: nothing more to check
-    assert with_rules(json.dumps(changed)).result["check"]["trials"] == 0
-    # another prompt: both again
+    refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    assert checked_trials(model) == 2
     prompt = prompts.load_prompt("evidence")
-    monkeypatch.setattr(refresh, "load_prompt", lambda name: dataclasses.replace(prompt, sha256=b"\x00" * 32))
+    other = dataclasses.replace(prompt, text=prompt.text + "\nBe brief.", sha256=b"\x00" * 32)
+    monkeypatch.setattr(steps, "load_prompt", lambda name: other)
+    monkeypatch.setattr("trialwatch.checks.evidence.load_prompt", lambda name: other)
     job_id = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     assert jobs_db.job(app_conn, job_id).result["check"]["trials"] == 2
+    assert checked_trials(model) == 4
 
 
-def test_the_refresh_runs_ocr_before_its_checks_and_rechecks_wait_for_it(app_conn, fake_world, monkeypatch):
-    """OCR is free and comes before the paid steps; without tesseract it says so and nothing waits. A trial
-    judged under other rules whose files OCR has yet to look at is not checked again until it has."""
-    import json
-
-    from trialwatch.checks import requirements
+def test_the_refresh_runs_ocr_for_every_file_before_its_checks(app_conn, fake_world, monkeypatch):
+    """OCR is free and comes before the paid steps, with no time limit; without tesseract it says so."""
     from trialwatch.jobs import refresh
     from trialwatch.trials import pages
 
@@ -512,33 +506,19 @@ def test_the_refresh_runs_ocr_before_its_checks_and_rechecks_wait_for_it(app_con
     job = jobs_db.job(app_conn, first)
     assert job.status == "succeeded" and job.result["ocr"]["skipped"] == "tesseract not installed"
     assert checked_trials(model) == 2
-
-    current = requirements.load("eu-ctr-results")
-    changed = json.loads(current.text)
-    changed["description"] = changed["description"] + " Changed."
-    monkeypatch.setattr(refresh.requirement_sets, "load",
-                        lambda name: dataclasses.replace(current, text=json.dumps(changed)))
     looked = []
 
     def ocr_nothing(conn, trial_ids, kinds, progress=None, readers=None, seconds=None, should_stop=None):
         looked.append(seconds)
-        return pages.OcrResult(left=3)
+        return pages.OcrResult()
 
     monkeypatch.setattr(refresh.ocr, "ocr_available", lambda: True)
     monkeypatch.setattr(refresh.pages, "ocr_missing", ocr_nothing)
-    monkeypatch.setattr(refresh.core, "trials_waiting_for_ocr", lambda conn, ids, *rest: set(ids))
-    waiting = refresh_job(app_conn)
+    second = refresh_job(app_conn)
     work(app_conn, monkeypatch)
-    job = jobs_db.job(app_conn, waiting)
+    job = jobs_db.job(app_conn, second)
     assert job.status == "succeeded", job.last_error
-    assert looked == [240 * 60] and job.result["ocr"]["left"] == 3
-    assert job.result["check"]["trials"] == 0 and checked_trials(model) == 2
-    assert "2 judged under other rules wait for OCR" in " ".join(line_texts(app_conn, waiting))
-    # OCR done: they are checked
-    monkeypatch.setattr(refresh.core, "trials_waiting_for_ocr", lambda conn, ids, *rest: set())
-    done = refresh_job(app_conn)
-    work(app_conn, monkeypatch)
-    assert jobs_db.job(app_conn, done).result["check"]["trials"] == 2
+    assert looked == [None]
 
 
 def test_ocr_that_fails_in_the_refresh_makes_it_partial_and_is_not_tried_again_with_it(app_conn, fake_world,
@@ -559,22 +539,37 @@ def test_ocr_that_fails_in_the_refresh_makes_it_partial_and_is_not_tried_again_w
     assert set(job.failures) == {"ocr, aaa", "ocr, bbb"}
 
 
-def test_the_refresh_does_not_pay_again_for_a_check_that_failed_for_a_lasting_reason(app_conn, fake_world,
-                                                                                    monkeypatch):
+def test_a_check_that_failed_is_checked_again_at_the_next_refresh(app_conn, fake_world, monkeypatch):
+    """Nothing is left out for an earlier result: a check that failed for any reason is tried again, and a
+    failed call's answer is never reused."""
+    from trialwatch.checks import evidence
+
     fake, model = fake_world
-    # every answer is cut short: a lasting failure, left to a person
-    model.client.stop_reason = "max_tokens"
+    # a lasting failure (before the model is asked): a person used to have to look at these
+    failing = [True]
+    asked_why = evidence._why_not_asked
+
+    def why_not_asked(*args):
+        if failing[0]:
+            return "a lasting failure"
+        return asked_why(*args)
+
+    monkeypatch.setattr(evidence, "_why_not_asked", why_not_asked)
     first = refresh_job(app_conn)
     work(app_conn, monkeypatch)
-    assert jobs_db.job(app_conn, first).result["check"]["trials"] == 2
+    job = jobs_db.job(app_conn, first)
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.result["currency"]["check"]["not_current"] == 2
+    assert check_job.result["currency"]["check"]["by_reason"] == {"check failed": 2}
     asked = checked_trials(model)
-    model.client.stop_reason = "end_turn"
-    # nothing changed since: the next refresh sends neither trial again
+    failing[0] = False
     second = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, second)
-    assert job.result["check"]["trials"] == 0, line_texts(app_conn, second)
-    assert checked_trials(model) == asked
+    assert job.result["check"]["trials"] == 2, line_texts(app_conn, second)
+    assert checked_trials(model) == asked + 2
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.result["currency"]["not_current"] == 0
 
 
 def test_a_file_that_cannot_be_read_makes_the_refresh_partial_without_a_retry(app_conn, fake_world, monkeypatch):
@@ -630,13 +625,15 @@ def test_a_failed_transfer_fails_the_attempt_and_the_next_carries_on(app_conn, f
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "succeeded", job.last_error
     assert "— sync ctis: synced in an earlier attempt" in line_texts(app_conn, job_id)
-    assert job.result["transfer ctis"]["trials"] == 1 and job.result["check"]["trials"] == 1
+    # the retry transfers what this refresh has not yet (the other is current since it began); it checks
+    # every ready trial, the one checked before answered from its record
+    assert job.result["transfer ctis"]["trials"] == 1 and job.result["check"]["trials"] == 2
     assert checked_trials(model) == 2
 
 
 # --- the spending cap ----------------------------------------------------------------------------
 
-def test_an_automatic_check_over_the_cap_is_held_and_a_persons_still_runs(app_conn, fake_world, monkeypatch):
+def test_an_automatic_check_over_the_cap_stops_and_a_persons_still_runs(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     trial = seed(app_conn)
     core.act_as(app_conn, "ada@test.example")
@@ -645,18 +642,18 @@ def test_an_automatic_check_over_the_cap_is_held_and_a_persons_still_runs(app_co
                       automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, automatic)
-    assert (job.status, job.attempts) == ("held", 0)
+    # it stops, it is not held to go on later (ADR-010)
+    assert job.status == "failed" and job.last_error.startswith("stopped: this month's spend reached")
     assert checked_trials(model) == 0
-    assert jobs_db.needing_attention(app_conn) == 1
     manual = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor="ada@test.example")
     work(app_conn, monkeypatch)
     assert jobs_db.job(app_conn, manual).status == "succeeded"
     assert checked_trials(model) == 1
-    # the cap is raised: the worker resumes the held job by itself
+    # a raised cap does not bring the stopped job back: the next refresh does its work
     costs_db.set_monthly_cap(app_conn, Decimal("100"))
     work(app_conn, monkeypatch)
-    assert jobs_db.job(app_conn, automatic).status == "succeeded"
-    assert checked_trials(model) == 2
+    assert jobs_db.job(app_conn, automatic).status == "failed"
+    assert checked_trials(model) == 1
 
 
 # --- automatic publishing is TrialWatch's --------------------------------------------------------
@@ -1045,7 +1042,7 @@ def test_a_waiting_job_cancelled_cancels_its_batch_and_keeps_what_was_answered(a
     assert run == ("stopped",)
 
 
-def test_an_automatic_check_is_held_before_a_batch_the_cap_cannot_pay(app_conn, fake_world, monkeypatch):
+def test_an_automatic_check_stops_before_a_batch_the_cap_cannot_pay(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     trial = seed(app_conn)
     costs_db.set_monthly_cap(app_conn, Decimal("0.000001"))
@@ -1053,18 +1050,14 @@ def test_an_automatic_check_is_held_before_a_batch_the_cap_cannot_pay(app_conn, 
                    automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
-    assert job.status == "held" and job.last_error.startswith(steps.CAP_REACHED)
+    assert job.status == "failed" and job.last_error.startswith("stopped: this month's spend reached")
     assert model.client.batches.sent == []
-    costs_db.set_monthly_cap(app_conn, None)
-    worker.housekeeping(app_conn)
-    work(app_conn, monkeypatch)
-    job = jobs_db.job(app_conn, job_id)
-    assert job.status == "succeeded", job.last_error
-    # the same run went on
-    assert len(jobs_db.runs_of(app_conn, job_id).check_runs) == 1
+    # its run ended with it
+    [run_id] = jobs_db.runs_of(app_conn, job_id).check_runs
+    assert checks_db.run_identity(app_conn, run_id).status == "stopped"
 
 
-def test_the_refresh_queues_no_second_check_while_one_is_open(app_conn, fake_world, monkeypatch):
+def test_a_refresh_fails_loudly_while_a_check_of_an_earlier_one_is_open(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     model.client.batches.polls_before_end = 100
     first = refresh_job(app_conn)
@@ -1073,8 +1066,10 @@ def test_the_refresh_queues_no_second_check_while_one_is_open(app_conn, fake_wor
     assert jobs_db.job(app_conn, check_job).status == "waiting"
     second = refresh_job(app_conn)
     worker.run(once=True)
-    result = jobs_db.job(app_conn, second).result["check"]
-    assert result["open_job"] == check_job and "queued_job" not in result
+    job = jobs_db.job(app_conn, second)
+    assert job.result["check"]["open_job"] == check_job and "queued_job" not in job.result["check"]
+    # never expected (a batch ends within a day): the refresh fails its attempt and is tried again later
+    assert job.status == "queued" and "still open" in job.last_error
 
 
 def test_staff_see_a_waiting_job_its_batch_and_what_batches_saved(app_conn, fake_world, monkeypatch, admin_client):
@@ -1101,7 +1096,7 @@ def test_staff_see_a_waiting_job_its_batch_and_what_batches_saved(app_conn, fake
 
 # --- review of PR 4: waiting, holding and cancelling batched jobs ----------------------------------
 
-def test_a_job_held_for_its_batch_estimate_waits_until_the_cap_has_room_for_it(app_conn, fake_world, monkeypatch):
+def test_an_automatic_job_stopped_for_its_batch_estimate_is_not_resumed(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     trial = seed(app_conn)
     # room for something, not for this batch
@@ -1109,14 +1104,10 @@ def test_a_job_held_for_its_batch_estimate_waits_until_the_cap_has_room_for_it(a
     job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor=db.SYSTEM_ACTOR,
                    automatic=True)
     worker.run(once=True)
-    job = jobs_db.job(app_conn, job_id)
-    assert job.status == "held" and Decimal(job.result["batch"]["held_usd"]) > Decimal("0.000001")
-    # housekeeping does not let it go while the cap has no room for its estimate
-    worker.housekeeping(app_conn)
-    assert jobs_db.job(app_conn, job_id).status == "held"
+    assert jobs_db.job(app_conn, job_id).status == "failed"
     costs_db.set_monthly_cap(app_conn, Decimal("10"))
     worker.housekeeping(app_conn)
-    assert jobs_db.job(app_conn, job_id).status == "queued"
+    assert jobs_db.job(app_conn, job_id).status == "failed"
 
 
 def test_a_failed_first_round_goes_on_with_the_same_run(app_conn, fake_world, monkeypatch):

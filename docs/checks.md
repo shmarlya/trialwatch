@@ -73,13 +73,21 @@ flowchart TB
   in a PDF that looks like one of those tags (`<page`, `</document`) has its `<` replaced, so a document can't end
   its page early and speak to the model as if it were our instructions.
 - **No versions before production.** One current text of each prompt, setup and requirement set; every run
-  stores the exact texts it used with their sha256, so an earlier run always shows its own. The refresh checks
-  again every trial judged under other rules (the requirement set, compared as JSON: reformatting it changes
-  nothing) or another prompt than the current ones, undecided judgements first, within the monthly spending
-  cap; a changed model or setup is not checked again by itself (`check evidence --config` is a person's
-  experiment).
+  stores the exact texts it used with their sha256, and the fingerprint of the code that ran (`params.code`,
+  `fingerprint.py`), so an earlier run always shows its own. The refresh checks every ready trial with today's
+  code and texts (ADR-010). A request the model was already asked, exactly (its custom id, the sha256 of what is
+  sent), is answered from its recorded call (`llm.RecordedAnswers`): an unchanged trial, or one whose answers are
+  only read or judged differently, costs nothing. A judgement identical to the trial's current one (label,
+  parts, inputs and every answer) is confirmed (`checks.confirmation`) instead of saved again; the trial page
+  shows when it was last checked (`judgement_current.checked_at`). A person's check, and repeated checks
+  (`--repeat`), ask the model anew and save every judgement.
 - **Method.** `text`: the documents' extracted page text, searched per question with the words of the
-  requirement's hints and of the registered item (Postgres full-text search, `checks/retrieval.py`). `files`:
+  requirement's hints and of the registered item (Postgres full-text search, `checks/retrieval.py`). Each
+  page's rank is multiplied by its document's weight, from the setup's `document_weights`: rules by kind
+  and title, the first that matches (1 when none does). The default setup weighs a results summary and a
+  study-report synopsis 2, a protocol, statistical analysis plan or case report form 0.1 and patient
+  narratives or listings 0.3, so a document that repeats an endpoint's words without its result no longer
+  crowds out the one that reports it; each retrieval hit in the trace shows its weight. `files`:
   each document's file sent whole, so the model also reads scanned pages and charts. Both use the same
   requirement set, prompt, answer format, quote verification (against the page text), rules, tables and trace.
 - **Verified quotes only.** A quote counts only if it is at least 10 characters long and found on the page it
@@ -88,12 +96,15 @@ flowchart TB
   broken across lines), as long as the quote starts and ends on the page's word edges. A quote found not on the
   cited page but up to 2 pages from it in the same document counts, and the evidence names the page it is on (the
   verification trace keeps the cited one as `cited_page`). A page counts as read only if its text holds at least 200 letters: on a scanned
-  page "not found" can't mean "not reported". Pages under that are looked at by OCR when their file is read
-  (`trials/ocr.py`): a page that is a picture (a scan, a results table saved as an image, or a page drawn with
-  many shapes: a chart, text drawn as outlines) gets its text read from the picture, and checks read that text (`core.page_text`); a page that is no picture (a cover,
-  contents or signature page) has no other text than its own, so it counts as read. A page OCR has not looked
-  at (a file of over 1,000 pages, or one read before OCR and not looked at since: the refresh's `ocr` step) or a picture it could not
-  read still counts as unread; the setup allows a few (`unreadable_pages_allowed`, 1 by default): with at most
+  page "not found" can't mean "not reported". OCR reads what the text layer lacks
+  ([Sources](sources-and-gold.md#trials-identity-and-documents)):
+  - a picture page (a scan, a results table saved as an image, a chart) is read whole;
+  - a garbled text layer (a shifted font, control characters) is read whole, instead of the layer;
+  - the table or chart images on a page with text are read, and added after its text.
+
+  Checks read that text (`core.page_text`). A page under 200 letters that is no picture (a cover, contents or
+  signature page) has no other text than its own, so it counts as read. A page OCR has not looked at (a file of
+  over 1,000 pages) or a picture it could not read still counts as unread; the setup allows a few (`unreadable_pages_allowed`, 1 by default): with at most
   that many such pages, and at least one readable one, answers from every page still count as the whole
   document. The trial page shows which pages had no text.
 - **Don't know, and widening.** The model may answer `dont_know` (stored as `checks.answer.found` NULL) when it
@@ -227,7 +238,8 @@ erDiagram
 | `checks.answer` | each question a run asked about a trial (`participants`, `cancelled`, `endpoint:<registered id>`, …): the registered item it is about, the pages shown, whether it was asked again with every page; and the model's answer, if it gave one (`evidence_id`, which the rules trace names): found (true, false, NULL = don't know), kind (numeric_result, narrative_only, chart_only, redacted, not_analysed, not_conducted, partial_result, other), the quote, document version, file sha256 and page, and whether the quote is really on that page |
 | `checks.judgement` | the rules' verdict per trial per run: label (full, not full, undecided; NULL only with an error), parts by name (NULL = undecided), the rule and evidence behind each, the inputs read (trial record, document versions), the models that served it (its rules' trace is its rules step; its tokens and cost its calls'); its `agreement` with gold labels, recorded as its run finished; and its withdrawal by staff (at, by, the reason shown to all; audited) |
 | `checks.step` | the trace of one trial in one run: questions, pages, retrieval, call (naming its `core.llm_call`), widening, verification, rules, error, each with its data |
-| `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), whether it is outdated, its agreement and its withdrawal |
+| `checks.confirmation` | a run that judged a trial exactly as its current judgement, with no new model call: that judgement is current from the confirming run's start |
+| `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), when it was last made or confirmed (`checked_at`, `confirmed_by`), whether it is outdated since, its agreement and its withdrawal |
 
 ## Claude API
 

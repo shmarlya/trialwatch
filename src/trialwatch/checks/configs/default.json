@@ -13,5 +13,36 @@
   "unreadable_pages_allowed": 1,
   "widen_top_k": 20,
   "widen_max_chars": 400000,
-  "mode": "batch"
+  "mode": "batch",
+  "document_weights": [
+    {
+      "kind": "results-summary",
+      "title": "",
+      "weight": 2
+    },
+    {
+      "title": "synops",
+      "weight": 2
+    },
+    {
+      "title": "csr[-_ ]?body|report[-_ ]body",
+      "weight": 1
+    },
+    {
+      "title": "(?<![a-z])prot(ocol)?(?![a-z])|amendment|app[-_ ]?16[-_.]?1[-_.]?1(?![0-9])|(?<![0-9])16[-_.]1[-_.]1(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "(?<![a-z])sap(?![a-z])|statistical analysis plan|stat[-_ ]?method|app[-_ ]?16[-_.]?1[-_.]?9(?![0-9])|(?<![0-9])16[-_.]1[-_.]9(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "(?<![a-z])crf(?![a-z])|case report form|app[-_ ]?16[-_.]?1[-_.]?2(?![0-9])|(?<![0-9])16[-_.]1[-_.]2(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "narrativ|listing|app[-_ ]?16[-_.]?2(?![0-9])|(?<![0-9])16[-_.]2(?![0-9])",
+      "weight": 0.3
+    }
+  ]
 }

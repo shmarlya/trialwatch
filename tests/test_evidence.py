@@ -1,6 +1,7 @@
 """The evidence check (ADR-004): questions from the requirement set, retrieval, one model call (a fake
 here), quote verification, the rules, and the run that records it all."""
 
+import dataclasses
 import hashlib
 import json
 import time
@@ -17,6 +18,7 @@ from test_sources_ctis import FakeCtis, ctis_source, listed_row
 from trialwatch.checks import ask as asking
 from trialwatch.checks import evidence as ev
 from trialwatch.checks import requirements
+from trialwatch.checks import retrieval
 from trialwatch import llm
 from trialwatch.checks.prompts import load_prompt, prompt_names
 from trialwatch.db import SESSION_OPTIONS, core
@@ -662,6 +664,65 @@ def test_scanned_pages_are_not_judged(conn):
     assert "no readable page text" in summary.failed[CT]
 
 
+def test_a_scanned_trial_that_failed_is_checked_again_once_ocr_reads_it(conn):
+    """A check that failed for want of page text stays for a person while its evidence is unchanged; text
+    OCR read since is a change, as it is for checks.judgement_current, so the refresh tries it again."""
+    trial = seed(conn, ["", "  ", "\n"])
+    ev.run(conn, FakeClient(), [trial], default_settings(), PROMPT)
+    failed = checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name)
+    assert "no readable page text" in failed[trial]
+    # OCR that found no text in a picture changes nothing
+    sha = trial_file(conn, trial)
+    core.save_page_looks(conn, sha, {1: core.PageLook(True)})
+    assert trial in checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name)
+    table = "Colorectal transit time: mean 31.0 hours in the treated group. " * 6
+    core.save_page_looks(conn, sha, {2: core.PageLook(True, table, "tesseract 5")})
+    assert checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name) == {}
+
+
+PROTOCOL = {"uuid": "00000000-0000-4000-8000-000000000045", "documentType": "45", "fileType": "PDF",
+            "title": "CSR_protocol_amendment_3", "systemVersion": "1"}
+
+
+def test_retrieval_puts_a_results_summary_before_a_protocol_that_repeats_the_endpoint(conn):
+    """A protocol says an endpoint's words more often than the summary that reports its result: the
+    setup's document_weights rank the summary first, so the model is shown the result."""
+    record = payload()
+    record["documents"] = [dict(RESULTS), dict(PROTOCOL)]
+    planned = "Colorectal transit time will be measured; colorectal transit time is the primary endpoint. " * 4
+    reported = "Colorectal transit time: mean 31.0 hours in the treated group. " + FILLER
+
+    def texts(content):
+        if PROTOCOL["uuid"].encode() in content:
+            return [planned + FILLER]
+        return [reported]
+
+    core.act_as(conn, "test-person")
+    source = core.registered_source(conn, "ctis")
+    result = ingest.transfer(conn, source, ctis.CtisAdapter(FakeCtis(record)), [CT], extract=texts)
+    assert result.statuses == {CT: "complete"}
+    trial = core.trials_with_scheme(conn, "eu-ct", [CT])[CT]
+    pages = ev.trial_pages(conn, trial, SET)
+    assert {page.kind for page in pages} == {"results-summary", "study-report"}
+    unweighted = retrieval.search(conn, pages, "colorectal transit time", 1)
+    assert unweighted.ranked[0]["weight"] == 1.0
+    assert pages_of(unweighted)[0].kind == "study-report"
+    weighted = retrieval.search(conn, pages, "colorectal transit time", 1, default_settings())
+    assert pages_of(weighted)[0].kind == "results-summary"
+    assert [hit["weight"] for hit in weighted.ranked] == [2.0]
+
+
+def pages_of(found):
+    """The pages a search ranked, best first."""
+    by_ref = {}
+    for page in found.chosen:
+        by_ref[(page.file.hex(), page.page_no)] = page
+    ranked = []
+    for hit in found.ranked:
+        ranked.append(by_ref[(hit["file"], hit["page"])])
+    return ranked
+
+
 def test_pages_with_only_a_header_are_not_read_either(conn):
     # a scanned report whose text layer has only its page headers: its tables were never read
     trial = seed(conn, ["Page 1 of 2\nCONFIDENTIAL", "Page 2 of 2\nCONFIDENTIAL"])
@@ -706,14 +767,19 @@ def test_pages_ocr_finds_no_picture_on_count_as_read_and_a_picture_without_text_
     """Two pages under the letters left the document unread (test above). OCR looks at them: a page that
     is no picture has no other text than its own, so the document is read whole; a picture OCR could not
     read may hold a result."""
+    from trialwatch.trials import ocr
+
     trial = seed(conn, pages_with(["", ""]))
     sha = trial_file(conn, trial)
-    assert core.files_for_ocr(conn, [trial], None, 1000, 200) == [sha]
-    assert core.files_for_ocr(conn, [trial], None, 3, 200) == []
+    assert core.files_for_ocr(conn, [trial], None, 1000, ocr.LOOKS_FOR) == [sha]
+    assert core.files_for_ocr(conn, [trial], None, 3, ocr.LOOKS_FOR) == []
     cover, last = len(PAGES) + 1, len(PAGES) + 2
-    assert sorted(core.pages_under_letters(conn, sha, 200)) == [cover, last]
-    assert core.save_page_looks(conn, sha, {cover: core.PageLook(False), last: core.PageLook(False)}) == []
-    assert core.files_for_ocr(conn, [trial], None, 1000, 200) == []
+    layer, looked = core.pages_to_look_at(conn, sha)
+    assert sorted(layer) == list(range(1, last + 1)) and looked == set()
+    assert core.save_page_looks(conn, sha, {cover: core.PageLook(False), last: core.PageLook(False)},
+                                ocr.LOOKS_FOR) == []
+    assert core.files_for_ocr(conn, [trial], None, 1000, ocr.LOOKS_FOR) == []
+    assert core.pages_to_look_at(conn, sha)[1] == {cover, last}
     summary = ev.run(conn, FakeClient(NOTHING), [trial], default_settings(), PROMPT)
     assert summary.labels == {"not full": 1}
 
@@ -789,15 +855,6 @@ def test_trials_needing_a_check_come_by_why_undecided_under_other_rules_before_d
     assert checks_db.trials_needing_check(conn, [judged], SET.name).ordered() == []
 
 
-def test_a_trial_waits_for_ocr_until_its_files_are_looked_at(conn):
-    trial = seed(conn, pages_with(["", ""]))
-    assert core.trials_waiting_for_ocr(conn, [trial], ["results-summary"], 1000, 200) == {trial}
-    assert core.trials_waiting_for_ocr(conn, [trial], ["protocol"], 1000, 200) == set()
-    cover, last = len(PAGES) + 1, len(PAGES) + 2
-    core.save_page_looks(conn, trial_file(conn, trial), {cover: core.PageLook(False), last: core.PageLook(False)})
-    assert core.trials_waiting_for_ocr(conn, [trial], ["results-summary"], 1000, 200) == set()
-
-
 def test_ocr_past_its_time_leaves_the_files_for_another_pass(conn, monkeypatch):
     from trialwatch.trials import ocr, pages
 
@@ -827,13 +884,12 @@ def test_ocr_that_fails_is_recorded_and_no_trial_waits_for_it(conn, monkeypatch)
     monkeypatch.setattr(pages, "read_in_children", failing(pages.FileNotRead("killed, most likely out of memory")))
     result = pages.ocr_missing(conn, [trial])
     assert (list(result.failed.values()), result.lasting) == (["killed, most likely out of memory"], {})
-    assert core.files_for_ocr(conn, [trial], None, 1000, 200) == [sha]
-    assert core.trials_waiting_for_ocr(conn, [trial], ["results-summary"], 1000, 200) == set()
+    assert core.files_for_ocr(conn, [trial], None, 1000, ocr.LOOKS_FOR) == [sha]
     # tesseract can't read a page of it: the file's own, so it is not taken again
     monkeypatch.setattr(pages, "read_in_children", failing(pages.UnreadableFile("TimeoutExpired: tesseract")))
     result = pages.ocr_missing(conn, [trial])
     assert (result.failed, list(result.lasting.values())) == ({}, ["TimeoutExpired: tesseract"])
-    assert core.files_for_ocr(conn, [trial], None, 1000, 200) == []
+    assert core.files_for_ocr(conn, [trial], None, 1000, ocr.LOOKS_FOR) == []
     error = conn.execute("SELECT ocr_error FROM core.file WHERE sha256 = %s", (sha,)).fetchone()[0]
     assert error == "TimeoutExpired: tesseract"
 
@@ -1098,3 +1154,73 @@ def test_the_model_is_offered_dont_know_for_every_question():
     assert schema["properties"]["answers"]["items"]["properties"]["found"]["enum"] == ["yes", "no", "dont_know"]
     assert "dont_know" in PROMPT.text
     assert (asking.found_value("yes"), asking.found_value("no"), asking.found_value("dont_know")) == (True, False, None)
+
+
+# --- reuse: recorded answers and confirmed judgements (the refresh, ADR-010) ---------------------------
+
+def judgement_rows(conn, trial):
+    return conn.execute("SELECT count(*) FROM checks.judgement WHERE trial_id = %s", (trial,)).fetchone()[0]
+
+
+def test_a_check_again_with_nothing_changed_asks_nothing_and_confirms_its_judgement(conn):
+    trial = seed(conn)
+    first = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
+    assert first.labels == {"not full": 1}
+    # every call records the id a batch would give its request, so the same request finds it later
+    [custom_id] = conn.execute("SELECT custom_id FROM core.llm_call WHERE check_run_id = %s",
+                               (first.run_id,)).fetchone()
+    assert len(custom_id) == 64
+    again = FakeClient()
+    second = ev.run(conn, again, [trial], default_settings(), PROMPT, reuse=True)
+    assert again.requests == [] and second.confirmed == 1 and second.labels == {}
+    assert second.cost_usd == 0 and "unchanged (confirmed) 1" in second.summary()
+    assert judgement_rows(conn, trial) == 1
+    row = conn.execute("SELECT run_id, confirmed_by, checked_at = (SELECT started_at FROM checks.run WHERE id = %s), "
+                       "outdated FROM checks.judgement_current WHERE trial_id = %s",
+                       (second.run_id, trial)).fetchone()
+    assert row == (first.run_id, second.run_id, True, False)
+    # no new call was recorded for it
+    assert conn.execute("SELECT count(*) FROM core.llm_call WHERE check_run_id = %s",
+                        (second.run_id,)).fetchone()[0] == 0
+
+
+def test_other_rules_judge_the_recorded_answers_again_without_asking_the_model(conn):
+    """A change in how answers are judged (here: not_analysed left open instead of "not reported") gives
+    a new judgement from the same answers, at no cost."""
+    trial = seed(conn)
+    ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
+    open_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
+                                     open_kinds=SET.open_kinds | {"not_analysed"})
+    again = FakeClient()
+    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=open_rules, reuse=True)
+    assert again.requests == [] and rejudged.labels == {"undecided": 1} and rejudged.confirmed == 0
+    assert judgement_rows(conn, trial) == 2
+
+
+def test_without_reuse_a_check_asks_again_and_saves_a_new_judgement(conn):
+    """A person's check, or a repeated one measuring how answers vary, asks the model anew."""
+    trial = seed(conn)
+    ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    again = FakeClient(GOOD)
+    summary = ev.run(conn, again, [trial], default_settings(), PROMPT)
+    assert len(again.requests) == 1 and summary.confirmed == 0 and judgement_rows(conn, trial) == 2
+
+
+def test_a_failed_call_is_never_reused(conn):
+    trial = seed(conn)
+    refusing = FakeClient(GOOD)
+    refusing.stop_reason = "refusal"
+    failed = ev.run(conn, refusing, [trial], default_settings(), PROMPT, reuse=True)
+    assert failed.failed
+    again = FakeClient(GOOD)
+    summary = ev.run(conn, again, [trial], default_settings(), PROMPT, reuse=True)
+    assert len(again.requests) == 1 and summary.labels == {"not full": 1}
+
+
+def test_a_run_records_the_code_that_judged(conn):
+    from trialwatch import fingerprint
+
+    trial = seed(conn)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    code = conn.execute("SELECT params->>'code' FROM checks.run WHERE id = %s", (summary.run_id,)).fetchone()[0]
+    assert code == fingerprint.code() and len(code) == 64

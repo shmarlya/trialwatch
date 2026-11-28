@@ -14,9 +14,16 @@
     {%- if disabled %} disabled{% endif %}>{{ text }}</button>
 {%- endmacro %}
 
-{# A link that looks like a button #}
-{% macro link_button(href, text, kind="primary", small=false) -%}
-  <a class="button{% if kind != 'primary' %} {{ kind }}{% endif %}{% if small %} small{% endif %}" href="{{ href }}">{{ text }}</a>
+{# Pages of a list: `href` is the list's address ending in ? or &, page= is added to it; `total` and
+   `noun` say how many there are; `ends` adds links to the first and last page; the call block, if any,
+   adds links after them. Labels default to previous/next (a log says earlier/later). #}
+{% macro pager(href, page, pages, total=none, noun="trial", anchor="", ends=false, back="← previous", on="next →") -%}
+<div class="pager small">
+  {% if page > 1 %}{% if ends %}<a href="{{ href }}page=1{{ anchor }}">« first</a> {% endif %}<a href="{{ href }}page={{ page - 1 }}{{ anchor }}">{{ back }}</a>{% endif %}
+  <span class="muted">{% if total is not none %}{{ "{:,}".format(total) }} {{ noun }}{% if total != 1 %}s{% endif %} · {% endif %}page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ href }}page={{ page + 1 }}{{ anchor }}">{{ on }}</a>{% if ends %} <a href="{{ href }}page={{ pages }}{{ anchor }}">last »</a>{% endif %}{% endif %}
+  {% if caller %}{{ caller() }}{% endif %}
+</div>
 {%- endmacro %}
 
 {# A message box; the content is the call block. tone: error · warn · info · success #}

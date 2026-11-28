@@ -120,11 +120,6 @@ form.inline { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wr
 form.inline select, form.inline input { width: auto; }
 .nowrap { white-space: nowrap; }
 form.search { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-2); max-width: 520px; }
-form.search.public-filter { flex-wrap: wrap; align-items: flex-end; max-width: none; }
-form.search.public-filter input[type=text] { flex: 1 1 240px; width: auto; }
-form.search.public-filter select { width: auto; }
-form.search.public-filter input.city { flex: 0 1 140px; }
-form.search.public-filter label { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
 label { font-size: var(--fs-sm); color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 input:not([type]), input[type=text], input[type=number], input[type=date], input[type=email], input[type=password], select, textarea {
@@ -162,7 +157,6 @@ dl.kv dd { margin: 0; }
 /* The menu: on phones the nav folds into a <details> in base.html; on wider screens it is always open */
 .menu > summary { display: none; }
 .menu > summary::-webkit-details-marker { display: none; }
-.app-nav-wrap { display: contents; }
 /* Long identifiers and quotes wrap instead of widening the page */
 td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
 
@@ -188,11 +182,6 @@ td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
   button.small, .button.small { min-height: 36px; }
 
   /* The home page's filter: one field per line */
-  form.search.public-filter { flex-direction: column; align-items: stretch; }
-  form.search.public-filter input[type=text], form.search.public-filter input.city,
-  form.search.public-filter select { flex: 0 0 auto; width: 100%; }
-  form.search.public-filter label { justify-content: space-between; }
-  form.search.public-filter label input { width: auto; flex: 1; }
   form.search { flex-wrap: wrap; }
   .pager { flex-wrap: wrap; }
 

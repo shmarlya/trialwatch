@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import data_table %}
+{% from "components.html" import data_table, pager %}
 {% from "macros.html" import when %}
 {% block title %}Job {{ job.id }} · TrialWatch{% endblock %}
 {% block content %}
@@ -75,18 +75,14 @@
 {% endif %}
 
 <h2 id="lines">Lines <span class="muted small">({{ line_total }}{% if problems %} that say something went wrong{% endif %})</span></h2>
-{% macro pager() %}<div class="pager small">
-  {% set only = "&problems=true" if problems else "" %}
-  {% if page > 1 %}<a href="/jobs/{{ job.id }}?page=1{{ only }}#lines">« first</a> <a href="/jobs/{{ job.id }}?page={{ page - 1 }}{{ only }}#lines">← earlier</a>{% endif %}
-  <span>page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="/jobs/{{ job.id }}?page={{ page + 1 }}{{ only }}#lines">later →</a> <a href="/jobs/{{ job.id }}?page={{ pages }}{{ only }}#lines">latest »</a>{% endif %}
+{% macro log_pager() %}{% call pager("/jobs/" ~ job.id ~ "?" ~ ("problems=true&" if problems else ""), page, pages, anchor="#lines", ends=true, back="← earlier", on="later →") %}
   {% if problems %}<a href="/jobs/{{ job.id }}#lines">every line</a>{% else %}<a href="/jobs/{{ job.id }}?problems=true#lines">only what went wrong</a>{% endif %}
-</div>{% endmacro %}
-{{ pager() }}
+{% endcall %}{% endmacro %}
+{{ log_pager() }}
 <pre id="log">{% for line in lines %}{% if loop.first or line.attempt != loop.previtem.attempt %}— attempt {{ line.attempt }} —
 {% endif %}{{ line.line }}
 {% endfor %}</pre>
-{% if pages > 1 %}{{ pager() }}{% endif %}
+{% if pages > 1 %}{{ log_pager() }}{% endif %}
 {% if job.result %}<details class="prompt"><summary class="small">Result</summary><pre>{{ job.result | tojson(indent=2) }}</pre></details>{% endif %}
 <p class="small"><a href="/admin/jobs">← Jobs</a>{% if job.params.source %} · <a href="/sources/{{ job.params.source }}">{{ job.params.source }}</a>{% endif %}</p>
 <script>

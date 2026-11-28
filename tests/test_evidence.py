@@ -664,22 +664,6 @@ def test_scanned_pages_are_not_judged(conn):
     assert "no readable page text" in summary.failed[CT]
 
 
-def test_a_scanned_trial_that_failed_is_checked_again_once_ocr_reads_it(conn):
-    """A check that failed for want of page text stays for a person while its evidence is unchanged; text
-    OCR read since is a change, as it is for checks.judgement_current, so the refresh tries it again."""
-    trial = seed(conn, ["", "  ", "\n"])
-    ev.run(conn, FakeClient(), [trial], default_settings(), PROMPT)
-    failed = checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name)
-    assert "no readable page text" in failed[trial]
-    # OCR that found no text in a picture changes nothing
-    sha = trial_file(conn, trial)
-    core.save_page_looks(conn, sha, {1: core.PageLook(True)})
-    assert trial in checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name)
-    table = "Colorectal transit time: mean 31.0 hours in the treated group. " * 6
-    core.save_page_looks(conn, sha, {2: core.PageLook(True, table, "tesseract 5")})
-    assert checks_db.failed_on_unchanged_evidence(conn, [trial], SET.name) == {}
-
-
 PROTOCOL = {"uuid": "00000000-0000-4000-8000-000000000045", "documentType": "45", "fileType": "PDF",
             "title": "CSR_protocol_amendment_3", "systemVersion": "1"}
 
@@ -834,25 +818,6 @@ def test_pages_too_long_to_send_whole_are_widened_within_a_budget(conn):
     none_fit = FakeClient(NOTHING)
     ev.run(conn, none_fit, [trial], default_settings({**narrow, "widen_max_chars": 1}), PROMPT)
     assert len(none_fit.requests) == 1
-
-
-def test_trials_needing_a_check_come_by_why_undecided_under_other_rules_before_decided(conn):
-    judged = seed(conn)
-    ev.run(conn, FakeClient(NOTHING), [judged], default_settings(), PROMPT)
-    never = seed(conn, ct_number=CT_2)
-    same = checks_db.trials_needing_check(conn, [judged, never], SET.name, SET.text, PROMPT.sha256, ["undecided"])
-    assert (same.never_judged, same.ordered()) == ([never], [never])
-    changed = json.loads(SET.text)
-    changed["title"] = "Other rules"
-    other = checks_db.trials_needing_check(conn, [judged, never], SET.name, json.dumps(changed), PROMPT.sha256,
-                                           ["undecided"])
-    assert other.other_rules_decided == [judged] and other.ordered() == [never, judged]
-    # counted as open by the set's labels, it comes before decided ones
-    as_open = checks_db.trials_needing_check(conn, [judged], SET.name, json.dumps(changed), PROMPT.sha256,
-                                             ["not full"])
-    assert as_open.other_rules_undecided == [judged]
-    # without the current rules and prompt, only never judged or changed evidence count
-    assert checks_db.trials_needing_check(conn, [judged], SET.name).ordered() == []
 
 
 def test_ocr_past_its_time_leaves_the_files_for_another_pass(conn, monkeypatch):

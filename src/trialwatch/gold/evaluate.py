@@ -100,13 +100,6 @@ def hardest(dataset: Dataset, count: int, min_per_label: int) -> list[Item]:
     return chosen[:count]
 
 
-def ct_number_of(item: Item) -> str | None:
-    for identifier in item.identifiers:
-        if identifier.scheme == "eu-ct":
-            return identifier.value
-    return None
-
-
 def only_items(dataset: Dataset, keys: list[str]) -> Dataset:
     """The dataset with only these items (by key); KeyError names keys it does not have."""
     known = {}

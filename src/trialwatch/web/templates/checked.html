@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import data_table, filter_bar, filter_text, filter_select, filter_date %}
+{% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select, filter_date %}
 {% from "macros.html" import label %}
 {% from "legend.html" import result_legend %}
 {% block title %}Trials · TrialWatch{% endblock %}
@@ -20,12 +20,7 @@
   {{ filter_date("checked_from", shown.checked_from, "checked from") }}
   {{ filter_date("checked_to", shown.checked_to, "to") }}
 {% endcall %}
-{% macro public_pager() %}{% set keep = shown | urlencode %}<div class="pager small">
-  {% if page > 1 %}<a href="/checked?{{ keep }}&page={{ page - 1 }}">← previous</a>{% endif %}
-  <span class="muted">{{ "{:,}".format(total) }} trial{% if total != 1 %}s{% endif %} · page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="/checked?{{ keep }}&page={{ page + 1 }}">next →</a>{% endif %}
-</div>{% endmacro %}
-{{ public_pager() }}
+{{ pager("/checked?" ~ (shown | urlencode) ~ "&", page, pages, total) }}
 {% call data_table(class="checked-trials stack") %}
   <tr><th>Trial</th><th>Title</th><th>Status</th><th>Where</th><th>Result</th><th>Checked</th><th>Published</th><th>Model</th><th></th></tr>
   {% for row in rows %}
@@ -45,6 +40,6 @@
   <tr><td colspan="9" class="muted">{% if filtered %}No trials match.{% else %}No published results yet.{% endif %}</td></tr>
   {% endfor %}
 {% endcall %}
-{% if pages > 1 %}{{ public_pager() }}{% endif %}
+{% if pages > 1 %}{{ pager("/checked?" ~ (shown | urlencode) ~ "&", page, pages, total) }}{% endif %}
 
 {% endblock %}

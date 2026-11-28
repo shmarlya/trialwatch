@@ -2,7 +2,7 @@
 traces (see db/migrations/*_init.sql). Trials are core.trial ids (ADR-003)."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
@@ -488,97 +488,3 @@ def answer_details(conn: psycopg.Connection, run_id: int) -> list[AnswerDetail]:
             """,
             (run_id,),
         ).fetchall()
-
-
-@dataclass
-class ChecksNeeded:
-    """The trials among some that need a check, by why: never judged against the requirement set, a
-    record or document it read changed since (checks.judgement_current.outdated), or judged under other
-    rules or another prompt than the current ones (undecided judgements apart from decided ones)."""
-
-    never_judged: list[int] = field(default_factory=list)
-    evidence_changed: list[int] = field(default_factory=list)
-    other_rules_undecided: list[int] = field(default_factory=list)
-    other_rules_decided: list[int] = field(default_factory=list)
-
-    def ordered(self) -> list[int]:
-        """Every one, in the order they are worth a check: what was never judged or changed first, then
-        what other rules left undecided, then what they decided."""
-        return self.never_judged + self.evidence_changed + self.other_rules_undecided + self.other_rules_decided
-
-    def summary(self) -> str:
-        return (f"{len(self.never_judged)} never judged, {len(self.evidence_changed)} with changed evidence, "
-                f"{len(self.other_rules_undecided) + len(self.other_rules_decided)} judged under other rules or "
-                f"prompt ({len(self.other_rules_undecided)} of them undecided)")
-
-
-def trials_needing_check(conn: psycopg.Connection, trial_ids: list[int], requirements: str,
-                         requirements_text: str | None = None, prompt_sha256: bytes | None = None,
-                         open_labels: Sequence[str] = ()) -> ChecksNeeded:
-    """The trials among these that need a check against the requirement set, by why (ChecksNeeded). With
-    the current rules (`requirements_text`, compared as JSON, so reformatting the file changes nothing)
-    and prompt (`prompt_sha256`), a judgement made under others needs a check too; those whose label is
-    one of `open_labels` (the set's labels meaning "open", e.g. undecided) come apart."""
-    rows = conn.execute(
-        """
-        SELECT t.id,
-               CASE WHEN c.trial_id IS NULL THEN 'never'
-                    WHEN c.outdated THEN 'evidence'
-                    WHEN (%(rules)s::jsonb IS NOT NULL AND r.requirements_text::jsonb <> %(rules)s::jsonb)
-                      OR (%(prompt)s::bytea IS NOT NULL AND r.prompt_sha256 <> %(prompt)s::bytea)
-                    THEN CASE WHEN c.label = ANY(%(open)s) THEN 'rules_undecided' ELSE 'rules_decided' END
-               END AS why
-        FROM unnest(%(ids)s::bigint[]) AS t(id)
-        LEFT JOIN checks.judgement_current c ON c.trial_id = t.id AND c.requirements = %(requirements)s
-        LEFT JOIN checks.run r ON r.id = c.run_id
-        ORDER BY t.id
-        """,
-        {"ids": trial_ids, "requirements": requirements, "rules": requirements_text, "prompt": prompt_sha256,
-         "open": list(open_labels)},
-    ).fetchall()
-    needed = ChecksNeeded()
-    groups = {"never": needed.never_judged, "evidence": needed.evidence_changed,
-              "rules_undecided": needed.other_rules_undecided, "rules_decided": needed.other_rules_decided}
-    for trial_id, why in rows:
-        if why is not None:
-            groups[why].append(trial_id)
-    return needed
-
-
-def failed_on_unchanged_evidence(conn: psycopg.Connection, trial_ids: list[int], requirements: str) -> dict[int, str]:
-    """The trials among these whose newest judgement against the requirement set ended in an error and
-    read the evidence that is still current (nothing it read changed since, as in
-    checks.judgement_current), each with its error."""
-    rows = conn.execute(
-        """
-        SELECT trial_id, error FROM (
-            SELECT DISTINCT ON (j.trial_id) j.trial_id, j.error,
-                   (EXISTS (SELECT FROM core.document_version v
-                            JOIN core.trial_document l ON l.document_id = v.document_id AND l.trial_id = j.trial_id
-                            WHERE v.id = ANY (j.document_versions)
-                              AND (v.replaced_at IS NOT NULL OR l.removed_at IS NOT NULL))
-                    OR EXISTS (SELECT FROM core.trial_document l JOIN core.document_current d ON d.id = l.document_id
-                               WHERE l.trial_id = j.trial_id AND l.removed_at IS NULL
-                                 AND NOT (d.version_id = ANY (j.document_versions))
-                                 AND d.kind IN (SELECT jsonb_array_elements_text(r.requirements_text::jsonb
-                                                                                 -> 'document_kinds')))
-                    OR EXISTS (SELECT FROM core.trial_record_current c
-                               WHERE c.trial_id = j.trial_id AND c.id IS DISTINCT FROM j.trial_record_id
-                                 AND c.fetched_at > r.started_at)
-                    -- OCR read text from a picture in a file it read since (a scanned PDF that had none)
-                    OR EXISTS (SELECT FROM core.document_version v
-                               JOIN core.page_ocr o ON o.file_sha256 = v.file_sha256
-                               WHERE v.id = ANY (j.document_versions) AND o.text IS NOT NULL
-                                 AND o.created_at > r.started_at)) AS outdated
-              FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
-             WHERE j.trial_id = ANY(%(ids)s) AND r.requirements = %(requirements)s AND r.finished_at IS NOT NULL
-             ORDER BY j.trial_id, j.run_id DESC
-        ) newest
-        WHERE error IS NOT NULL AND NOT outdated
-        """,
-        {"ids": trial_ids, "requirements": requirements},
-    ).fetchall()
-    found = {}
-    for row in rows:
-        found[row[0]] = row[1]
-    return found

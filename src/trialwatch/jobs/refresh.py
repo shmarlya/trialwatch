@@ -99,8 +99,7 @@ def _annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     settings = annotate.load_settings()
     params = {**params, "every": True, "all": True, "reuse": True}
     if settings.mode != "batch" or ctx.foreground:
-        # tagged here: the refresh writes the currency report once its checks are done too
-        return steps.run_annotate(ctx, conn, {**params, "inline": True})
+        return steps.run_annotate(ctx, conn, params)
     chosen = steps.trials_to_tag(conn, ctx, params, settings)
     ctx.add(f"{len(chosen)} recruiting trials to tag with {settings.model} (effort {settings.effort}), "
             "each from its recorded answer where nothing it is asked changed")
@@ -120,7 +119,7 @@ def _check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     check_params = {"trial_ids": ready, "config": config_name, "reuse": True, "since": params["since"]}
     if settings.mode == "batch" and not ctx.foreground:
         return queue_step(ctx, conn, "check", check_params, len(ready))
-    outcome = steps.run_check(ctx, conn, {**check_params, "inline": True})
+    outcome = steps.run_check(ctx, conn, check_params)
     outcome.result["ready"] = len(ready)
     return outcome
 
@@ -141,6 +140,8 @@ def queue_step(ctx: Context, conn: psycopg.Connection, kind: str, params: dict, 
         # is tried again later
         return Outcome({"trials": count, "open_job": open_job},
                        broken=f"job {open_job} ({kind}) from an earlier refresh is still open")
+    # it names the refresh: while the refresh runs, the job leaves the currency report to it (jobs/currency.py)
+    params = {**params, "refresh": ctx.job.id}
     job_id = jobs_db.enqueue(conn, kind, params, max_attempts=ctx.job.max_attempts, automatic=True,
                              priority=PRIORITY_AUTOMATIC)
     ctx.add(f"job {job_id} queued: {kind} of {count} trials, its model calls in batches")
@@ -231,7 +232,7 @@ def run_refresh(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome
     if ctx.should_stop():
         return _ended(result, failed, left)
     _run(ctx, conn, "check", _check, {"config": config_name, "since": since}, result, failed, left)
-    # with no tagging or check job left open (all ran here, or there was nothing to queue), the report is here
+    # with no tagging or check job of it left open (all ran here, or they ended already), the report is here
     currency.write_if_last(ctx, conn, {"since": since, "config": config_name}, result)
     return _ended(result, failed, left)
 

@@ -31,7 +31,7 @@ def countries_report(request: Request, country: str = "") -> HTMLResponse:
         total = reports_db.totals(conn, requirements)
     # the picker: a country chosen goes to its report
     for row in rows:
-        if country and row.name == country:
+        if country and row.name.lower() == country.lower():
             return RedirectResponse(f"/reports/countries/{quote(row.name, safe='')}", status_code=303)
     # the map knows countries by code; one it can't place is still in the table
     values = {}
@@ -62,6 +62,10 @@ def country_report(request: Request, country: str) -> HTMLResponse:
     with db.connect_system() as conn:
         known = {row.name: row for row in overview.reported_by_country(conn, requirements)}
         if country not in known:
+            # a country counts once whatever the case of its name: another spelling goes to the one shown
+            for name in known:
+                if name.lower() == country.lower():
+                    return RedirectResponse(f"/reports/countries/{quote(name, safe='')}", status_code=303)
             raise HTTPException(404, f"No checked trial runs in {country}.")
         found = overview.PublicFilter(country=country)
         context = {

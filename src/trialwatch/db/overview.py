@@ -1303,12 +1303,20 @@ def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[Confirmatio
 
 def comparison_state(conn: psycopg.Connection) -> tuple:
     """What a gold comparison summary depends on, cheaply (gold/routes.py keeps the summaries while it stays
-    the same): the runs ended, judgements withdrawn, document versions and trials stored, merges, and the
-    trials' identifiers (a gold item is matched by them). Gold datasets never change: a change is a new version."""
+    the same): the runs ended, judgements withdrawn, document versions and trials stored, merges, the trials'
+    identifiers (a gold item is matched by them), and what makes a judgement outdated (records, replaced
+    versions, unlinked documents) or current again (confirmations). Gold datasets never change: a change is
+    a new version."""
     return conn.execute(
         "SELECT (SELECT max(id) FROM checks.run WHERE finished_at IS NOT NULL), "
         "(SELECT count(*) FROM checks.judgement WHERE withdrawn_at IS NOT NULL), "
         "(SELECT max(id) FROM core.document_version), (SELECT max(id) FROM core.trial), "
         "(SELECT count(*) FROM core.trial WHERE merged_into IS NOT NULL), "
-        "(SELECT count(*) FROM core.trial_identifier)"
+        "(SELECT count(*) FROM core.trial_identifier), "
+        # what makes a judgement outdated or current since: a newer record, a version replaced, a document
+        # unlinked, a judgement confirmed
+        "(SELECT max(id) FROM core.trial_record), "
+        "(SELECT count(*) FROM core.document_version WHERE replaced_at IS NOT NULL), "
+        "(SELECT count(*) FROM core.trial_document WHERE removed_at IS NOT NULL), "
+        "(SELECT max(run_id) FROM checks.confirmation)"
     ).fetchone()

@@ -96,3 +96,8 @@ def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_do
     rows = {row.name.lower(): row.total for row in overview.reported_by_country(app_conn, SET)}
     assert (rows["spain"], overview.published_trial_count(app_conn, SET, found)) == before
     assert len([name for name in rows if name == "spain"]) == 1
+    # a link with another spelling (a sponsor's page names it as its trials do) opens the country shown
+    shown = next(row.name for row in overview.reported_by_country(app_conn, SET) if row.name.lower() == "spain")
+    other = "Spain" if shown != "Spain" else "SPAIN"
+    opened = TestClient(web.app).get(f"/reports/countries/{other}", follow_redirects=False)
+    assert opened.status_code == 303 and opened.headers["location"] == f"/reports/countries/{shown}"

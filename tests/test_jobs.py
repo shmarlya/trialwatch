@@ -1102,26 +1102,44 @@ def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_co
     assert other.broken is not None and "earlier refresh" in other.broken
 
 
-def test_the_currency_report_is_left_to_the_refresh_by_its_own_steps_and_written_once_by_its_last_job(app_conn):
-    """A step the refresh runs itself leaves the report to the refresh; of its jobs ending at once, the one
-    that decides second writes it, since the first marked itself as ending."""
+def test_the_currency_report_is_written_once_by_the_refreshs_last_job_to_end(app_conn):
+    """While the refresh runs, a job it queued that ends leaves the report to it; of jobs ending at once, the
+    one that decides second writes it, since the first marked itself as ending."""
     from trialwatch.jobs import currency
 
     since = datetime.now(UTC).isoformat()
-    tagging = queue(app_conn, "annotate", {"trial_ids": [], "since": since}, actor=db.SYSTEM_ACTOR, automatic=True)
-    checking = queue(app_conn, "check", {"trial_ids": [], "since": since}, actor=db.SYSTEM_ACTOR, automatic=True)
+    the_refresh = refresh_job(app_conn)
+    params = {"trial_ids": [], "since": since, "refresh": the_refresh}
+    tagging = queue(app_conn, "annotate", params, actor=db.SYSTEM_ACTOR, automatic=True)
+    checking = queue(app_conn, "check", params, actor=db.SYSTEM_ACTOR, automatic=True)
     ctx = steps.Context(lambda line: None)
-    inline = {}
-    currency.write_if_last(ctx, app_conn, {"since": since, "inline": True}, inline)
-    assert "currency" not in inline
-    # both still open, neither finished: the first to decide leaves it, the second writes it
-    ctx.job = jobs_db.job(app_conn, tagging)
-    first = {}
-    currency.write_if_last(ctx, app_conn, {"since": since}, first)
-    ctx.job = jobs_db.job(app_conn, checking)
-    second = {}
-    currency.write_if_last(ctx, app_conn, {"since": since}, second)
-    assert "currency" not in first and "currency" in second
+    written = []
+    for job_id in (tagging, checking, the_refresh):
+        ctx.job = jobs_db.job(app_conn, job_id)
+        result = {}
+        currency.write_if_last(ctx, app_conn, {"since": since}, result)
+        written.append("currency" in result)
+    # the refresh, still running when its jobs ended, decides last and writes it, once
+    assert written == [False, False, True]
+
+
+def test_a_refresh_check_job_that_fails_for_good_keeps_the_currency_report_in_its_result(app_conn, fake_world,
+                                                                                       monkeypatch):
+    from trialwatch.checks import evidence
+
+    fake, model = fake_world
+    trial = seed(app_conn)
+
+    def bad_key(*args, **kwargs):
+        raise retry.PermanentError("AuthenticationError: invalid x-api-key")
+
+    monkeypatch.setattr(evidence, "run_batched", bad_key)
+    since = datetime.now(UTC).isoformat()
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "since": since},
+                   actor=db.SYSTEM_ACTOR, automatic=True)
+    work(app_conn, monkeypatch)
+    job = jobs_db.job(app_conn, job_id)
+    assert job.status == "failed" and "currency" in job.result, (job.last_error, job.result)
 
 
 def test_a_check_job_stopped_by_the_cap_still_writes_the_refreshs_currency_report(app_conn, fake_world, monkeypatch):

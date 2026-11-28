@@ -203,8 +203,23 @@ def test_a_table_image_on_a_page_with_text_is_read_and_added_to_it():
     # a logo (narrow), a rule (low) or the whole page's image under its text (a scan with its text): not read
     for width, height in ((40, 40), (180, 4), (200, 200)):
         assert ocr.look_at_pages(pdf_with_image(width, height), {1: WORDS}, "eng", read_picture=reads_a_table) == {}
-    # nothing OCR can read in it: nothing to store
-    assert ocr.look_at_pages(table, {1: WORDS}, "eng", read_picture=lambda p, lang: " - ") == {}
+    # nothing OCR can read in it: the layer stays, and the page is stored as looked at, not to be read again
+    empty = ocr.look_at_pages(table, {1: WORDS}, "eng", read_picture=lambda p, lang: " - ")
+    assert empty == {1: ocr.Look(is_picture=False)}
+    assert pages.page_looks({1: WORDS}, empty, "tesseract 5") == {1: core.PageLook(False, None, "tesseract 5", "page")}
+
+
+def test_a_file_the_page_cap_cut_short_goes_on_past_pages_that_gave_nothing(monkeypatch):
+    """Each pass skips the pages stored before, those OCR kept nothing of too: a file cut short gets further."""
+    monkeypatch.setattr(ocr, "MAX_IMAGE_PAGES", 1)
+    garbled = shifted(WORDS)
+    first = ocr.look_at_pages(pdf_cover_then_picture(), {1: garbled, 2: ""}, "eng", read_picture=lambda p, lang: "")
+    stored = pages.page_looks({1: garbled, 2: ""}, first, "tesseract 5")
+    assert list(stored) == [1] and not stored.complete
+    second = ocr.look_at_pages(
+        pdf_cover_then_picture(), {1: garbled, 2: ""}, "eng", read_picture=reads_a_table, skip=set(stored)
+    )
+    assert second == {2: ocr.Look(is_picture=True, text=TABLE)} and second.complete
 
 
 def test_pages_looked_at_before_are_not_looked_at_again():

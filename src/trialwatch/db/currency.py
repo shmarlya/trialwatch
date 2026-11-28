@@ -69,7 +69,8 @@ def check_state(
 ) -> dict[int, str]:
     """Why each of these trials has no judgement current since `since` against the requirement set (made or
     confirmed by a run that started since, and not outdated); the trials not named have one. A check that
-    failed with the same error as the trial's last check before `since` says so: it fails alike each time."""
+    failed with the same kind of error as the trial's last check before `since` says so: it fails alike each
+    time."""
     rows = conn.execute(
         """
         SELECT t.id,
@@ -90,7 +91,7 @@ def check_state(
     for trial_id, current, error, judged, outdated, error_before in rows:
         if current:
             continue
-        if error is not None and error == error_before:
+        if error is not None and error_before is not None and _error_kind(error) == _error_kind(error_before):
             # asked (and paid for) again each refresh, failing alike: worth a person's look
             found[trial_id] = f"check failed again, as before the refresh: {error[:200]}"
         elif error is not None:
@@ -102,6 +103,12 @@ def check_state(
         else:
             found[trial_id] = "never judged"
     return found
+
+
+def _error_kind(error: str) -> str:
+    """An error without its details (the part before its first colon): one that fails alike each time, its
+    request id or counts aside."""
+    return error.split(":", 1)[0].strip()
 
 
 def untagged(conn: psycopg.Connection) -> list[int]:
@@ -135,11 +142,17 @@ def mark_ending(conn: psycopg.Connection, job_id: int) -> None:
 
 
 def open_refresh_jobs(conn: psycopg.Connection, since: str, but: int | None) -> int:
-    """How many automatic tagging or check jobs of the refresh that began at `since` are still open, not
-    counting job `but` and those ending (mark_ending)."""
+    """How many jobs of the refresh that began at `since` are still open: its automatic tagging and check jobs,
+    and the refresh itself (the one they name); not counting job `but` and those ending (mark_ending)."""
     row = conn.execute(
-        "SELECT count(*) FROM jobs.job WHERE automatic AND kind IN ('check', 'annotate') AND finished_at IS NULL "
-        "AND params->>'since' = %s AND id IS DISTINCT FROM %s AND (result->>'ending') IS DISTINCT FROM 'true'",
-        (since, but),
+        """
+        SELECT count(*) FROM jobs.job j
+         WHERE j.finished_at IS NULL AND j.id IS DISTINCT FROM %(but)s
+           AND (j.result->>'ending') IS DISTINCT FROM 'true'
+           AND ((j.automatic AND j.kind IN ('check', 'annotate') AND j.params->>'since' = %(since)s)
+                OR (j.kind = 'refresh' AND j.id IN (SELECT (q.params->>'refresh')::bigint FROM jobs.job q
+                                                     WHERE q.params->>'since' = %(since)s AND q.params ? 'refresh')))
+        """,
+        {"since": since, "but": but},
     ).fetchone()
     return row[0]

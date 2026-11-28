@@ -27,7 +27,6 @@ from trialwatch.db import jobs as jobs_db
 from trialwatch.db import search as search_db
 from trialwatch.db.jobs import Job
 from trialwatch.jobs.retry import PermanentError, is_transient
-from trialwatch.jobs import currency
 from trialwatch.search import annotate
 from trialwatch.sources import profile, registry
 from trialwatch.trials import ingest, readiness
@@ -289,19 +288,6 @@ def _chosen_trials(conn: psycopg.Connection, ctx: Context, params: dict, require
 
 
 def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
-    """_run_check, then, for a step of a refresh, the currency report if this job is its last to end: also
-    when it stopped at the spending cap, judged nothing, or failed for good (jobs/currency.py)."""
-    try:
-        outcome = _run_check(ctx, conn, params)
-    except PermanentError:
-        currency.write_if_last(ctx, conn, params, {})
-        raise
-    if outcome.waiting is None:
-        currency.write_if_last(ctx, conn, params, outcome.result)
-    return outcome
-
-
-def _run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     try:
         settings = check_settings.load(params.get("config", check_settings.DEFAULT))
     except (FileNotFoundError, ValueError) as exc:
@@ -436,19 +422,6 @@ def _show_annotate_request(ctx: Context, conn: psycopg.Connection, settings: ann
 
 
 def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
-    """_run_annotate, then, for a step of a refresh, the currency report if this job is its last to end: also
-    when it stopped at the spending cap, judged nothing, or failed for good (jobs/currency.py)."""
-    try:
-        outcome = _run_annotate(ctx, conn, params)
-    except PermanentError:
-        currency.write_if_last(ctx, conn, params, {})
-        raise
-    if outcome.waiting is None:
-        currency.write_if_last(ctx, conn, params, outcome.result)
-    return outcome
-
-
-def _run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     """Tag trials with AI for patient search."""
     settings = annotate.load_settings()
     if params.get("mode") in check_settings.MODES:

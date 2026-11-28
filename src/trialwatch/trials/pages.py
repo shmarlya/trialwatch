@@ -500,7 +500,8 @@ def page_looks(
     """What to store of OCR's looks (None: OCR did not run), page by page (`texts`: every page's text layer,
     in order, or by number): whether it is a picture, and OCR's text where it is worth more than the layer.
     A picture's or a garbled page's text replaces the layer when it has more letters (a garbled layer's
-    letters are noise: at least ocr.MIN_LETTERS then); the text of a page's images is added to it."""
+    letters are noise: at least ocr.MIN_LETTERS then); the text of a page's images is added to it. A page
+    OCR read but kept nothing of is stored too, with no text: looked at, not to be read again."""
     if looks is None:
         return None
     stored = ocr.Looks()
@@ -516,8 +517,11 @@ def page_looks(
                     text = look.text
             elif ocr.letters(look.text) >= ocr.MIN_LETTERS:
                 text = look.text
-        # images with no text read, or a garbled page OCR could not read: nothing to store, the text layer stays
-        if text is None and (look.read_as == ocr.ADDS or ocr.letters(layer) >= ocr.MIN_LETTERS):
+        if text is None:
+            # nothing kept (images with no text read, a garbled page OCR could not read): the text layer stays,
+            # and the page is stored as looked at, so no later pass reads it again (a file the page cap cut
+            # short goes on past it)
+            stored[page_no] = core.PageLook(look.is_picture, None, extractor, ocr.REPLACES)
             continue
         stored[page_no] = core.PageLook(look.is_picture, text, extractor, look.read_as)
     return stored

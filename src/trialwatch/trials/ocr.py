@@ -198,6 +198,9 @@ def look_at_pages(
                     parts.append(found)
             if parts:
                 looks[page_no] = Look(is_picture=False, text="\n".join(parts), read_as=ADDS)
+            else:
+                # read, nothing in it: looked at all the same (a later pass does not read it again)
+                looks[page_no] = Look(is_picture=False)
     finally:
         document.close()
     return looks

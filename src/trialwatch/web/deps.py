@@ -208,12 +208,10 @@ def wants_page(request: Request) -> bool:
 
 
 def local_path(target: str) -> str:
-    """`target` when it is a path on this site ("/…"), else "/": never another site ("//host", "https://…",
-    a backslash some browsers read as a slash). Every redirect goes through it (see_other)."""
-    if "\\" in target or not target.startswith("/") or target.startswith("//"):
-        return "/"
-    parsed = urlparse(target)
-    if not parsed.netloc and not parsed.scheme:
+    """`target` when it is a path on this site ("/…"), else "/": never another site ("//host", "https://…").
+    Backslashes go first (some browsers read one as a slash). Every redirect goes through it (see_other)."""
+    target = target.replace("\\", "")
+    if not urlparse(target).netloc and not urlparse(target).scheme and target.startswith("/"):
         return target
     return "/"
 

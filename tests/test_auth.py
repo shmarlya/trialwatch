@@ -377,9 +377,11 @@ def test_every_redirect_goes_only_to_a_path_on_this_site():
     for kept in ("/", "/jobs/12", "/trials/3?run=4#sponsors", "/login?next=%2Fgold"):
         assert deps.local_path(kept) == kept
         assert deps.see_other(kept).headers["location"] == kept
-    for elsewhere in ("//evil.example/", "https://evil.example/", "/\\evil.example", "\\\\evil.example", "evil",
+    for elsewhere in ("//evil.example/", "https://evil.example/", "/\\/evil.example", "\\\\evil.example", "evil",
                       "javascript:alert(1)", ""):
         assert deps.local_path(elsewhere) == "/", elsewhere
+    # a backslash goes (a browser may read it as a slash): what is left is a path on this site
+    assert deps.local_path("/\\evil.example") == "/evil.example"
     assert deps.with_error("//evil.example", "no").headers["location"] == "/"
 
 
@@ -390,8 +392,8 @@ def test_an_email_is_a_name_and_a_dotted_domain_and_checking_a_long_text_stays_q
     assert accounts.email_problem("mona.lisa+x@mail.test.example") is None
     for wrong in ("mona", "mona@test", "mona@test.", "mona@.example", "mona@test..example", "a@b@c.d", "m ona@t.ex"):
         assert accounts.email_problem(wrong) is not None, wrong
-    # what made the old pattern slow: many repetitions of a character either part could take
+    # what made a pattern slow: many repetitions of a character more than one part could take
     started = time.monotonic()
-    accounts.EMAIL.fullmatch("a@" + "!" * 50_000)
-    accounts.EMAIL.fullmatch("a@" + "b." * 25_000 + "@")
+    assert not accounts.is_email("!" * 100_000)
+    assert not accounts.is_email("a@" + "b." * 50_000 + "@")
     assert time.monotonic() - started < 0.5

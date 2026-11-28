@@ -329,17 +329,21 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
         if settings.mode == "batch" or state:
             found = evidence.run_batched(conn, anthropic_client(), trial_ids, settings, state, progress=ctx.add,
                                          should_stop=ctx.cancel_asked, unready=unready, capped=ctx.watch_cap,
-                                         foreground=ctx.foreground, keep=ctx.keep_batch)
+                                         foreground=ctx.foreground, keep=ctx.keep_batch,
+                                         reuse=bool(params.get("reuse")))
             if isinstance(found, batching.Waiting):
                 return Outcome({"batch": state, "trials": len(state["trials"])}, waiting=found)
             if isinstance(found, evidence.Held):
                 ctx.hold_reason = f"{CAP_REACHED}; its next batch may cost {llm.dollars(found.estimated_usd)}"
                 ctx.add(ctx.hold_reason)
+                if ctx.automatic:
+                    # it stops here: its run ends and what it judged is published
+                    evidence.stop_run(conn, anthropic_client(), state["run_id"], ctx.hold_reason)
                 return Outcome({"batch": state})
             summary = found
         else:
             summary = evidence.run(conn, anthropic_client(), trial_ids, settings, progress=ctx.add,
-                                   should_stop=ctx.should_stop, unready=unready)
+                                   should_stop=ctx.should_stop, unready=unready, reuse=bool(params.get("reuse")))
     except evidence.NotReady as exc:
         raise PermanentError(str(exc)) from exc
     except llm.BAD_CREDENTIALS as exc:
@@ -358,8 +362,9 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     for name, error in left_to_people.items():
         ctx.add(f"  left to a person, {name}: {error}")
     result = {"check_run": summary.run_id, "summary": summary.summary(), "trials": len(trial_ids),
-              "labels": summary.labels, "left_to_people": left_to_people, "published": len(summary.published),
-              "cost_usd": str(summary.cost_usd), "cost": llm.dollars(summary.cost_usd)}
+              "labels": summary.labels, "confirmed": summary.confirmed, "left_to_people": left_to_people,
+              "published": len(summary.published), "cost_usd": str(summary.cost_usd),
+              "cost": llm.dollars(summary.cost_usd)}
     return Outcome(result, passing, left_to_people)
 
 
@@ -367,7 +372,13 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
 
 def trials_to_tag(conn: psycopg.Connection, ctx: Context, params: dict, settings: annotate.Settings) -> list[int]:
     """The trials given, or every recruiting trial not tagged for its current profile (with
-    `outdated_prompt`, also those tagged by an earlier prompt text); on a retry, only those still untagged."""
+    `outdated_prompt`, also those tagged by an earlier prompt text; with `all`, every recruiting trial,
+    whatever its tagging did before: the refresh); on a retry, only those still untagged."""
+    if params.get("all"):
+        chosen = search_db.recruiting_trials(conn)
+        if params.get("limit") is not None:
+            chosen = chosen[:params["limit"]]
+        return chosen
     prompt_sha = None
     if params.get("outdated_prompt"):
         prompt_sha = load_prompt(settings.prompt).sha256
@@ -433,17 +444,20 @@ def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcom
         if settings.mode == "batch" or state:
             found = annotate.run_batched(conn, anthropic_client(), chosen, settings, state, progress=ctx.add,
                                          should_stop=ctx.cancel_asked, capped=ctx.watch_cap,
-                                         foreground=ctx.foreground, keep=ctx.keep_batch)
+                                         foreground=ctx.foreground, keep=ctx.keep_batch,
+                                         reuse=bool(params.get("reuse")))
             if isinstance(found, batching.Waiting):
                 return Outcome({"batch": state, "trials": len(state["trials"])}, waiting=found)
             if isinstance(found, annotate.Held):
                 ctx.hold_reason = f"{CAP_REACHED}; its next batch may cost {llm.dollars(found.estimated_usd)}"
                 ctx.add(ctx.hold_reason)
+                if ctx.automatic:
+                    annotate.stop_run(conn, anthropic_client(), state["run_id"], ctx.hold_reason)
                 return Outcome({"batch": state})
             summary = found
         else:
             summary = annotate.run(conn, anthropic_client(), chosen, settings, progress=ctx.add,
-                                   should_stop=ctx.should_stop)
+                                   should_stop=ctx.should_stop, reuse=bool(params.get("reuse")))
     except llm.BAD_CREDENTIALS as exc:
         raise PermanentError(f"{type(exc).__name__}: {exc}") from exc
     # only a failure that passes (an outage, a rate limit) is worth another attempt
@@ -453,7 +467,10 @@ def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcom
             passing[f"trial {trial_id}"] = error
         else:
             ctx.add(f"  left to a person, trial {trial_id}: {error}")
-    ctx.add(f"annotation run {summary.run_id}: {summary.tagged} of {summary.trials} tagged, {summary.kept} tags kept, "
+    ctx.add(f"annotation run {summary.run_id}: {summary.tagged} of {summary.trials} tagged ({summary.unchanged} "
+            f"unchanged), {summary.kept} tags kept, "
             f"{summary.dropped} dropped, {llm.dollars(summary.cost_usd)}")
-    return Outcome({"annotation_run": summary.run_id, "trials": summary.trials, "tagged": summary.tagged,
-                    "kept": summary.kept, "dropped": summary.dropped, "cost_usd": str(summary.cost_usd)}, passing)
+    result = {"annotation_run": summary.run_id, "trials": summary.trials, "tagged": summary.tagged,
+              "unchanged": summary.unchanged, "kept": summary.kept, "dropped": summary.dropped,
+              "cost_usd": str(summary.cost_usd)}
+    return Outcome(result, passing)

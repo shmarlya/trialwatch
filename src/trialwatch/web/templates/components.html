@@ -14,9 +14,16 @@
     {%- if disabled %} disabled{% endif %}>{{ text }}</button>
 {%- endmacro %}
 
-{# A link that looks like a button #}
-{% macro link_button(href, text, kind="primary", small=false) -%}
-  <a class="button{% if kind != 'primary' %} {{ kind }}{% endif %}{% if small %} small{% endif %}" href="{{ href }}">{{ text }}</a>
+{# Pages of a list: `href` is the list's address ending in ? or &, page= is added to it; `total` and
+   `noun` say how many there are; `ends` adds links to the first and last page; the call block, if any,
+   adds links after them. Labels default to previous/next (a log says earlier/later). #}
+{% macro pager(href, page, pages, total=none, noun="trial", anchor="", ends=false, back="← previous", on="next →") -%}
+<div class="pager small">
+  {% if page > 1 %}{% if ends %}<a href="{{ href }}page=1{{ anchor }}">« first</a> {% endif %}<a href="{{ href }}page={{ page - 1 }}{{ anchor }}">{{ back }}</a>{% endif %}
+  <span class="muted">{% if total is not none %}{{ "{:,}".format(total) }} {{ noun }}{% if total != 1 %}s{% endif %} · {% endif %}page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ href }}page={{ page + 1 }}{{ anchor }}">{{ on }}</a>{% if ends %} <a href="{{ href }}page={{ pages }}{{ anchor }}">last »</a>{% endif %}{% endif %}
+  {% if caller %}{{ caller() }}{% endif %}
+</div>
 {%- endmacro %}
 
 {# A message box; the content is the call block. tone: error · warn · info · success #}
@@ -50,4 +57,59 @@
 {# One "name … value" line of a stat list #}
 {% macro stat(name, value) -%}
   <div class="stat"><span>{{ name }}</span><b>{{ value }}</b></div>
+{%- endmacro %}
+
+{# --- Tables, their legend and their filters ------------------------------------------------------ #}
+
+{#- A table, the same look on every page; its rows (a header row of <th>, then <tr> rows) are the call block.
+    sortable: click a column header to sort by it, again to reverse (static/tables.js; a table whose rows don't
+    match its header, or one with fewer than two rows, is left as it is). class: e.g. "inner" (a table in a
+    card) or "locations"; stack: one card per row on phones (cells need data-label). legend: (term, meaning)
+    pairs explaining its columns or values, folded above it (table_legend). A cell may carry data-sort="…"
+    to sort by another value than its text (a date's ISO form, a number without its unit).
+    {% call data_table(legend=[("Status", "…")]) %}<tr><th>Name</th>…</tr>{% for row in rows %}…{% endfor %}{% endcall %} -#}
+{% macro data_table(class="", sortable=true, stack=false, legend=none, legend_title="About this table", label=none) -%}
+{% if legend %}{{ table_legend(legend, legend_title) }}{% endif %}
+<div class="table-wrap"><table class="data-table{% if stack %} stack{% endif %}{% if class %} {{ class }}{% endif %}"
+  {%- if sortable %} data-sortable{% endif %}{% if label %} aria-label="{{ label }}"{% endif %}>
+{{ caller() }}
+</table></div>
+{%- endmacro %}
+
+{#- What a table's columns and values mean, folded: entries are (term, meaning) pairs; a term may be a badge -#}
+{% macro table_legend(entries, title="About this table", open=false) -%}
+<details class="panel table-legend"{% if open %} open{% endif %}>
+  <summary><span class="panel-title">{{ title }}</span></summary>
+  <dl class="legend-flags small">{% for term, meaning in entries %}<div><dt>{{ term }}</dt><dd>{{ meaning }}</dd></div>{% endfor %}</dl>
+</details>
+{%- endmacro %}
+
+{#- A list's filters: one row of fields, then the button and, when any is set, a link that clears them. The
+    fields are the call block: filter_text, filter_select, filter_date, or hidden inputs. -#}
+{% macro filter_bar(action, active=false, button="Filter") -%}
+<form class="filter-bar" method="get" action="{{ action }}" role="search">
+  {{ caller() }}
+  <div class="filter-actions"><button>{{ button }}</button>{% if active %}<a class="small" href="{{ action }}">clear</a>{% endif %}</div>
+</form>
+{%- endmacro %}
+
+{# A text filter; wide ones take the room the row has left #}
+{% macro filter_text(name, value, placeholder, label=none, wide=true) -%}
+<input type="text" name="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}" aria-label="{{ label or placeholder }}"{% if wide %} class="wide"{% endif %}>
+{%- endmacro %}
+
+{#- A choice filter: options are values, or (value, text) pairs; `any` is the first option's text, which
+    sets no filter (none: no such option) -#}
+{% macro filter_select(name, options, value, any=none, label=none) -%}
+<select name="{{ name }}" aria-label="{{ label or any or name }}">
+  {%- if any is not none %}<option value="">{{ any }}</option>{% endif %}
+  {%- for option in options %}{% if option is string %}{% set option_value, option_text = option, option %}{% else %}{% set option_value, option_text = option %}{% endif %}
+  <option value="{{ option_value }}"{% if option_value == value %} selected{% endif %}>{{ option_text }}</option>
+  {%- endfor %}
+</select>
+{%- endmacro %}
+
+{# A day filter, with its label before it #}
+{% macro filter_date(name, value, label) -%}
+<label class="small filter-date">{{ label }} <input type="date" name="{{ name }}" value="{{ value }}"></label>
 {%- endmacro %}

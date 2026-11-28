@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SOURCE_TRIALS_LEGEND, INGEST_RUN_LEGEND %}
+{% from "components.html" import data_table, filter_bar, filter_text, filter_select %}
 {% from "macros.html" import when, run_status, evidence_state %}
 {% block title %}{{ row.code }} · Sources · TrialWatch{% endblock %}
 {% block content %}
@@ -56,11 +58,10 @@
 </div>
 
 <h2>Trials of {{ row.code }}</h2>
-<form class="search" method="get" action="/sources/{{ row.code }}">
-  <input type="text" name="q" value="{{ q }}" placeholder="Search key, title or listed details">
-  <select name="state"><option value="">every state</option>{% for name in filters %}<option {% if name == state %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
-  <button>Search</button>
-</form>
+{% call filter_bar("/sources/" ~ row.code, active=(q or state)) %}
+  {{ filter_text("q", q, "Search key, title or listed details") }}
+  {{ filter_select("state", filters, state, any="every state", label="State") }}
+{% endcall %}
 {% if can("trial.transfer") or can("check.dry_run") %}<form method="post" action="/jobs" id="selected">{% else %}<div id="selected">{% endif %}
   <input type="hidden" name="source" value="{{ row.code }}">
   <input type="hidden" name="back" value="{{ here }}">
@@ -70,7 +71,7 @@
     {% if can("check.dry_run") %}<button class="secondary" name="step" value="evidence">Check ticked (setup {{ defaults.config }})</button>
     {% if can("check.run") %}<label class="check small"><input type="checkbox" name="dry_run" value="true" checked> dry run</label>{% else %}<input type="hidden" name="dry_run" value="true"><span class="small muted">dry run</span>{% endif %}{% endif %}
   </div>
-  <div class="table-wrap"><table>
+  {% call data_table(legend=SOURCE_TRIALS_LEGEND) %}
     <tr><th><input type="checkbox" id="all" title="Tick every trial on this page"></th><th>{{ adapter.key_label if adapter else "Key" }}</th><th>Title</th>
         {% if adapter %}{% for name, field in adapter.listing_columns %}<th>{{ name }}</th>{% endfor %}{% endif %}
         <th>Changed at source</th><th>Evidence</th><th class="num">Docs · pages</th></tr>
@@ -89,7 +90,7 @@
     {% else %}
     <tr><td colspan="9" class="muted">No trials{% if state or q %} match{% elif adapter and adapter.lists %} yet: sync the list{% endif %}.</td></tr>
     {% endfor %}
-  </table></div>
+  {% endcall %}
 {% if can("trial.transfer") or can("check.dry_run") %}</form>{% else %}</div>{% endif %}
 <div class="pager small">
   {% if page > 1 %}<a href="/sources/{{ row.code }}?state={{ state | urlencode }}&q={{ q | urlencode }}&page={{ page - 1 }}">← previous</a>{% endif %}
@@ -110,7 +111,7 @@
 
 <h2>Runs</h2>
 {% if runs %}
-<div class="table-wrap"><table>
+{% call data_table(legend=INGEST_RUN_LEGEND) %}
   <tr><th>Run</th><th>Kind</th><th>Started</th><th>By</th><th>Status</th><th>Counts</th><th class="num">Errors</th></tr>
   {% for run in runs %}
   <tr>
@@ -121,7 +122,7 @@
     <td class="num">{{ run.errors | length }}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No runs yet.</p>{% endif %}
 
 <script>

@@ -15,6 +15,7 @@ ones start from the [template](ADR-template.md).
 | [ADR-007](ADR-007-public-and-staff-data.md) | What the public sees: every judgement published with its gold agreement; staff only withdraw (amended by ADR-008) | accepted |
 | [ADR-008](ADR-008-patient-search.md) | Patient search over trials that recruit now | accepted |
 | [ADR-009](ADR-009-model-calls-in-batches.md) | Model calls in Message Batches, at half price | accepted |
+| [ADR-010](ADR-010-one-refresh-for-every-trial.md) | One refresh for every trial; checks follow the code (amends ADR-009's refresh) | accepted |
 
 The [AI decision map](ai-decision-map.md) lists the 21 decisions every production AI system has to make, each
 tied to a TrialWatch case and a lab; the [roadmap](roadmap.md) of 2026-11-01 orders them into ADR sessions.

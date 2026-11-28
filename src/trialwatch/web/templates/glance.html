@@ -1,24 +1,20 @@
 {% from "macros.html" import when, run_status %}
-{# The schedule and the money: on the home page for everyone #}
-{% macro at_a_glance(times, spend) %}
+{#- The schedule and the money, at a glance: on the public home page (with the trials recruiting now) and on
+    staff's workflow page. recruiting: how many trials search shows as recruiting (none: not shown). -#}
+{% macro at_a_glance(times, spend, recruiting=none) %}
 <div class="grid glance">
+  {% if recruiting is not none %}
+  <a class="panel card-link" href="/find">
+    <h3 class="panel-title">Looking for participants</h3>
+    <p class="figure">{{ "{:,}".format(recruiting) }}</p>
+    <p class="small muted">trials recruiting now in the EU · find one near you →</p>
+  </a>
+  {% endif %}
   <div class="panel">
-    <h3 class="panel-title">Last scheduled run</h3>
-    {% if times.last_name %}
-      <p class="figure">{{ when(times.last_finished_at or times.last_started_at) }} <span class="small muted">UTC</span></p>
-      <p class="small muted">{{ times.last_name }} · {{ run_status(times.last_status) }}</p>
-    {% else %}
-      <p class="figure">—</p><p class="small muted">No scheduled run yet.</p>
-    {% endif %}
-  </div>
-  <div class="panel">
-    <h3 class="panel-title">Next scheduled run</h3>
-    {% if times.next_run_at %}
-      <p class="figure">{{ when(times.next_run_at) }} <span class="small muted">UTC</span></p>
-      <p class="small muted">{{ times.next_name }}</p>
-    {% else %}
-      <p class="figure">—</p><p class="small muted">No schedule is switched on.</p>
-    {% endif %}
+    <h3 class="panel-title">Scheduled runs</h3>
+    <div class="stat"><span>Last</span><b>{% if times.last_name %}{{ when(times.last_finished_at or times.last_started_at) }} <span class="small muted">UTC</span>{% else %}—{% endif %}</b></div>
+    <div class="stat"><span>Next</span><b>{% if times.next_run_at %}{{ when(times.next_run_at) }} <span class="small muted">UTC</span>{% else %}—{% endif %}</b></div>
+    <p class="small muted">{% if times.last_name %}{{ times.last_name }} · {{ run_status(times.last_status) }}{% elif times.next_run_at %}{{ times.next_name }}{% else %}No schedule is switched on.{% endif %}</p>
   </div>
   <div class="panel">
     <h3 class="panel-title">Spent on AI so far</h3>

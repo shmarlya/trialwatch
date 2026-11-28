@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SPEND_LEGEND %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import when, run_status %}
 {% block title %}Spend · TrialWatch{% endblock %}
 {% block content %}
@@ -30,12 +32,12 @@
 
 <h2>Costliest check runs</h2>
 {% if costliest %}
-<div class="table-wrap"><table>
+{% call data_table(legend=SPEND_LEGEND) %}
   <tr><th>Run</th><th>Started</th><th>By</th><th>Model</th><th class="num">Trials</th><th class="num">Cost</th></tr>
   {% for run in costliest %}
   <tr><td><a href="/runs/{{ run.id }}">{{ run.id }}</a></td><td class="small">{{ when(run.started_at) }}</td><td class="small">{{ who(run.actor) }}</td>
       <td class="small">{{ run.model }}</td><td class="num">{{ run.trials }}</td><td class="num">{{ dollars(run.cost_usd) }}</td></tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No run has cost anything yet.</p>{% endif %}
 {% endblock %}

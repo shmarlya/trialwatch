@@ -8,7 +8,7 @@ import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
@@ -32,6 +32,7 @@ from trialwatch.web.deps import (
     short_error,
     staff_view,
     with_error,
+    see_other,
 )
 
 router = APIRouter()
@@ -136,7 +137,7 @@ def add_trial(
         return with_error(f"/trials/{exc.trial_id}", f"Already in the database ({exc}). Add documents here instead.")
     except Exception as exc:  # e.g. an identifier that does not fit its scheme: shown on the form
         return with_error("/trials/new", short_error(exc))
-    return RedirectResponse(f"/trials/{trial_id}", status_code=303)
+    return see_other(f"/trials/{trial_id}")
 
 
 @router.post("/trials/{trial_id}/documents")
@@ -155,7 +156,7 @@ def upload_document(
             manual.add_document(conn, trial_id, uploads[0], kind, or_none(title))
     except Exception as exc:  # shown on the trial page
         return with_error(f"/trials/{trial_id}", short_error(exc))
-    return RedirectResponse(f"/trials/{trial_id}#documents", status_code=303)
+    return see_other(f"/trials/{trial_id}#documents")
 
 
 @router.post("/trials/{trial_id}/transfer")
@@ -173,7 +174,7 @@ def transfer_trial(
             job_id = enqueue_request(conn, JobRequest(step="transfer", source=source, keys=keys, recheck=True))
     except ValueError as exc:
         return with_error(f"/trials/{trial_id}", str(exc))
-    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+    return see_other(f"/jobs/{job_id}")
 
 
 @router.post("/trials/{trial_id}/sponsors")
@@ -189,7 +190,7 @@ def add_sponsor(
         return with_error(f"/trials/{trial_id}", "a sponsor needs a name", "#sponsors")
     with db.connect(actor=user.email) as conn:
         core.add_trial_sponsor(conn, trial_id, core.Sponsor(name=cleaned, primary=primary), manual.SOURCE)
-    return RedirectResponse(f"/trials/{trial_id}#sponsors", status_code=303)
+    return see_other(f"/trials/{trial_id}#sponsors")
 
 
 @router.post("/trials/{trial_id}/sponsors/{organisation_id}/remove")
@@ -199,7 +200,7 @@ def remove_sponsor(
     """A person removes a sponsor from the trial: kept as removed, and a source listing it again won't bring it back."""
     with db.connect(actor=user.email) as conn:
         core.remove_trial_sponsor(conn, trial_id, organisation_id)
-    return RedirectResponse(f"/trials/{trial_id}#sponsors", status_code=303)
+    return see_other(f"/trials/{trial_id}#sponsors")
 
 
 @router.get("/sponsors", response_class=HTMLResponse)

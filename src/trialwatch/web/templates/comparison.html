@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "macros.html" import label, part, outcome %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_text, filter_select %}
+{% block title %}Compared with people · TrialWatch{% endblock %}
+{% set part_names = {"participants": "Participants reported", "outcomes": "Outcomes reported", "cancelled": "Nobody enrolled"} %}
+{% block content %}
+{{ page_header("Compared with people", "Trials that researchers checked by hand, their answer next to TrialWatch's result. This is how we measure how often TrialWatch is right.") }}
+{% if not dataset %}
+<p class="muted">No hand-checked dataset yet.</p>
+{% else %}
+<h2>Hand-checked datasets</h2>
+<p class="small muted">Each is a set of trials that researchers checked by hand, with their answers to the questions
+  TrialWatch asks. Choose one to compare TrialWatch with.</p>
+<div class="grid dataset-picker">
+  {% for each in datasets %}
+  {% set decided_here = each.summary.agree + each.summary.disagree %}
+  <section class="panel dataset-card{% if each.dataset.ref == dataset.ref %} current{% endif %}">
+    <h3 class="panel-title">{{ each.dataset.title }}</h3>
+    <p class="small muted">Version {{ each.dataset.version }} · {{ "{:,}".format(each.summary.items) }} trials ·
+      {{ each.dataset.evidence.document_kinds | join(", ") | replace("-", " ") }} as of {{ each.dataset.evidence.as_of }}</p>
+    <div class="stat"><span>TrialWatch agrees</span><b>{% if decided_here %}{{ "%.0f" | format(100 * each.summary.agree / decided_here) }}% of {{ decided_here }}{% else %}—{% endif %}</b></div>
+    {% if each.dataset.ref == dataset.ref %}<p class="small"><b>Shown below</b></p>
+    {% else %}<p class="small"><a href="/comparison?dataset={{ each.dataset.ref | urlencode }}">Compare with this one →</a></p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<h2>Compared with this dataset</h2>
+<div class="grid">
+  <section class="panel">
+    <h3 class="panel-title">About this dataset</h3>
+    <p class="small">{{ dataset.description }}</p>
+    <p class="small muted">The people's answers: {{ dataset.evidence.description }}</p>
+    {% if dataset.citation %}<p class="small muted">{{ dataset.citation }}{% if dataset.url %} · <a href="{{ dataset.url }}">data and protocol</a>{% endif %}.
+      Published here with the authors' permission.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h3 class="panel-title">How often TrialWatch agrees</h3>
+    {% set decided = summary.agree + summary.disagree %}
+    <p class="figure">{% if decided %}{{ "%.0f" | format(100 * summary.agree / decided) }}%{% else %}—{% endif %}</p>
+    <p class="small muted">of the {{ decided }} trial{% if decided != 1 %}s{% endif %} both decided ({{ summary.agree }} agree, {{ summary.disagree }} disagree)</p>
+    <div class="stat"><span>Hand-checked trials with an answer</span><b>{{ summary.labelled }} of {{ summary.items }}</b></div>
+    <div class="stat"><span>Checked by TrialWatch</span><b>{{ summary.checked }}</b></div>
+    <div class="stat"><span>Left undecided by TrialWatch</span><b>{{ summary.ours_open }}</b></div>
+    <div class="stat"><span>TrialWatch said not full, people said full</span><b>{% if summary.false_accusations %}<span class="flag">{{ summary.false_accusations }}</span>{% else %}0{% endif %}</b></div>
+    <div class="stat"><span>Not compared: TrialWatch read newer documents</span><b>{{ summary.set_aside }}</b></div>
+  </section>
+</div>
+
+<details class="panel table-legend">
+  <summary><span class="panel-title">How to read this table</span></summary>
+  <dl class="legend-flags small">
+    <div><dt>People's result</dt><dd>The researchers' final verdict on the trial's summary of results: full or not
+      full. Empty when they had no results document to read.</dd></div>
+    <div><dt>{{ part_names.participants }} · {{ part_names.outcomes }} · {{ part_names.cancelled }}</dt>
+      <dd>Their answers to the same three questions TrialWatch asks: yes, no, or ? (not answered). Their verdict
+        sometimes goes beyond the three questions, e.g. an outcome reported only vaguely.</dd></div>
+    <div><dt>Reviewers</dt><dd>How many people read the trial; "disagreed" when they gave different answers before
+      settling on one.</dd></div>
+    <div><dt>TrialWatch</dt><dd>TrialWatch's published result for the trial, linked to its evidence. "Not checked" when it
+      has no result yet, "not in TrialWatch" when the trial is not in its data.</dd></div>
+    <div><dt>Compared</dt><dd>{{ outcome("agree") }} same result; {{ outcome("disagree") }} different result;
+      {{ outcome("ours open") }} TrialWatch left it undecided. "Set aside": TrialWatch read documents posted after the
+      researchers' snapshot ({{ dataset.evidence.as_of }}), so they may not have read the same thing.</dd></div>
+  </dl>
+</details>
+
+{% set people_options = [] %}{% for value in dataset.labels %}{% set _ = people_options.append((value, "people: " ~ value)) %}{% endfor %}{% set _ = people_options.append(("none", "people: no result")) %}
+{% call filter_bar("/comparison", active=(q or label_filter or ours)) %}
+  <input type="hidden" name="dataset" value="{{ dataset.ref }}">
+  {{ filter_text("q", q, "Search by identifier or title") }}
+  {{ filter_select("label", people_options, label_filter, any="any people's result", label="People's result") }}
+  {{ filter_select("ours", ours_filters.items() | list, ours, label="TrialWatch") }}
+{% endcall %}
+<p class="small muted">{{ rows | length }} trial{% if rows | length != 1 %}s{% endif %} shown</p>
+{% call data_table(class="comparison stack") %}
+  <tr><th>Trial</th><th>Title</th><th>People's result</th>{% for name in dataset.parts %}<th>{{ part_names.get(name, name) }}</th>{% endfor %}<th>Reviewers</th><th>TrialWatch</th><th>Compared</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td data-label="Trial" class="nowrap">{{ row.item.key }}</td>
+    <td class="small" data-label="Title">{{ (row.item.title or "")[:120] }}{% if row.item.title and row.item.title | length > 120 %}…{% endif %}</td>
+    <td data-label="People's result">{{ label(row.item.expected_label) }}</td>
+    {% for name in dataset.parts %}<td class="small" data-label="{{ part_names.get(name, name) }}">{{ part(row.item.expected_parts[name]) }}</td>{% endfor %}
+    <td class="small" data-label="Reviewers">{{ row.item.reviews | length }}{% if row.reviewers_disagreed %} <span class="badge undecided">disagreed</span>{% endif %}</td>
+    <td data-label="TrialWatch">{% if row.trial_id is none %}<span class="small muted">not in TrialWatch</span>
+      {% elif row.judgement %}{{ label(row.judgement.label) }} <a class="small" href="/trials/{{ row.trial_id }}?run={{ row.judgement.run_id }}">evidence →</a>
+      {% else %}<span class="small muted">not checked</span>{% endif %}</td>
+    <td data-label="Compared">{% if row.set_aside %}<span class="small muted" title="TrialWatch read a document posted after the researchers' snapshot">set aside</span>{% elif row.comparison %}{{ outcome(row.comparison.label) }}{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ 6 + dataset.parts | length }}" class="muted">No trial matches.</td></tr>
+  {% endfor %}
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select, filter_date %}
+{% from "macros.html" import label %}
+{% from "legend.html" import result_legend %}
+{% block title %}Trials · TrialWatch{% endblock %}
+{% block content %}
+<h1>Trials</h1>
+<p class="sub">Every EU clinical trial we checked, whether its results documents report them fully, and the evidence for
+  each. <a href="/reports">Reports</a> sum them up by country and sponsor; <a href="/faq">how it works</a>.</p>
+
+<p class="small muted" id="checked">Newest first. Every check is published as it finishes, whatever it found. Click a
+  column's name to sort this page by it.</p>
+{{ result_legend(statuses, open=false) }}
+{% call filter_bar("/checked", active=filtered) %}
+  {{ filter_text("q", shown.q, "Search by identifier, title or sponsor") }}
+  {{ filter_select("result", results, shown.result, any="any result", label="Result") }}
+  {% if countries %}{{ filter_select("country", countries, shown.country, any="any country", label="Country") }}{% endif %}
+  {{ filter_text("city", shown.city, "City", wide=false) }}
+  {% if statuses %}{{ filter_select("status", statuses, shown.status, any="any status", label="Registry status") }}{% endif %}
+  {{ filter_date("checked_from", shown.checked_from, "checked from") }}
+  {{ filter_date("checked_to", shown.checked_to, "to") }}
+{% endcall %}
+{{ pager("/checked?" ~ (shown | urlencode) ~ "&", page, pages, total) }}
+{% call data_table(class="checked-trials stack") %}
+  <tr><th>Trial</th><th>Title</th><th>Status</th><th>Where</th><th>Result</th><th>Checked</th><th>Published</th><th>Model</th><th></th></tr>
+  {% for row in rows %}
+  <tr>
+    <td data-label="Trial" class="nowrap"><a href="/trials/{{ row.id }}">{{ row.name }}</a></td>
+    <td class="small" data-label="Title">{{ (row.title or "")[:140] }}{% if row.title and row.title | length > 140 %}…{% endif %}
+      {% if row.sponsor %}<br><span class="muted">{{ row.sponsor }}</span>{% endif %}</td>
+    <td class="small" data-label="Status">{{ row.status or "—" }}</td>
+    <td class="small" data-label="Where">{% if row.cities %}<b>{{ row.cities | join(", ") }}</b><br>{% endif %}{% if row.countries %}{% set listed = ([shown.country] if shown.country in row.countries else []) + (row.countries | reject("equalto", shown.country) | list) %}<span class="muted" title="{{ row.countries | join(", ") }}">{{ listed[:4] | join(", ") }}{% if listed | length > 4 %} +{{ listed | length - 4 }} more{% endif %}</span>{% else %}—{% endif %}</td>
+    <td data-label="Result">{{ label(row.label) }}{% if row.withdrawn_at %} <span class="badge error">withdrawn</span><br><span class="small muted">{{ row.withdrawn_note }}</span>{% endif %}{% if row.outdated %} <span class="flag" title="Changed since checked; a new check is pending">outdated</span>{% endif %}</td>
+    <td class="small" data-label="Checked">{{ row.checked_at.strftime("%Y-%m-%d") }}</td>
+    <td class="small hide-phone">{{ row.published_at.strftime("%Y-%m-%d") }}</td>
+    <td class="small hide-phone">{{ row.model }}</td>
+    <td class="small"><a href="/trials/{{ row.id }}?run={{ row.run_id }}">evidence →</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted">{% if filtered %}No trials match.{% else %}No published results yet.{% endif %}</td></tr>
+  {% endfor %}
+{% endcall %}
+{% if pages > 1 %}{{ pager("/checked?" ~ (shown | urlencode) ~ "&", page, pages, total) }}{% endif %}
+
+{% endblock %}

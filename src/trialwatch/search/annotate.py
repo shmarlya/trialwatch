@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from trialwatch import batching, llm
+from trialwatch import batching, fingerprint, llm
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.verify import verify_in_text
 from trialwatch.db import batches as batches_db
@@ -356,14 +356,18 @@ class RunSummary:
     # trial id -> what went wrong (worth another try)
     failed: dict[int, str] = field(default_factory=dict)
     cost_usd: Decimal = Decimal(0)
+    # trials whose tags came out exactly as the ones they have (reuse): nothing new saved
+    unchanged: int = 0
 
 
 def annotate_trial(conn: psycopg.Connection, client: MessagesClient, settings: Settings, prompt: Prompt,
-                   run_id: int, trial_id: int) -> tuple[int, int, str | None, Decimal]:
-    """Tag one trial; returns (tags kept, tags dropped, error, cost)."""
+                   run_id: int, trial_id: int, keep_same: bool = False) -> tuple[int, int, str | None, Decimal, bool]:
+    """Tag one trial; returns (tags kept, tags dropped, error, cost, unchanged). With `keep_same`, tags read
+    from an earlier call's answer (nothing new asked) that come out exactly as the trial's current tags
+    for the same profile are not saved again (unchanged)."""
     stored = profile.current(conn, trial_id)
     if stored is None:
-        return 0, 0, "no profile", Decimal(0)
+        return 0, 0, "no profile", Decimal(0), False
     read = stored.read
     fields = fields_for(read)
     languages = languages_for(conn, read, settings.max_languages)
@@ -384,23 +388,28 @@ def annotate_trial(conn: psycopg.Connection, client: MessagesClient, settings: S
     # what was billed is recorded at once, whatever happens to saving the tags next
     llm.record(conn, call, request_as_sent(request), operation=OPERATION, trial_id=trial_id, call_number=1,
                annotation_run_id=run_id)
-    with conn.transaction():
-        search_db.save_annotation(conn, run_id=run_id, trial_id=trial_id, profile_hash=bytes(stored.profile_hash),
-                                  facts=checked.facts, dropped=checked.dropped, error=error)
-        if error is None:
-            index.rebuild_trial(conn, trial_id, force=True)
     kept = 0
     for name in ("categories", "interventions", "purposes", "synonyms", "concepts"):
         kept += len(checked.facts.get(name, []))
     for name in ("age_min", "age_max"):
         if checked.facts.get(name) is not None:
             kept += 1
-    return kept, len(checked.dropped), error, cost
+    if keep_same and call.reused and error is None:
+        current = search_db.current_tags(conn, trial_id)
+        if current == (bytes(stored.profile_hash), checked.facts, checked.dropped):
+            return kept, len(checked.dropped), None, cost, True
+    with conn.transaction():
+        search_db.save_annotation(conn, run_id=run_id, trial_id=trial_id, profile_hash=bytes(stored.profile_hash),
+                                  facts=checked.facts, dropped=checked.dropped, error=error)
+        if error is None:
+            index.rebuild_trial(conn, trial_id, force=True)
+    return kept, len(checked.dropped), error, cost, False
 
 
 def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: list[int], settings: Settings | None = None,
-        progress: Progress = None, should_stop: ShouldStop = None) -> RunSummary:
-    """Tag these trials, one model call each, in one run."""
+        progress: Progress = None, should_stop: ShouldStop = None, reuse: bool = False) -> RunSummary:
+    """Tag these trials, one model call each, in one run. With `reuse` (the refresh), a request asked
+    before is answered from its record, and tags that come out the same are not saved again."""
     if settings is None:
         settings = load_settings()
     prompt = load_prompt(settings.prompt)
@@ -408,19 +417,25 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: list[int], 
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name, prompt_sha256=prompt.sha256,
         prompt_text=prompt.text, params={"trials": len(trial_ids), "max_tokens": settings.max_tokens,
                                          "max_languages": settings.max_languages,
-                                         "max_candidates": settings.max_candidates},
+                                         "max_candidates": settings.max_candidates, "code": fingerprint.code()},
     )
     summary = RunSummary(run_id=run_id)
     status = "succeeded"
     error = None
+    asking = client
+    if reuse:
+        asking = llm.RecordedAnswers(client, conn, OPERATION)
     try:
         for number, trial_id in enumerate(trial_ids, start=1):
             if should_stop is not None and should_stop():
                 summary.stopped = True
                 status = "stopped"
                 break
-            kept, dropped, problem, cost = annotate_trial(conn, client, settings, prompt, run_id, trial_id)
+            kept, dropped, problem, cost, unchanged = annotate_trial(conn, asking, settings, prompt, run_id, trial_id,
+                                                                     keep_same=reuse)
             summary.trials += 1
+            if unchanged:
+                summary.unchanged += 1
             summary.kept += kept
             summary.dropped += dropped
             summary.cost_usd += cost
@@ -454,8 +469,8 @@ class Held:
 
 def run_batched(conn: psycopg.Connection, client: MessagesClient, trial_ids: list[int], settings: Settings,
                 state: dict, progress: Progress = None, should_stop: ShouldStop = None, capped: bool = False,
-                foreground: bool = False,
-                keep: Callable[[dict], None] | None = None) -> "RunSummary | batching.Waiting | Held":
+                foreground: bool = False, keep: Callable[[dict], None] | None = None,
+                reuse: bool = False) -> "RunSummary | batching.Waiting | Held":
     """run() with the calls in Message Batches, in rounds (batching.py): the same tags, saved the same
     way. `state` is what earlier rounds kept (the run, its trials and counts), filled in here; `keep` is
     given it whenever it changes, so the caller keeps it even if a round fails. Returns the run's summary
@@ -479,6 +494,8 @@ def run_batched(conn: psycopg.Connection, client: MessagesClient, trial_ids: lis
         state["kept"] = 0
         state["dropped"] = 0
         state["failed"] = {}
+        state["reuse"] = reuse
+        state["unchanged"] = []
         report_line(progress, f"annotation run {state['run_id']} started: {len(trial_ids)} trials, calls in batches")
         if keep is not None:
             keep(state)
@@ -513,6 +530,9 @@ def run_batched(conn: psycopg.Connection, client: MessagesClient, trial_ids: lis
     summary.tagged = summary.trials - len(summary.failed)
     summary.kept = state["kept"]
     summary.dropped = state["dropped"]
+    summary.unchanged = len(state.get("unchanged", []))
+    summary.trials += summary.unchanged
+    summary.tagged += summary.unchanged
     summary.cost_usd = batches_db.call_totals(conn, annotation_run_id=run_id).cost_usd
     return summary
 
@@ -532,6 +552,11 @@ def _why_not_taken_back(conn: psycopg.Connection, run_id: int, settings: Setting
     return None
 
 
+def stop_run(conn: psycopg.Connection, client: MessagesClient, run_id: int, why: str) -> None:
+    """End a batched run now (the spending cap was reached): see _end_run_early."""
+    _end_run_early(conn, client, run_id, why)
+
+
 def _end_run_early(conn: psycopg.Connection, client: MessagesClient, run_id: int, why: str) -> None:
     """A batched tagging run that ends before its rounds do: its ended batches are collected (billed), the
     others cancelled, and the run closed as stopped if it is still open."""
@@ -545,7 +570,8 @@ def _start_run(conn: psycopg.Connection, settings: Settings, prompt: Prompt, tri
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name, prompt_sha256=prompt.sha256,
         prompt_text=prompt.text, params={"trials": len(trial_ids), "max_tokens": settings.max_tokens,
                                          "max_languages": settings.max_languages,
-                                         "max_candidates": settings.max_candidates, "mode": settings.mode},
+                                         "max_candidates": settings.max_candidates, "mode": settings.mode,
+                                         "code": fingerprint.code()},
     )
 
 
@@ -561,7 +587,12 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, settings: S
         return batching.Waiting(running.id, running.provider_batch_id, running.round, running.request_count)
     state.pop("held_usd", None)
     replay = llm.BatchReplay(answers, sends, client, conn)
+    asking = replay
+    if state.get("reuse"):
+        asking = llm.RecordedAnswers(replay, conn, OPERATION)
     done = search_db.annotated_trials(conn, run_id)
+    for unchanged_trial in state.get("unchanged", []):
+        done.add(unchanged_trial)
     stopped = False
     for number, trial_id in enumerate(state["trials"], start=1):
         if trial_id in done:
@@ -573,9 +604,12 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, settings: S
         # a beat for each trial gone through, waiting or tagged: a long round is not a stuck job
         count_done(number, len(state["trials"]))
         try:
-            kept, dropped, problem, _cost = annotate_trial(conn, replay, settings, prompt, run_id, trial_id)
+            kept, dropped, problem, _cost, unchanged = annotate_trial(conn, asking, settings, prompt, run_id, trial_id,
+                                                                      keep_same=bool(state.get("reuse")))
         except llm.Pending:
             continue
+        if unchanged:
+            state.setdefault("unchanged", []).append(trial_id)
         state["kept"] += kept
         state["dropped"] += dropped
         line = f"{number}/{len(state['trials'])} trial {trial_id}: {kept} tags kept, {dropped} dropped"

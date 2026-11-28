@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_select %}
+{% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, RESULT_LEGEND %}
+{% block title %}Reports by country · TrialWatch{% endblock %}
+{% block content %}
+{{ page_header("Reports", "How completely trials report their results, by country and by sponsor.") }}
+{{ report_tabs("/reports/countries") }}
+{{ summary(total) }}
+
+<section class="panel world-panel">
+  <div class="row end">
+    <h2 class="panel-title">Reported fully, by country</h2>
+    {% call filter_bar("/reports/countries", button="Open report") %}
+      {{ filter_select("country", rows | map(attribute="name") | sort | list, "", any="Choose a country", label="Country") }}
+    {% endcall %}
+  </div>
+  <p class="small muted">Darker green: a larger share of the trials running there reported fully. Point at a country for its
+    numbers, click it for its report. Grey: no checked trial runs there.</p>
+  <div id="world-map" class="world-map" aria-label="World map of the share of checked trials reported fully, by country"></div>
+  {% if unmapped %}<p class="small muted">Not on the map (the map does not know these names): {{ unmapped | join(", ") }}.</p>{% endif %}
+</section>
+<script type="application/json" id="world-map-data">{{ values | tojson }}</script>
+<link rel="stylesheet" href="/static/vendor/svgmap-2.21.0/svgMap.min.css">
+<script src="/static/vendor/svg-pan-zoom-3.6.2/svg-pan-zoom.min.js" defer></script>
+<script src="/static/vendor/svgmap-2.21.0/svgMap.min.js" defer></script>
+<script src="/static/reports.js?v={{ asset_version }}" defer></script>
+
+<h2>Every country</h2>
+{% call data_table(class="stack", legend=RESULT_LEGEND) %}
+  <tr><th>Country</th>{{ result_headers() }}</tr>
+  {% for row in rows %}
+  <tr><td data-label="Country"><a href="/reports/countries/{{ row.name | urlencode }}">{{ row.name }}</a></td>{{ result_cells(row) }}</tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">No checked trials yet.</td></tr>
+  {% endfor %}
+{% endcall %}
+{% endblock %}

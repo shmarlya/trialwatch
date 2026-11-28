@@ -1,51 +1,54 @@
-"""The refresh (a job of kind refresh, started by the refresh schedule as TrialWatch itself): keeps
-every trial's evidence, AI tags and judgement current without anyone starting it. One job, step after
-step, each the same step a job of its own kind runs (jobs/steps.py):
+"""The refresh (a job of kind refresh, started by the refresh schedule as TrialWatch itself): one workflow
+for every trial, whatever happened to it before, so that afterwards every trial is current with its source,
+its documents and TrialWatch's code, prompts and requirement sets (ADR-010). One job, step after step,
+each the same step a job of its own kind runs (jobs/steps.py):
 
 1. sync every switched-on source that has a list
-2. transfer the trials each source lists that are new, changed since their transfer (stale) or whose
-   last transfer failed, the ones the list calls recruiting first (patient search, ADR-008); then OCR
-   for files read before OCR ran (trials/ocr.py), for up to TRIALWATCH_OCR_MINUTES_PER_REFRESH, free
-3. annotate the recruiting trials whose profile has no AI tags yet (new, or changed since). A changed
-   prompt does not tag every trial again: `trialwatch search annotate --all --outdated-prompt`.
-4. check the trials ready for a check that were never judged, whose judgement is outdated (a record or
-   document it read changed, or OCR read more of it), or that were judged under other rules or another
-   prompt than the current ones (checks/requirement_sets, checks/prompts: a change to either is checked
-   again everywhere, undecided judgements first). A changed model or setup is not: that is an experiment
-   a person runs (`check evidence --config`). Nothing changed: no check, no money spent.
+2. transfer every trial each source lists: its record fetched again (a status the list's date misses is
+   caught), each document downloaded when its version is new or missing; a trial that failed before is
+   tried again like any other (nothing is left out as stuck)
+3. OCR every file of the kinds the check reads that OCR has not looked at, however long it takes
+4. tag every recruiting trial for patient search, and
+5. check every trial ready for a check: with today's code, prompt, requirement set and setup. A request
+   the model was already asked, exactly, is answered from its recorded call (llm.RecordedAnswers), so a
+   trial whose evidence and questions did not change costs nothing; a judgement that comes out the same
+   is confirmed (checks.confirmation) instead of saved again, a different one is saved and published.
 
-Steps 3 and 4 call a paid model: the monthly spending cap holds the refresh before them, and it carries
-on when the cap allows. When their setup sends the calls in Message Batches (ADR-009), the refresh does
-not run them itself: it queues a check (or tagging) job for what needs one, which waits on its batches
-while the worker goes on; while such a job is open, the next refresh queues no other. A step that fails does not stop the others: its failure fails the attempt, and
+Nothing is skipped because of an earlier result: no "left to a person", no "stuck", no waiting for OCR,
+no "nothing changed". What stays out, and why, is in the currency report the check job writes when it
+ends (jobs/currency.py): every trial not current, by reason.
+
+Steps 4 and 5 call a paid model only for what changed. When their setup sends calls in Message Batches
+(ADR-009), the refresh queues a tagging job and a check job (every trial, `reuse`), which wait on their
+batches while the worker goes on; one still open from an earlier refresh fails this step, loudly (it
+should never be: batches end within 24 hours). The monthly spending cap is not ignored: when it is reached,
+the job that reaches it stops at once (it is not held until the cap allows), and what it did not reach is
+not current in the report. A step that fails does not stop the others: its failure fails the attempt, and
 the refresh is tried again later. Each step picks its work from what is stored now, so a new attempt
-carries on where the last one stopped (a transferred trial is no longer stale, a tagged or judged one
-no longer waits), and a source synced in an earlier attempt is not listed again.
+carries on where the last one stopped.
 """
 
 import traceback
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import psycopg
 
-from trialwatch import config
 
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
-from trialwatch.checks.prompts import load_prompt
-from trialwatch.db import checks as checks_db
 from trialwatch.db import core
 from trialwatch.db import jobs as jobs_db
 from trialwatch.jobs import PRIORITY_AUTOMATIC
-from trialwatch.jobs import steps
-from trialwatch.jobs.retry import PermanentError, is_transient
+from trialwatch.jobs import currency, steps
+from trialwatch.jobs.retry import PermanentError
 from trialwatch.jobs.steps import Context, Outcome
 from trialwatch.search import annotate
 from trialwatch.sources import registry
 from trialwatch.trials import ocr, pages, readiness
 
-# Which trials of a source it transfers (core.TRANSFER_CHOICES)
-TRANSFER_WHICH = ("pending", "stale", "failed")
+# Which trials of a source it transfers (core.TRANSFER_CHOICES): every one it lists
+TRANSFER_WHICH = ("listed",)
 
 Step = Callable[[Context, psycopg.Connection, dict], Outcome]
 
@@ -71,20 +74,21 @@ def _transfer(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
 
 
 def _ocr(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
-    """OCR for the files read before OCR ran, of the kinds the check reads, for up to
-    config.ocr_minutes_per_refresh(): the rest wait for the next refresh. Free: no model is called."""
+    """OCR for every file OCR has not looked at, of the kinds the check reads, before the check reads
+    them: however long it takes. Free: no model is called."""
     if not ocr.ocr_available():
         ctx.add("tesseract is not installed here: no OCR")
         return Outcome({"files": 0, "skipped": "tesseract not installed"})
     settings = check_settings.load(params["config"])
     kinds = requirement_sets.load(settings.requirements).document_kinds
-    found = pages.ocr_missing(conn, None, kinds, progress=ctx.add, seconds=config.ocr_minutes_per_refresh() * 60,
-                              should_stop=ctx.should_stop)
+    found = pages.ocr_missing(conn, None, kinds, progress=ctx.add, should_stop=ctx.should_stop)
     ctx.add(f"{found.files} files looked at: {found.image_pages} picture pages, {found.read_pages} read by OCR; "
-            f"page text changed in {len(found.trial_ids)} trials; {found.left} files left for a later refresh")
+            f"{found.garbled_pages} garbled pages read again; {found.image_area_pages} pages' images read; "
+            f"page text changed in {len(found.trial_ids)} trials")
     # a file whose OCR failed is shown, never a reason to try the refresh again: the next refresh tries
     # again what may pass (core.file.ocr_error), and a trial does not wait for it
     return Outcome({"files": found.files, "picture_pages": found.image_pages, "read_pages": found.read_pages,
+                    "garbled_pages": found.garbled_pages, "image_area_pages": found.image_area_pages,
                     "trials_changed": len(found.trial_ids), "left": found.left}, {},
                    {**found.failed, **found.lasting})
 
@@ -93,51 +97,29 @@ def _annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     """Tag the recruiting trials not tagged for their current profile: here, or, with calls in batches,
     as a job of its own."""
     settings = annotate.load_settings()
+    params = {**params, "every": True, "all": True, "reuse": True}
     if settings.mode != "batch" or ctx.foreground:
         return steps.run_annotate(ctx, conn, params)
     chosen = steps.trials_to_tag(conn, ctx, params, settings)
-    ctx.add(f"{len(chosen)} trials to tag with {settings.model} (effort {settings.effort})")
-    return queue_step(ctx, conn, "annotate", {"trial_ids": chosen}, len(chosen))
+    ctx.add(f"{len(chosen)} recruiting trials to tag with {settings.model} (effort {settings.effort}), "
+            "each from its recorded answer where nothing it is asked changed")
+    return queue_step(ctx, conn, "annotate", {"trial_ids": chosen, "reuse": True, "since": params["since"]},
+                      len(chosen))
 
 
 def _check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
+    """Check every trial ready for a check, with today's code and texts; the trials not ready are named
+    in the currency report. Here, or, with calls in batches, as a job of its own."""
     config_name = params["config"]
     settings = check_settings.load(config_name)
     requirement_set = requirement_sets.load(settings.requirements)
     ready = readiness.ready_trials(conn, requirement_set.document_kinds)
-    open_labels = [label.name for label in requirement_set.labels if label.means == "open"]
-    needed = checks_db.trials_needing_check(conn, ready, requirement_set.name, requirement_set.text,
-                                            load_prompt(settings.prompt).sha256, open_labels)
-    ctx.add(f"of {len(ready)} trials ready for a check: {needed.summary()}")
-    if ocr.ocr_available():
-        # a trial judged under other rules whose files OCR has yet to look at waits for it: checked now, it
-        # would be checked again (and paid for again) once OCR reads its pictures
-        waiting = core.trials_waiting_for_ocr(conn, needed.other_rules_undecided + needed.other_rules_decided,
-                                              requirement_set.document_kinds, config.ocr_max_pages(),
-                                              ocr.MIN_LETTERS)
-        if waiting:
-            needed.other_rules_undecided = [t for t in needed.other_rules_undecided if t not in waiting]
-            needed.other_rules_decided = [t for t in needed.other_rules_decided if t not in waiting]
-            ctx.add(f"{len(waiting)} judged under other rules wait for OCR of their files (a later refresh)")
-    # what was never judged or changed first, then what earlier rules left undecided: the spending cap
-    # may stop the refresh partway, and the next one carries on
-    needing = needed.ordered()
-    # a check that failed for a lasting reason (a refusal, an answer cut short) on evidence that has not
-    # changed since would fail the same way and be paid for again: it stays for a person
-    failed_before = checks_db.failed_on_unchanged_evidence(conn, needing, requirement_set.name)
-    changed = []
-    for trial_id in needing:
-        if trial_id in failed_before and not is_transient(failed_before[trial_id]):
-            continue
-        changed.append(trial_id)
-    left = len(needing) - len(changed)
-    ctx.add(f"{len(changed)} of {len(ready)} trials ready for a check need one"
-            f" ({left} left to a person: their last check failed on the same evidence)")
-    params = {"trial_ids": changed, "config": config_name}
+    ctx.add(f"{len(ready)} trials ready for a check: each checked with today's code, prompt and requirement "
+            "set; what the model was already asked is answered from its record")
+    check_params = {"trial_ids": ready, "config": config_name, "reuse": True, "since": params["since"]}
     if settings.mode == "batch" and not ctx.foreground:
-        outcome = queue_step(ctx, conn, "check", params, len(changed))
-    else:
-        outcome = steps.run_check(ctx, conn, params)
+        return queue_step(ctx, conn, "check", check_params, len(ready))
+    outcome = steps.run_check(ctx, conn, check_params)
     outcome.result["ready"] = len(ready)
     return outcome
 
@@ -150,8 +132,16 @@ def queue_step(ctx: Context, conn: psycopg.Connection, kind: str, params: dict, 
         return Outcome({"trials": 0})
     open_job = jobs_db.open_automatic_job(conn, kind)
     if open_job is not None:
-        ctx.add(f"job {open_job} ({kind}) is still open: these {count} trials wait for the next refresh")
-        return Outcome({"trials": count, "open_job": open_job})
+        # this refresh's own, queued by an earlier attempt: it goes on, nothing is queued twice
+        if jobs_db.job(conn, open_job).params.get("since") == params.get("since"):
+            ctx.add(f"job {open_job} ({kind}), queued by an earlier attempt of this refresh, is still open")
+            return Outcome({"trials": count, "queued_job": open_job})
+        # an earlier refresh's, never expected (a batch ends within 24 hours): said loudly, and the refresh
+        # is tried again later
+        return Outcome({"trials": count, "open_job": open_job},
+                       broken=f"job {open_job} ({kind}) from an earlier refresh is still open")
+    # it names the refresh: while the refresh runs, the job leaves the currency report to it (jobs/currency.py)
+    params = {**params, "refresh": ctx.job.id}
     job_id = jobs_db.enqueue(conn, kind, params, max_attempts=ctx.job.max_attempts, automatic=True,
                              priority=PRIORITY_AUTOMATIC)
     ctx.add(f"job {job_id} queued: {kind} of {count} trials, its model calls in batches")
@@ -213,6 +203,9 @@ def run_refresh(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome
         earlier = ctx.job.result
     synced = list(earlier.get("synced", []))
     result["synced"] = synced
+    # when this refresh began: what a trial got from then on is current (jobs/currency.py)
+    since = _began(ctx)
+    result["since"] = since
     for source in _sources(conn, "lists"):
         if ctx.should_stop():
             return _ended(result, failed, left)
@@ -235,8 +228,19 @@ def run_refresh(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome
     ctx.watch_cap = ctx.automatic
     if ctx.should_stop():
         return _ended(result, failed, left)
-    _run(ctx, conn, "annotate", _annotate, {"every": True}, result, failed, left)
+    _run(ctx, conn, "annotate", _annotate, {"since": since}, result, failed, left)
     if ctx.should_stop():
         return _ended(result, failed, left)
-    _run(ctx, conn, "check", _check, {"config": config_name}, result, failed, left)
+    _run(ctx, conn, "check", _check, {"config": config_name, "since": since}, result, failed, left)
+    # with no tagging or check job of it left open (all ran here, or they ended already), the report is here
+    currency.write_if_last(ctx, conn, {"since": since, "config": config_name}, result)
     return _ended(result, failed, left)
+
+
+def _began(ctx: Context) -> str:
+    """When this refresh began (its first attempt), as ISO text: kept in its result for later attempts."""
+    if ctx.job is not None and ctx.job.result and ctx.job.result.get("since"):
+        return ctx.job.result["since"]
+    if ctx.job is not None and ctx.job.created_at is not None:
+        return ctx.job.created_at.isoformat()
+    return datetime.now(UTC).isoformat()

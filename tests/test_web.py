@@ -75,7 +75,7 @@ def test_only_requests_addressed_to_this_machine_are_answered(monkeypatch):
 def test_pages_carry_the_brand_and_its_styles_are_served(admin_client):
     client = TestClient(web.app)
     page = client.get("/login").text
-    assert '<img src="/static/logo.svg"' in page and 'href="/static/brand.css"' in page
+    assert '<img src="/static/logo.svg"' in page and 'href="/static/brand.css?v=' in page
     staff_page = admin_client.get("/requirements").text
     assert '<a href="/requirements" aria-current="page">Requirements</a>' in staff_page
     for name, kind in (("brand.css", "text/css"), ("components.css", "text/css"), ("logo.svg", "image/svg+xml"),
@@ -84,23 +84,23 @@ def test_pages_carry_the_brand_and_its_styles_are_served(admin_client):
         assert response.status_code == 200 and response.headers["content-type"].startswith(kind), name
 
 
-def test_brand_colours_meet_wcag_aa_contrast_in_both_themes():
-    """Every text colour on the background it is drawn on reaches 4.5:1, light and dark (brand.css)."""
+def test_brand_colours_meet_wcag_aa_contrast_in_one_light_theme():
+    """Every text colour on the background it is drawn on reaches 4.5:1 (brand.css), and the theme is the
+    same light one for everyone, whatever their system's setting."""
     css = (Path(web.__file__).parent / "static/brand.css").read_text()
-    light, dark = css.split("@media (prefers-color-scheme: dark)")
+    assert "prefers-color-scheme" not in css and "color-scheme: light;" in css
     pairs = [("text", "bg"), ("text", "surface"), ("muted", "surface"), ("muted", "bg"), ("link", "surface"),
              ("link", "bg"), ("on-primary", "primary"), ("on-danger", "danger"), ("header-text", "header-bg"),
              ("header-link", "header-bg"), ("full", "full-bg"), ("notfull", "notfull-bg"),
              ("undecided", "undecided-bg"), ("info", "info-bg")]
-    for name, block in (("light", light), ("dark", dark + light)):
-        tokens = colour_tokens(block)
-        for fore, back in pairs:
-            ratio = contrast(tokens[fore], tokens[back])
-            assert ratio >= 4.5, f"{name}: --{fore} on --{back} is {ratio:.2f}:1"
+    tokens = colour_tokens(css)
+    for fore, back in pairs:
+        ratio = contrast(tokens[fore], tokens[back])
+        assert ratio >= 4.5, f"--{fore} on --{back} is {ratio:.2f}:1"
 
 
 def colour_tokens(css):
-    """--name: #rrggbb, following var(--other); the first definition wins (dark before light)."""
+    """--name: #rrggbb, following var(--other); the first definition wins."""
     tokens = {}
     for name, value in re.findall(r"--([\w-]+):\s*([^;]+);", css):
         tokens.setdefault(name, value.strip())
@@ -310,3 +310,59 @@ def test_health_says_the_server_is_up_and_readiness_that_the_database_answers(ap
 
 def database_down():
     raise psycopg.OperationalError("connection refused")
+
+
+# --- the public's pages ----------------------------------------------------------------------------
+
+def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their_own_page(app_conn):
+    public = TestClient(web.app)
+    home = public.get("/").text
+    assert 'action="/find"' in home and "Scheduled runs" in home and "Spent on AI so far" in home
+    assert "Looking for participants" in home and '<a class="panel card-link" href="/find">' in home
+    assert 'checked-trials' not in home and 'id="by-country"' not in home
+    assert '<a href="/checked">Trials</a>' in home and 'href="/faq"' in home
+    menu = re.findall(r'<a href="(/[a-z]*)"[^>]*>[^<]+</a>', home.split('aria-label="Main"')[1].split("</nav>")[0])
+    assert menu == ["/", "/reports", "/checked", "/comparison", "/faq"]
+    checked = public.get("/checked").text
+    assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the results mean" in checked
+    for words in ("Participants", "Primary endpoints", "Nobody enrolled", "outdated", "withdrawn"):
+        assert words in checked, words
+    assert '<a href="/checked" aria-current="page">Trials</a>' in checked
+    # the page is the table: no charts (the reports have them)
+    assert 'id="by-country"' not in checked and "charts.js" not in checked
+    assert '<details class="panel table-legend result-legend">' in checked
+    # a link to the old home page's filters still finds its trials
+    moved = public.get("/?country=Spain&q=x", follow_redirects=False)
+    assert moved.status_code == 303 and moved.headers["location"] == "/checked?country=Spain&q=x"
+
+
+def test_the_faq_is_public_and_answers_what_people_ask():
+    faq = TestClient(web.app).get("/faq")
+    assert faq.status_code == 200
+    questions = re.findall(r"<summary>(.*?)</summary>", faq.text)
+    assert 8 <= len(questions) <= 12, questions
+    assert "Where does the data come from?" in questions and 'What do "full", "not full" and "undecided" mean?' in questions
+    assert '<a href="/faq" aria-current="page">FAQ</a>' in faq.text
+
+
+def test_every_table_is_the_shared_sortable_table_and_lists_filter_alike(app_conn, monkeypatch):
+    """One table component (components.html data_table: sortable by static/tables.js) and one filter bar, on
+    every page that has them: no table is written by hand."""
+    templates = Path(web.__file__).parent / "templates"
+    for path in templates.glob("*.html"):
+        text = path.read_text()
+        assert '<div class="table-wrap"><table' not in text or path.name == "components.html", path.name
+        assert 'form class="search" method="get"' not in text and "public-filter" not in text, path.name
+    public = TestClient(web.app)
+    checked = public.get("/checked").text
+    assert '<form class="filter-bar" method="get" action="/checked" role="search">' in checked
+    # linked with the static files' hash, so a browser fetches them again after a release changes them
+    assert re.search(r'<script src="/static/tables\.js\?v=[0-9a-f]{12}" defer></script>', checked)
+    assert re.search(r'href="/static/components\.css\?v=[0-9a-f]{12}"', checked)
+    assert public.get("/static/tables.js").status_code == 200
+    from conftest import signed_in_client
+
+    staff = signed_in_client(app_conn, "admin")
+    trials = staff.get("/trials").text
+    assert "data-sortable" in trials and 'class="panel table-legend"' in trials
+    assert '<form class="filter-bar" method="get" action="/sponsors" role="search">' in staff.get("/sponsors").text

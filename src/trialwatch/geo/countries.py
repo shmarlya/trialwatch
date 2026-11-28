@@ -57,3 +57,31 @@ def iso2_of(name: str | None) -> str | None:
 def name_of(code: str) -> str:
     """The country's name as pages show it; the code itself for a country we have no name for."""
     return _english_names().get(code, code)
+
+
+WORLD_FILE = Path(__file__).parent / "world.json"
+
+
+@cache
+def _world_codes() -> dict[str, str]:
+    """Name key -> code for every country the world map draws (world.json: its English names, and the
+    registry spellings that differ)."""
+    data = json.loads(WORLD_FILE.read_text())
+    by_key = {}
+    for code, name in data["names"].items():
+        by_key[name_key(name)] = code
+    for name, code in data["spellings"].items():
+        by_key[name_key(name)] = code
+    return by_key
+
+
+def map_code(name: str | None) -> str | None:
+    """The code the world map knows a country by (reports), from any name a source gives it: the EU/EEA's
+    names in every main EU language (countries.json), else the map's own English name or a registry's
+    spelling (world.json). None for a name neither knows."""
+    if not name:
+        return None
+    code = iso2_of(name)
+    if code is not None:
+        return code
+    return _world_codes().get(name_key(name))

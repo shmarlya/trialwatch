@@ -35,7 +35,7 @@ from urllib.parse import urlsplit
 import psycopg
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -49,8 +49,8 @@ from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
 from trialwatch.sources import routes as sources_routes
 from trialwatch.trials import routes as trials_routes
-from trialwatch.web import home
-from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page
+from trialwatch.web import home, reports
+from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page, see_other
 
 
 @asynccontextmanager
@@ -124,7 +124,7 @@ def sign_in_needed(request: Request, exc: SignInNeeded) -> Response:
         target = request.url.path
         if request.url.query:
             target = f"{target}?{request.url.query}"
-    return RedirectResponse(f"/login?next={url_quote(target)}", status_code=303)
+    return see_other(f"/login?next={url_quote(target)}")
 
 
 # Error pages: rendered without auth_context, so they need no database (it may be what failed)
@@ -209,7 +209,17 @@ def readyz() -> JSONResponse:
 
 # --- the app ----------------------------------------------------------------------------------------
 
-PARTS = (home, trials_routes, checks_routes, search_routes, gold_routes, sources_routes, jobs_routes, auth_routes)
+PARTS = (
+    home,
+    reports,
+    trials_routes,
+    checks_routes,
+    search_routes,
+    gold_routes,
+    sources_routes,
+    jobs_routes,
+    auth_routes,
+)
 
 
 def create_app() -> FastAPI:

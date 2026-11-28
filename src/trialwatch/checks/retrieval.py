@@ -2,7 +2,10 @@
 
 Postgres full-text search over the page text of a trial's documents ('simple' configuration: no
 stemming, documents come in many languages), with the words of the requirement's search hints and of
-the registered item it is about (e.g. the endpoint as registered). The best pages and their
+the registered item it is about (e.g. the endpoint as registered). Each page's rank is multiplied by its
+document's weight from the setup (document_weights), so a synopsis or results summary comes before a
+protocol, analysis plan or case report form that repeats an endpoint's words without its result. The
+best pages and their
 neighbours are sent; a question the retrieved pages can't settle is asked again with every page
 (evidence.py), so a retrieval miss never becomes "not reported".
 """
@@ -13,6 +16,7 @@ from dataclasses import dataclass, field
 import psycopg
 
 from trialwatch.checks.requirements import Question
+from trialwatch.checks.settings import Settings
 from trialwatch.db import core
 from trialwatch.db.core import Page
 
@@ -39,21 +43,35 @@ class Retrieval:
     chosen: list = field(default_factory=list)
 
 
-def search(conn: psycopg.Connection, pages: list[Page], query: str, top_k: int) -> Retrieval:
-    """The top_k pages for a query (any of its words, ranked by ts_rank) and their neighbours, with
-    the terms and ranks for the trace."""
+def file_weights(pages: list[Page], settings: Settings | None) -> dict[bytes, float]:
+    """The weight of each file's pages in retrieval: its document's, by kind and title; the highest
+    when one file is several documents (a sponsor uploaded it under two titles)."""
+    weights: dict[bytes, float] = {}
+    for page in pages:
+        weight = 1.0
+        if settings is not None:
+            weight = settings.document_weight(page.kind, page.title)
+        if page.file not in weights or weight > weights[page.file]:
+            weights[page.file] = weight
+    return weights
+
+
+def search(conn: psycopg.Connection, pages: list[Page], query: str, top_k: int,
+           settings: Settings | None = None) -> Retrieval:
+    """The top_k pages for a query (any of its words, ranked by ts_rank times their document's weight in
+    `settings`) and their neighbours, with the terms, ranks and weights for the trace."""
     result = Retrieval(terms=search_terms(query))
     if not result.terms or not pages:
         return result
-    file_hashes = set()
-    for page in pages:
-        file_hashes.add(page.file)
-    ranked = core.rank_pages(conn, sorted(file_hashes), result.terms, top_k)
+    weights = file_weights(pages, settings)
+    file_hashes = sorted(weights)
+    ranked = core.rank_pages(conn, file_hashes, result.terms, top_k, [weights[sha] for sha in file_hashes])
     pages_by_file = {}
     for page in pages:
         pages_by_file[(page.file, page.page_no)] = page
     for file_hash, page_no, rank in ranked:
-        hit = {"file": file_hash.hex(), "page": page_no, "rank": round(rank, 4), "terms_found": [], "snippet": ""}
+        hit = {"file": file_hash.hex(), "page": page_no, "rank": round(rank, 4), "weight": weights[file_hash],
+               "terms_found": [], "snippet": ""}
         page = pages_by_file.get((file_hash, page_no))
         if page is not None:
             hit["terms_found"] = terms_on_page(result.terms, page.text)

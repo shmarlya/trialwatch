@@ -1,8 +1,10 @@
 /* TrialWatch brand tokens: the only place with raw colours, sizes and fonts. components.css and the
-   templates use these variables, never literal values. Light by default, dark from the system setting.
-   Every text/background pair here meets WCAG AA (4.5:1) in both themes (tests/test_web.py checks). */
+   templates use these variables, never literal values. One light theme for everyone, whatever the system
+   setting: forms and scroll bars too (color-scheme). Every text/background pair here meets WCAG AA (4.5:1)
+   (tests/test_web.py checks). */
 
 :root {
+  color-scheme: light;
   /* Brand */
   --brand-ink: #14213d;          /* deep ink navy: header, primary buttons */
   --brand-accent: #0f766e;       /* teal: links, focus, the check in the logo */
@@ -47,37 +49,4 @@
   --radius-sm: 6px; --radius-md: 10px; --radius-pill: 999px;
   --shadow-1: 0 1px 2px rgb(0 0 0 / .06);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --brand-ink: #0e1628;
-    --brand-accent: #5eead4;
-    --brand-accent-soft: #134e4a;
-    --header-bg: #0e1628;
-    --header-text: #ecebe6;
-    --header-link: #a9b6cf;
-
-    --bg: #161615;
-    --surface: #1f1f1d;
-    --text: #ecebe6;
-    --muted: #a3a29b;
-    --line: #34332f;
-    --code: #2a2a27;
-    --mark: #6b5a12;
-
-    --primary: #5eead4;
-    --on-primary: #0b1f1c;
-    --link: #5eead4;
-    --focus: #5eead4;
-    --danger: #ff9a85;
-    --on-danger: #2a0f09;
-
-    --full: #7fd6a4;       --full-bg: #1d3427;
-    --notfull: #ff9a85;    --notfull-bg: #3d211b;
-    --undecided: #f0c75e;  --undecided-bg: #3a3017;
-    --info: #5eead4;       --info-bg: #123a36;
-
-    --shadow-1: none;
-  }
 }

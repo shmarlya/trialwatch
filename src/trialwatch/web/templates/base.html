@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>{% block title %}TrialWatch{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/brand.css">
-<link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/brand.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/static/components.css?v={{ asset_version }}">
 <style>
   /* Styles used by one page only; shared ones are components in /static/components.css */
   .page { margin-bottom: 14px; }
@@ -52,10 +53,13 @@
     <summary>Menu</summary>
     <nav class="app-nav" aria-label="Main">
       {{ nav("/", "Workflow" if can("view.internal") else "Home") }}
-      {% if can("view.recruiting") %}{{ nav("/find", "Find a trial") }}{% endif %}
+      {{ nav("/reports", "Reports") }}
+      {{ nav("/checked", "Trials") }}
+      {{ nav("/comparison", "Compared with people") }}
+      {{ nav("/faq", "FAQ") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}
-      {{ nav("/trials", "Trials") }}
+      {{ nav("/trials", "All trials") }}
       {{ nav("/sponsors", "Sponsors") }}
       {{ nav("/prompts", "Prompts") }}
       {{ nav("/requirements", "Requirements") }}
@@ -82,11 +86,12 @@
 {% block content %}{% endblock %}
 </main>
 <footer class="app-footer small muted">
-  Alpha version: results and features may change or be wrong. ·
+  Alpha version: results and features may change or be wrong. · <a href="/faq">How it works</a> ·
   Trial data: EU Clinical Trials Information System (CTIS), European Medicines Agency ·
   Medical concepts: MeSH, U.S. National Library of Medicine ·
   Place data © <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0
 </footer>
+<script src="/static/tables.js?v={{ asset_version }}" defer></script>
 <script>
   // On phones the menu starts folded; without this script it stays open
   (function () {

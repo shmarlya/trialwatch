@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header %}
+{% block title %}FAQ · TrialWatch{% endblock %}
+{% block content %}
+{{ page_header("Questions and answers", "What TrialWatch checks, where its data comes from, and what its results mean.") }}
+<div class="faq">
+  <details open>
+    <summary>What is TrialWatch?</summary>
+    <p>TrialWatch checks whether clinical trials in the European Union have posted their results fully: how many people
+      took part, and a result for every primary endpoint the trial registered. Every check is published, whatever it
+      found, with the evidence it rests on, so anyone can see why a trial got its result. It also lets people search
+      for trials that are recruiting now.</p>
+  </details>
+  <details>
+    <summary>Where does the data come from?</summary>
+    <p>From the EU Clinical Trials Information System (CTIS), the public register the European Medicines Agency runs
+      for trials under the EU Clinical Trials Regulation (536/2014). TrialWatch reads its list of trials, each trial's
+      record (its status, sponsor, sites and registered primary endpoints) and its results documents: the summary of
+      results and, where published, the clinical study report. Medical terms come from MeSH (U.S. National Library of
+      Medicine) and place names from GeoNames.</p>
+  </details>
+  <details>
+    <summary>Which trials are checked?</summary>
+    <p>Every trial in CTIS whose results documents are published there. A trial without a summary of results or study
+      report has nothing to check yet. Lay summaries are not read. A trial is checked only when everything about it
+      came in completely and is current; until then it waits for the next run.</p>
+  </details>
+  <details>
+    <summary>How does a check work?</summary>
+    <ol>
+      <li>The three questions (participants, each primary endpoint, nobody enrolled) are asked about the trial's
+        documents, with the pages most likely to answer them.</li>
+      <li>An AI model (Anthropic's Claude) finds the passage that answers each question and copies it word for word,
+        or says it can't tell. Questions not settled are asked again with every page.</li>
+      <li>Code checks every quote is really on the page it cites. A quote that isn't counts for nothing.</li>
+      <li>Fixed rules, the same for every trial, turn the checked answers into the result. The model never decides
+        the result itself.</li>
+    </ol>
+    <p>Each trial's page shows every step: the questions, the pages read, the model's answers and quotes, and the rules
+      that decided.</p>
+  </details>
+  <details>
+    <summary>What do "full", "not full" and "undecided" mean?</summary>
+    <p><b>Full</b>: the number of participants and a result for every primary endpoint are reported, and the trial
+      enrolled people. <b>Not full</b>: the participants or a primary endpoint are not reported (missing, or given only
+      in words, only in a chart, redacted or "not analysed"), or the trial enrolled nobody. <b>Undecided</b>: the rules
+      can't settle it, for example a stage that never ran or pages that could not be read, so a person should look.
+      The <a href="/checked#checked">checked trials</a> page explains every result, flag and column.</p>
+  </details>
+  <details>
+    <summary>Does "not full" mean a sponsor broke the rules?</summary>
+    <p>No. It says what the published results documents show, measured by three questions. It does not judge
+      deadlines, legal exemptions or deferrals, whether results were published elsewhere, or anyone's intent. A
+      result may also be wrong (see below). Read the evidence on the trial's page before drawing conclusions.</p>
+  </details>
+  <details>
+    <summary>How accurate are the results?</summary>
+    <p>They are measured against a dataset of trials checked by hand: Bruckner et al. 2026, whose reviewers read the
+      CTIS summaries of results of 277 EU trials. <a href="/comparison">Compared with people</a> shows each of
+      those trials, the reviewers' answer next to TrialWatch's, and how often they agree; every published result
+      also says how often results of its kind agreed with them. TrialWatch is an early version: results can be wrong, especially for very long
+      reports, scanned pages and trials with many registered endpoints.</p>
+  </details>
+  <details>
+    <summary>How often is it updated?</summary>
+    <p>A scheduled run every week brings in new trials and changed records and documents from CTIS, and checks trials
+      again. The home page shows when the last run was and when the next is due. A result marked <b>outdated</b>
+      belongs to documents that changed since; a new check is due.</p>
+  </details>
+  <details>
+    <summary>What happens if a result is wrong?</summary>
+    <p>TrialWatch's staff can withdraw a published result, with a reason. It stays public, marked withdrawn, with the
+      reason and the date, so nothing disappears without a trace. A trial is checked again when its documents
+      change.</p>
+  </details>
+  <details>
+    <summary>Can I use the trial search to choose a treatment?</summary>
+    <p>No. The search shows trials that are recruiting now, from the register, to help you find ones to ask about. It
+      is not medical advice: whether a trial suits you is for you, your doctor and the trial's team to decide.</p>
+  </details>
+  <details>
+    <summary>What does it cost, and who sees it?</summary>
+    <p>The AI model is paid per use. The home page shows what has been spent on it so far and this month. Everything a
+      check found is public; only TrialWatch's staff see checks still running, their costs and who did what.</p>
+  </details>
+</div>
+{% endblock %}

@@ -11,6 +11,7 @@ name), so editing a file never changes what an earlier run says.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
@@ -44,7 +45,26 @@ FIELDS = {
     "widen_top_k": int,
     "widen_max_chars": int,
     "mode": str,
+    "document_weights": list,
 }
+# The fields of one document_weights rule: a regular expression its title must match (case ignored),
+# optionally the document kind it is for, and the weight its pages' search rank is multiplied by
+WEIGHT_FIELDS = ("title", "kind", "weight")
+
+
+@dataclass(frozen=True)
+class DocumentWeight:
+    """One rule of a setup's document_weights: documents whose title matches `title` (and whose kind is
+    `kind`, when given) have their pages' search rank multiplied by `weight`."""
+
+    title: str
+    weight: float
+    kind: str | None = None
+
+    def matches(self, kind: str, title: str) -> bool:
+        if self.kind is not None and self.kind != kind:
+            return False
+        return re.search(self.title, title, re.IGNORECASE) is not None
 
 
 @dataclass(frozen=True)
@@ -81,13 +101,25 @@ class Settings:
     widen_max_chars: int
     # batch | direct: see MODES
     mode: str = "batch"
+    # text method: how much the pages of each document count in retrieval, by its kind and title (the
+    # first rule that matches; 1 when none does), so a results synopsis is found before a protocol or a
+    # statistical analysis plan that repeats an endpoint's words without its result
+    document_weights: tuple[DocumentWeight, ...] = ()
+
+    def document_weight(self, kind: str, title: str) -> float:
+        """The weight of a document's pages in retrieval: the first rule that matches it, else 1."""
+        for rule in self.document_weights:
+            if rule.matches(kind, title):
+                return rule.weight
+        return 1.0
 
     def params(self) -> dict:
         """What checks.run keeps besides its own columns (model, effort, prompt, requirements)."""
         return {"config": self.config, "method": self.method, "max_tokens": self.max_tokens,
                 "fallbacks": self.fallbacks, "whole_pages": self.whole_pages, "top_k": self.top_k,
                 "max_text_chars": self.max_text_chars, "unreadable_pages_allowed": self.unreadable_pages_allowed,
-                "widen_top_k": self.widen_top_k, "widen_max_chars": self.widen_max_chars, "mode": self.mode}
+                "widen_top_k": self.widen_top_k, "widen_max_chars": self.widen_max_chars, "mode": self.mode,
+                "document_weights": [_weight_data(rule) for rule in self.document_weights]}
 
     def summary(self) -> str:
         """The setup in one line, for forms and progress."""
@@ -96,6 +128,46 @@ class Settings:
             method = "whole PDFs"
         return (f"{self.config}: {self.model}, effort {self.effort}, {method}, prompt {self.prompt}, "
                 f"requirements {self.requirements}, calls {self.mode}")
+
+
+def _weight_data(rule: DocumentWeight) -> dict:
+    data: dict = {"title": rule.title, "weight": rule.weight}
+    if rule.kind is not None:
+        data["kind"] = rule.kind
+    return data
+
+
+def _weight_problems(rules: list) -> list[str]:
+    """What is wrong with a setup's document_weights, in words."""
+    problems = []
+    for number, rule in enumerate(rules, start=1):
+        where = f"document_weights rule {number}"
+        if not isinstance(rule, dict):
+            problems.append(f"{where} must be an object")
+            continue
+        for field in rule:
+            if field not in WEIGHT_FIELDS:
+                problems.append(f"{where}: unknown field {field!r}")
+        if not isinstance(rule.get("title"), str):
+            problems.append(f"{where}: title must be a string (a regular expression)")
+        else:
+            try:
+                re.compile(rule["title"])
+            except re.error as exc:
+                problems.append(f"{where}: title is not a regular expression ({exc})")
+        if "kind" in rule and not isinstance(rule["kind"], str):
+            problems.append(f"{where}: kind must be a string")
+        weight = rule.get("weight")
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight <= 0:
+            problems.append(f"{where}: weight must be a number above 0")
+    return problems
+
+
+def _weights(rules: list) -> tuple[DocumentWeight, ...]:
+    found = []
+    for rule in rules:
+        found.append(DocumentWeight(title=rule["title"], weight=float(rule["weight"]), kind=rule.get("kind")))
+    return tuple(found)
 
 
 def names() -> list[str]:
@@ -138,6 +210,7 @@ def _problems(name: str, data: object) -> list[str]:
     for field in ("whole_pages", "unreadable_pages_allowed"):
         if data[field] < 0:
             problems.append(f"{field} must be 0 or more")
+    problems.extend(_weight_problems(data["document_weights"]))
     return problems
 
 
@@ -160,6 +233,7 @@ def load(name: str) -> Settings:
         top_k=data["top_k"], max_text_chars=data["max_text_chars"],
         unreadable_pages_allowed=data["unreadable_pages_allowed"], widen_top_k=data["widen_top_k"],
         widen_max_chars=data["widen_max_chars"], mode=data["mode"],
+        document_weights=_weights(data["document_weights"]),
     )
 
 

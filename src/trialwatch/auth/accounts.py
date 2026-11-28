@@ -7,7 +7,6 @@ changed: a password set later in .env does nothing; change it with `trialwatch u
 """
 
 import logging
-import re
 
 import psycopg
 
@@ -18,7 +17,8 @@ from trialwatch.db import auth as auth_db
 ADMIN_EMAIL = config.ADMIN_EMAIL
 ADMIN_PASSWORD = config.ADMIN_PASSWORD
 # The same rule as the auth.app_user check: something@something.something, no spaces or slashes
-EMAIL = re.compile(r"[^@\s/]+@[^@\s/]+\.[^@\s/]+")
+# What an email may not hold anywhere: spaces and slashes (and "@" but the one between name and domain)
+NOT_IN_EMAIL = set(" \t\r\n\f\v/")
 LONGEST_EMAIL = 254
 # Who the audit log names for the seeded admin's row: TrialWatch itself
 SEED_ACTOR = "trialwatch"
@@ -32,9 +32,21 @@ def normalised_email(text: str) -> str:
 
 
 def email_problem(email: str) -> str | None:
-    if len(email) > LONGEST_EMAIL or EMAIL.fullmatch(email) is None:
+    if len(email) > LONGEST_EMAIL or not is_email(email):
         return f"not an email address: {email!r}"
     return None
+
+
+def is_email(text: str) -> bool:
+    """A name, one "@", and a domain of at least two dot-separated labels, none empty; no space or slash.
+    Checked piece by piece, not with a pattern: one pass over the text, however long."""
+    if any(character in NOT_IN_EMAIL or character.isspace() for character in text):
+        return False
+    name, at, domain = text.partition("@")
+    if not at or not name or "@" in domain:
+        return False
+    labels = domain.split(".")
+    return len(labels) >= 2 and all(labels)
 
 
 class SeedProblem(Exception):

@@ -257,3 +257,33 @@ def update_call(
             "annotation_run": annotation_run_id,
         },
     )
+
+
+@dataclass(frozen=True)
+class ReusableCall:
+    """A recorded call whose answer a request asked again, exactly, may take (llm.RecordedAnswers)."""
+
+    id: int
+    custom_id: str
+    served_by: str | None
+    stop_reason: str | None
+    response: str | None
+    request_id: str | None
+
+
+def reusable_call(conn: psycopg.Connection, custom_id: str, operation: str) -> ReusableCall | None:
+    """The newest call for this operation that asked exactly this request (its custom id) and got an
+    answer (no error: a refusal or an answer cut short is an error), or None."""
+    row = conn.execute(
+        """
+        SELECT id, custom_id, served_by, stop_reason, response, request_id
+          FROM core.llm_call
+         WHERE custom_id = %s AND operation = %s AND error IS NULL AND response IS NOT NULL
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (custom_id, operation),
+    ).fetchone()
+    if row is None:
+        return None
+    return ReusableCall(*row)

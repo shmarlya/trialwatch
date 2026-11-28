@@ -28,7 +28,7 @@ from decimal import Decimal
 import psycopg
 from opentelemetry.trace import StatusCode
 
-from trialwatch import batching, llm, telemetry
+from trialwatch import batching, fingerprint, llm, telemetry
 from trialwatch.checks import publishing, requirements
 from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
@@ -100,6 +100,8 @@ class TrialResult:
     # the inputs read at this moment: the trial record and the document versions
     record_id: int | None = None
     document_versions: list[int] = field(default_factory=list)
+    # the run whose judgement this check confirmed (the same outcome, no new model call), or None
+    confirmed: int | None = None
 
 
 def count_call(result: TrialResult, number: int, call: CallResult, sent: dict) -> None:
@@ -164,7 +166,7 @@ def budgeted_pages(conn: psycopg.Connection, pages: list[Page], questions: list[
     their text stays within settings.widen_max_chars; in the documents' order."""
     chosen_by_question = []
     for question in questions:
-        found = search(conn, pages, search_query_for(question), settings.widen_top_k)
+        found = search(conn, pages, search_query_for(question), settings.widen_top_k, settings)
         chosen_by_question.append(found.chosen)
     taken: set[tuple[bytes, int]] = set()
     total = 0
@@ -301,7 +303,7 @@ def _ask_with_text(conn: psycopg.Connection, client: MessagesClient, settings: S
     else:
         searched = []
         for question in questions:
-            found = search(conn, pages, search_query_for(question), settings.top_k)
+            found = search(conn, pages, search_query_for(question), settings.top_k, settings)
             per_question[question.key] = found.chosen
             searched.append({"key": question.key, "terms": found.terms, "ranked": found.ranked,
                              "chosen": tracing.page_refs(found.chosen)})
@@ -426,18 +428,20 @@ class Inputs:
 
 
 def check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, trial_id: int,
-                settings: Settings, prompt: Prompt, requirement_set: RequirementSet) -> TrialResult:
+                settings: Settings, prompt: Prompt, requirement_set: RequirementSet,
+                confirm: bool = False) -> TrialResult:
     """Judge one trial of the central model against a requirement set, in steps, each in its trace:
     gather the inputs and the questions, ask the model (page text or whole files; questions retrieval
     could not settle are asked again with every page), verify the quotes, judge with the rules, save
-    the questions, evidence, judgement, inputs and trace."""
+    the questions, evidence, judgement, inputs and trace. With `confirm`, a judgement exactly like the
+    trial's current one, made without a new model call, confirms that one instead of adding another."""
     waiting = None
     with telemetry.tracer.start_as_current_span("checks.trial") as span:
         span.set_attribute("trialwatch.check.run_id", run_id)
         span.set_attribute("trialwatch.trial.id", trial_id)
         span.set_attribute("trialwatch.check.method", settings.method)
         try:
-            result = _check_trial(conn, client, run_id, trial_id, settings, prompt, requirement_set)
+            result = _check_trial(conn, client, run_id, trial_id, settings, prompt, requirement_set, confirm)
         except llm.Pending as exc:
             # waiting on a batch is not a failure: the span ends without an error
             span.set_attribute("trialwatch.check.waiting", True)
@@ -455,7 +459,7 @@ def check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, t
 
 
 def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, trial_id: int,
-                 settings: Settings, prompt: Prompt, requirement_set: RequirementSet) -> TrialResult:
+                 settings: Settings, prompt: Prompt, requirement_set: RequirementSet, confirm: bool) -> TrialResult:
     started = time.monotonic()
     result = TrialResult()
     trace = tracing.Trace()
@@ -474,9 +478,41 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
     answers, first, widened_keys = asked
     evidence = _verify(answers, inputs.pages, trace)
     judged, rules_trace = _judge(requirement_set, questions, evidence, result, trace)
+    if confirm and _confirms(conn, trial_id, requirement_set, questions, evidence, widened_keys, judged, result):
+        checks_db.confirm(conn, run_id, trial_id, result.confirmed)
+        return result
     _save(conn, run_id, trial_id, questions, evidence, inputs.pages, first, widened_keys, judged, rules_trace, result,
           trace, started)
     return result
+
+
+def _outcome(questions: list[Question], evidence: dict[str, Evidence], widened_keys: set, judged: dict,
+             result: TrialResult) -> checks_db.Outcome:
+    """What a judgement says, to compare with a stored one: its label and parts, what it read, and each
+    question's answer as stored."""
+    answers = {}
+    for question in questions:
+        answers[question.key] = (question.item_text, question.key in widened_keys,
+                                 _stored_answer(evidence.get(question.key)))
+    return checks_db.Outcome(label=judged["label"], parts=judged["parts"], record_id=result.record_id,
+                             document_versions=tuple(sorted(result.document_versions)), answers=answers)
+
+
+def _confirms(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet, questions: list[Question],
+              evidence: dict[str, Evidence], widened_keys: set, judged: dict, result: TrialResult) -> bool:
+    """Whether this check confirms the trial's current judgement: every model answer it used was an earlier
+    call's (nothing new was asked, so there is no new call to trace), and it judged exactly the same.
+    Records the confirmation and returns True; else False, and the judgement is saved as a new one."""
+    for _number, call, _sent in result.calls:
+        if not call.reused:
+            return False
+    current = checks_db.current_outcome(conn, trial_id, requirement_set.name)
+    if current is None:
+        return False
+    if current.outcome != _outcome(questions, evidence, widened_keys, judged, result):
+        return False
+    result.confirmed = current.run_id
+    return True
 
 
 def _gather(conn: psycopg.Connection, trial_id: int, settings: Settings, requirement_set: RequirementSet,
@@ -652,6 +688,8 @@ class RunSummary:
     unpriced_calls: int = 0
     # trials whose judgement the run published by itself (checks/publishing.py)
     published: list[int] = field(default_factory=list)
+    # trials judged exactly as their current judgement, which the run confirmed instead (reuse)
+    confirmed: int = 0
 
     def summary(self) -> str:
         if self.run_id is None:
@@ -659,7 +697,11 @@ class RunSummary:
         label_counts = []
         for label, count in sorted(self.labels.items()):
             label_counts.append(f"{label} {count}")
-        return (f"run {self.run_id}: {', '.join(label_counts)}; failed {len(self.failed)}; evidence quotes "
+        unchanged = ""
+        if self.confirmed:
+            unchanged = f"; unchanged (confirmed) {self.confirmed}"
+        return (f"run {self.run_id}: {', '.join(label_counts) or 'no new judgement'}{unchanged}; failed "
+                f"{len(self.failed)}; evidence quotes "
                 f"{self.evidence}, verified on the page {self.verified}; questions widened to every page "
                 f"{self.widened}; tokens in {self.input_tokens:,}, out {self.output_tokens:,}; "
                 f"cost {llm.dollars(self.cost_usd)}{self._unpriced()}")
@@ -728,12 +770,14 @@ SKIP = "skip"
 
 def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[int], settings: Settings,
         prompt: Prompt | None = None, progress: Progress = None, requirement_set: RequirementSet | None = None,
-        should_stop: Callable[[], bool] | None = None, unready: str = REFUSE) -> RunSummary:
+        should_stop: Callable[[], bool] | None = None, unready: str = REFUSE, reuse: bool = False) -> RunSummary:
     """The check's one entry point, for the command line, jobs and gold evaluations alike: judge each
     trial (core.trial ids, each once) in one run, as the session's actor, with a named setup's settings
     (checks/settings.py), its prompt and its requirement set (or the ones given). A trial whose evidence
     is not complete and current is refused (NotReady, before anything is sent) or skipped (`unready`);
-    with no trial left, no run is started. `should_stop` is asked between trials."""
+    with no trial left, no run is started. `should_stop` is asked between trials. With `reuse` (the
+    refresh), a request the model was already asked is answered from its record (llm.RecordedAnswers) and
+    a trial judged exactly as before confirms its judgement instead of adding the same one again."""
     if prompt is None:
         prompt = load_prompt(settings.prompt)
     if requirement_set is None:
@@ -752,10 +796,13 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[in
     run_id =checks_db.start_run(
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name,
         prompt_sha256=prompt.sha256, prompt_text=prompt.text, requirements=requirement_set.name,
-        requirements_sha256=requirement_set.sha256, requirements_text=requirement_set.text, params=settings.params(),
+        requirements_sha256=requirement_set.sha256, requirements_text=requirement_set.text, params={**settings.params(), "code": fingerprint.code()},
     )
     summary.run_id = run_id
     report(progress, f"run {run_id} started")
+    asking = client
+    if reuse:
+        asking = llm.RecordedAnswers(client, conn, OPERATION)
     status = "stopped"
     stop_error = None
     try:
@@ -766,7 +813,8 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[in
                 report(progress, "stopped: the trials judged so far are kept")
                 break
             name = names[trial_id]
-            trial_result = check_trial(conn, client, run_id, trial_id, settings, prompt, requirement_set)
+            trial_result = check_trial(conn, asking, run_id, trial_id, settings, prompt, requirement_set,
+                                       confirm=reuse)
             _report_trial(progress, f"{number}/{len(wanted)}", name, trial_result)
             count_done(number, len(wanted))
             _add_trial(summary, name, trial_result)
@@ -784,7 +832,7 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[in
         judged = 0
         for count in summary.labels.values():
             judged += count
-        trials = judged + len(summary.failed)
+        trials = judged + summary.confirmed + len(summary.failed)
         checks_db.finish_run(conn, run_id, status=status, error=stop_error, trials=trials, errors=len(summary.failed))
         # every judgement it made goes public now, also when the run stopped part-way (ADR-007)
         try:
@@ -808,6 +856,8 @@ def close_abandoned_runs(conn: psycopg.Connection, client: MessagesClient) -> No
 def _report_trial(progress: Progress, position: str, name: str, trial_result: TrialResult) -> None:
     if trial_result.error:
         report(progress, f"{position} {name}: error: {trial_result.error}")
+    elif trial_result.confirmed is not None:
+        report(progress, f"{position} {name}: {trial_result.label}, unchanged (as run {trial_result.confirmed})")
     else:
         report(progress, f"{position} {name}: {trial_result.label}")
 
@@ -826,6 +876,8 @@ def _add_trial(summary: RunSummary, name: str, trial_result: TrialResult) -> Non
     summary.widened += trial_result.widened
     if trial_result.error:
         summary.failed[name] = trial_result.error
+    elif trial_result.confirmed is not None:
+        summary.confirmed += 1
     else:
         if trial_result.label not in summary.labels:
             summary.labels[trial_result.label] = 0
@@ -845,7 +897,7 @@ def run_batched(conn: psycopg.Connection, client: MessagesClient, trial_ids: Ite
                 state: dict, prompt: Prompt | None = None, progress: Progress = None,
                 requirement_set: RequirementSet | None = None, should_stop: Callable[[], bool] | None = None,
                 unready: str = REFUSE, capped: bool = False, foreground: bool = False,
-                keep: Callable[[dict], None] | None = None) -> "RunSummary | batching.Waiting | Held":
+                keep: Callable[[dict], None] | None = None, reuse: bool = False) -> "RunSummary | batching.Waiting | Held":
     """run() with the model's calls sent in Message Batches, at batch prices: the same judgements, saved
     the same way, in rounds (batching.py). `state` is what earlier rounds kept (its run and its trials);
     it is filled in here, and `keep` is given it whenever it changes (the run started, a batch sent), so
@@ -873,6 +925,7 @@ def run_batched(conn: psycopg.Connection, client: MessagesClient, trial_ids: Ite
             return summary
         _start_batched_run(conn, client, settings, prompt, requirement_set, wanted, state, progress)
         state["skipped"] = dict(summary.skipped)
+        state["reuse"] = reuse
         if keep is not None:
             keep(state)
     run_id = state["run_id"]
@@ -909,6 +962,11 @@ def _why_not_taken_back(conn: psycopg.Connection, run_id: int, settings: Setting
     return None
 
 
+def stop_run(conn: psycopg.Connection, client: MessagesClient, run_id: int, why: str) -> None:
+    """End a batched run now (the spending cap was reached): see _end_run_early."""
+    _end_run_early(conn, client, run_id, why)
+
+
 def _end_run_early(conn: psycopg.Connection, client: MessagesClient, run_id: int, why: str) -> None:
     """A batched run that ends before its rounds do: its ended batches are collected (billed), the others
     cancelled; if it is still open, it is closed as stopped and its judgements published, as run() does
@@ -936,7 +994,7 @@ def _start_batched_run(conn: psycopg.Connection, client: MessagesClient, setting
     run_id = checks_db.start_run(
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name,
         prompt_sha256=prompt.sha256, prompt_text=prompt.text, requirements=requirement_set.name,
-        requirements_sha256=requirement_set.sha256, requirements_text=requirement_set.text, params=settings.params(),
+        requirements_sha256=requirement_set.sha256, requirements_text=requirement_set.text, params={**settings.params(), "code": fingerprint.code()},
     )
     state["run_id"] = run_id
     state["trials"] = wanted
@@ -973,6 +1031,9 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
         return batching.Waiting(running.id, running.provider_batch_id, running.round, running.request_count)
     state.pop("held_usd", None)
     replay = llm.BatchReplay(answers, sends, client, conn)
+    asking = replay
+    if state.get("reuse"):
+        asking = llm.RecordedAnswers(replay, conn, OPERATION)
     wanted = state["trials"]
     names = core.trial_names(conn, wanted)
     judged = checks_db.judged_trials(conn, run_id)
@@ -988,7 +1049,8 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
         # a beat for each trial gone through, waiting or judged: a long round is not a stuck job
         count_done(number, len(wanted))
         try:
-            trial_result = check_trial(conn, replay, run_id, trial_id, settings, prompt, requirement_set)
+            trial_result = check_trial(conn, asking, run_id, trial_id, settings, prompt, requirement_set,
+                                       confirm=bool(state.get("reuse")))
         except llm.Pending:
             # its next call goes into the next batch
             continue
@@ -1041,12 +1103,13 @@ def _finish_batched_run(conn: psycopg.Connection, run_id: int, state: dict, prog
     summary.evidence = state.get("evidence", 0)
     summary.verified = state.get("verified", 0)
     summary.widened = state.get("widened", 0)
+    summary.confirmed = len(checks_db.confirmed_trials(conn, run_id))
     status = "succeeded"
     if stopped:
         status = "stopped"
     elif summary.failed:
         status = "failed"
-    checks_db.finish_run(conn, run_id, status=status, error=None, trials=len(judgements),
+    checks_db.finish_run(conn, run_id, status=status, error=None, trials=len(judgements) + summary.confirmed,
                          errors=len(summary.failed))
     summary.published = publishing.publish_run(conn, run_id)
     report(progress, f"published {len(summary.published)} of {len(judgements)} judgements, each with how "

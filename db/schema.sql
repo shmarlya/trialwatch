@@ -390,6 +390,19 @@ ALTER SEQUENCE checks.answer_evidence_id_seq OWNED BY checks.answer.evidence_id;
 
 
 --
+-- Name: confirmation; Type: TABLE; Schema: checks; Owner: -
+--
+
+CREATE TABLE checks.confirmation (
+    run_id bigint NOT NULL,
+    trial_id bigint NOT NULL,
+    judgement_run_id bigint NOT NULL,
+    at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT confirmation_check CHECK ((judgement_run_id < run_id))
+);
+
+
+--
 -- Name: judgement; Type: TABLE; Schema: checks; Owner: -
 --
 
@@ -538,8 +551,10 @@ CREATE TABLE core.page_ocr (
     tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple'::regconfig, COALESCE(text, ''::text))) STORED,
     letters integer GENERATED ALWAYS AS (length(regexp_replace(COALESCE(text, ''::text), '[^[:alpha:]]'::text, ''::text, 'g'::text))) STORED,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    read_as text DEFAULT 'page'::text NOT NULL,
     CONSTRAINT page_ocr_check CHECK (((text IS NULL) = (extractor IS NULL))),
-    CONSTRAINT page_ocr_check1 CHECK (((text IS NULL) OR is_picture))
+    CONSTRAINT page_ocr_images_have_text CHECK (((read_as = 'page'::text) OR (text IS NOT NULL))),
+    CONSTRAINT page_ocr_read_as_check CHECK ((read_as = ANY (ARRAY['page'::text, 'images'::text])))
 );
 
 
@@ -650,16 +665,25 @@ CREATE VIEW checks.judgement_current AS
              JOIN core.document_current d ON ((d.id = l.document_id)))
           WHERE ((l.trial_id = j.trial_id) AND (l.removed_at IS NULL) AND (NOT (d.version_id = ANY (j.document_versions))) AND (d.kind IN ( SELECT jsonb_array_elements_text(((r.requirements_text)::jsonb -> 'document_kinds'::text)) AS jsonb_array_elements_text))))) OR (EXISTS ( SELECT
            FROM core.trial_record_current c
-          WHERE ((c.trial_id = j.trial_id) AND (c.id IS DISTINCT FROM j.trial_record_id) AND (c.fetched_at > r.started_at)))) OR (EXISTS ( SELECT
+          WHERE ((c.trial_id = j.trial_id) AND (c.id IS DISTINCT FROM j.trial_record_id) AND (c.fetched_at > COALESCE(k.started_at, r.started_at))))) OR (EXISTS ( SELECT
            FROM (core.document_version v
              JOIN core.page_ocr o ON ((o.file_sha256 = v.file_sha256)))
-          WHERE ((v.id = ANY (j.document_versions)) AND (o.text IS NOT NULL) AND (o.created_at > r.started_at))))) AS outdated,
+          WHERE ((v.id = ANY (j.document_versions)) AND (o.text IS NOT NULL) AND (o.created_at > COALESCE(k.started_at, r.started_at)))))) AS outdated,
     r.finished_at AS published_at,
     j.agreement,
     j.withdrawn_at,
-    j.withdrawn_reason
-   FROM (checks.judgement j
+    j.withdrawn_reason,
+    COALESCE(k.started_at, r.started_at) AS checked_at,
+    k.run_id AS confirmed_by
+   FROM ((checks.judgement j
      JOIN checks.run r ON ((r.id = j.run_id)))
+     LEFT JOIN LATERAL ( SELECT c.run_id,
+            cr.started_at
+           FROM (checks.confirmation c
+             JOIN checks.run cr ON ((cr.id = c.run_id)))
+          WHERE ((c.trial_id = j.trial_id) AND (c.judgement_run_id = j.run_id) AND (cr.finished_at IS NOT NULL))
+          ORDER BY c.run_id DESC
+         LIMIT 1) k ON (true))
   WHERE ((j.error IS NULL) AND (r.finished_at IS NOT NULL))
   ORDER BY j.trial_id, r.requirements, j.run_id DESC;
 
@@ -940,6 +964,7 @@ CREATE TABLE core.file (
     created_by bigint NOT NULL,
     ocr_at timestamp with time zone,
     ocr_error text,
+    ocr_looked_for text,
     CONSTRAINT file_check CHECK ((size_bytes = length(content))),
     CONSTRAINT file_sha256_check CHECK ((length(sha256) = 32)),
     CONSTRAINT file_text_fingerprint_check CHECK ((length(text_fingerprint) = 32))
@@ -1203,15 +1228,22 @@ CREATE TABLE core.page (
 CREATE VIEW core.page_text AS
  SELECT p.file_sha256,
     p.page_no,
-    COALESCE(o.text, p.text) AS text,
+        CASE
+            WHEN (o.text IS NULL) THEN p.text
+            WHEN (o.read_as = 'images'::text) THEN ((p.text || '
+'::text) || o.text)
+            ELSE o.text
+        END AS text,
     COALESCE(o.extractor, p.extractor) AS extractor,
         CASE
-            WHEN (o.text IS NOT NULL) THEN o.tsv
-            ELSE p.tsv
+            WHEN (o.text IS NULL) THEN p.tsv
+            WHEN (o.read_as = 'images'::text) THEN (p.tsv || o.tsv)
+            ELSE o.tsv
         END AS tsv,
         CASE
-            WHEN (o.text IS NOT NULL) THEN o.letters
-            ELSE p.letters
+            WHEN (o.text IS NULL) THEN p.letters
+            WHEN (o.read_as = 'images'::text) THEN (p.letters + o.letters)
+            ELSE o.letters
         END AS letters,
     o.is_picture
    FROM (core.page p
@@ -2195,6 +2227,14 @@ ALTER TABLE ONLY checks.answer
 
 
 --
+-- Name: confirmation confirmation_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.confirmation
+    ADD CONSTRAINT confirmation_pkey PRIMARY KEY (run_id, trial_id);
+
+
+--
 -- Name: judgement judgement_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
 --
 
@@ -2673,6 +2713,13 @@ CREATE INDEX answer_file_idx ON checks.answer USING btree (file_sha256) WHERE (f
 
 
 --
+-- Name: confirmation_judgement_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX confirmation_judgement_idx ON checks.confirmation USING btree (trial_id, judgement_run_id, run_id DESC);
+
+
+--
 -- Name: judgement_trial_idx; Type: INDEX; Schema: checks; Owner: -
 --
 
@@ -2754,6 +2801,13 @@ CREATE INDEX llm_call_annotation_idx ON core.llm_call USING btree (annotation_ru
 --
 
 CREATE INDEX llm_call_at_idx ON core.llm_call USING btree (at);
+
+
+--
+-- Name: llm_call_custom_id_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX llm_call_custom_id_idx ON core.llm_call USING btree (custom_id, operation, id DESC) WHERE (error IS NULL);
 
 
 --
@@ -3229,6 +3283,22 @@ ALTER TABLE ONLY checks.answer
 
 ALTER TABLE ONLY checks.answer
     ADD CONSTRAINT answer_trial_id_fkey FOREIGN KEY (trial_id) REFERENCES core.trial(id);
+
+
+--
+-- Name: confirmation confirmation_judgement_run_id_trial_id_fkey; Type: FK CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.confirmation
+    ADD CONSTRAINT confirmation_judgement_run_id_trial_id_fkey FOREIGN KEY (judgement_run_id, trial_id) REFERENCES checks.judgement(run_id, trial_id);
+
+
+--
+-- Name: confirmation confirmation_run_id_fkey; Type: FK CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.confirmation
+    ADD CONSTRAINT confirmation_run_id_fkey FOREIGN KEY (run_id) REFERENCES checks.run(id);
 
 
 --
@@ -4028,4 +4098,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261126100000'),
     ('20261127100000'),
     ('20261127110000'),
-    ('20261127120000');
+    ('20261127120000'),
+    ('20261128100000'),
+    ('20261128110000');

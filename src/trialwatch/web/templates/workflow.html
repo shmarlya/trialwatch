@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import CHECK_RUN_LEGEND, JOB_LEGEND %}
 {% from "macros.html" import when, run_status, setup_select, label %}
-{% from "components.html" import stat %}
+{% from "components.html" import stat, data_table %}
 {% from "patient.html" import search_box %}
 {% from "glance.html" import at_a_glance %}
 {% block title %}Workflow · TrialWatch{% endblock %}
@@ -87,7 +88,7 @@
 
 <h2>Check runs</h2>
 {% if runs %}
-<div class="table-wrap"><table>
+{% call data_table(legend=CHECK_RUN_LEGEND) %}
   <tr><th>Run</th><th>Started</th><th>By</th><th>Model · effort</th><th>Prompt · requirements</th><th>Status</th>
       <th class="num">Trials</th><th class="num">Full</th><th class="num">Not full</th><th class="num">Undecided</th>
       <th class="num">Errors</th><th class="num">Tokens in</th><th class="num">Cost</th></tr>
@@ -105,12 +106,12 @@
     <td class="num">{{ dollars(run.cost_usd) }}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No check runs yet.</p>{% endif %}
 
 <h2>Jobs</h2>
 {% if jobs %}
-<div class="table-wrap"><table>
+{% call data_table(legend=JOB_LEGEND) %}
   <tr><th>Job</th><th>What</th><th>By</th><th>Created</th><th>Status</th><th class="num">Attempts</th><th class="num">Cost</th><th>Last error</th></tr>
   {% for job in jobs %}
   <tr>
@@ -124,7 +125,7 @@
     <td class="small muted">{% if job.last_error %}{{ job.last_error[:140] }}{% endif %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 <p class="small"><a href="/admin/jobs">All jobs, failures and schedules →</a></p>
 {% else %}<p class="muted">No jobs yet.</p>{% endif %}
 {% endblock %}

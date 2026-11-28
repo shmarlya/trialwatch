@@ -87,6 +87,13 @@ def test_refs_never_reach_outside_the_gold_folder(tmp_path):
     for ref in ("../test/v1", "test/../test", "test", "test/v1/x", "test/.hidden"):
         with pytest.raises(FileNotFoundError):
             datasets.load(ref, tmp_path)
+    # a link in the gold folder to a dataset elsewhere is not followed
+    elsewhere = tmp_path.parent / f"{tmp_path.name}-elsewhere"
+    datasets.write_version(elsewhere, a_meta(), [an_item()])
+    (tmp_path / "linked").symlink_to(elsewhere / "test")
+    with pytest.raises(FileNotFoundError):
+        datasets.load("linked/v1", tmp_path)
+    assert datasets.load("test/v1", tmp_path).version == "v1"
 
 
 def test_search_reads_identifiers_titles_and_every_comment():
@@ -176,3 +183,42 @@ def test_a_trial_page_lists_the_gold_items_naming_it(conn, tmp_path, monkeypatch
     assert len(found) == 1
     dataset, item, comparison = found[0]
     assert (dataset.ref, item.key, comparison.label) == ("test/v1", CT, "disagree")
+
+
+def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_result(app_conn, tmp_path,
+                                                                                    monkeypatch):
+    """Everyone sees each gold item, the hand-checked answer next to TrialWatch's published result, and how
+    often they agree; staff's gold pages stay staff's (ADR-007)."""
+    datasets.write_version(tmp_path, a_meta(), [an_item(label="full")])
+    monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
+    public = TestClient(web.app)
+    before = public.get("/comparison").text
+    assert CT in before and "not in TrialWatch</span>" in before
+    trial = seed(app_conn)
+    ev.run(app_conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    page = public.get("/comparison")
+    assert page.status_code == 200
+    assert "How often TrialWatch agrees" in page.text and "Published here with the authors" not in page.text
+    # GOOD is "not full": against people's "full" it disagrees, and is counted as such
+    assert f'href="/trials/{trial}?run=' in page.text and '<span class="badge not-full">disagree</span>' in page.text
+    assert "<b><span class=\"flag\">1</span></b>" in page.text
+    assert CT not in public.get("/comparison", params={"ours": "agree"}).text
+    assert CT in public.get("/comparison", params={"ours": "false-accusation"}).text
+    assert '<a href="/comparison" aria-current="page">Compared with people</a>' in page.text
+    assert public.get("/gold").status_code == 401
+
+
+def test_the_comparison_offers_every_hand_checked_dataset_to_compare_with(app_conn, tmp_path, monkeypatch):
+    datasets.write_version(tmp_path, a_meta("v1"), [an_item(label="full")])
+    datasets.write_version(tmp_path, a_meta("v2"), [an_item(label="not full")])
+    monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
+    public = TestClient(web.app)
+    page = public.get("/comparison").text
+    # one card per dataset, the newest shown below by default, the other offered
+    assert page.count('class="panel dataset-card') == 2 and "Version v1" in page and "Version v2" in page
+    assert 'href="/comparison?dataset=test/v1">Compare with this one →</a>' in page
+    chosen = public.get("/comparison", params={"dataset": "test/v1"}).text
+    assert 'href="/comparison?dataset=test/v2">Compare with this one →</a>' in chosen
+    assert '<input type="hidden" name="dataset" value="test/v1">' in chosen
+    # a dataset that doesn't exist shows the default one, never a path built from the request
+    assert public.get("/comparison", params={"dataset": "../../etc"}).status_code == 200

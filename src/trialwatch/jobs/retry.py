@@ -22,6 +22,10 @@ TRANSIENT_ERRORS = ("APIConnectionError", "APITimeoutError", "RateLimitError", "
                     # a Message Batch that did not answer a request (llm.batch_error): it errored at Anthropic
                     # (overloaded, an API error), expired or was cancelled; never BatchInvalidRequest
                     "BatchErrored", "BatchExpired", "BatchCanceled")
+# A rate limit is transient whatever it is called: before 22c6396 a batch stored the one on grammar
+# compilations as "BatchInvalidRequest: Grammar compilation rate limit exceeded …", and 801 trials of run 2
+# on the server kept it
+TRANSIENT_WORDS = ("rate limit",)
 
 
 class PermanentError(Exception):
@@ -46,5 +50,9 @@ def is_transient(error: str | None) -> bool:
         return False
     for name in TRANSIENT_ERRORS:
         if name in error:
+            return True
+    lowered = error.lower()
+    for words in TRANSIENT_WORDS:
+        if words in lowered:
             return True
     return False

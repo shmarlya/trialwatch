@@ -1,21 +1,23 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select %}
 {% from "macros.html" import label, evidence_state %}
 {% block title %}Trials · TrialWatch{% endblock %}
 {% block content %}
 <h1>Trials</h1>
 {% if can("view.internal") %}<p class="sub">Every trial from every source, newest first.</p>{% else %}<p class="sub">Every trial we follow, newest first.</p>{% endif %}
-<form class="search" method="get" action="/trials">
-  <input type="text" name="q" value="{{ q }}" placeholder="Search by identifier, title or sponsor">
-  {% if can("view.internal") %}<select name="evidence_state"><option value="">any evidence</option>{% for name in filters %}<option {% if name == evidence_state %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>{% endif %}
-  <button>Search</button>
-</form>
-{% macro pager() %}<div class="pager small">
-  {% if page > 1 %}<a href="/trials?q={{ q | urlencode }}&evidence_state={{ evidence_state | urlencode }}&page={{ page - 1 }}">← previous</a>{% endif %}
-  <span class="muted">{{ "{:,}".format(total) }} trials · page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="/trials?q={{ q | urlencode }}&evidence_state={{ evidence_state | urlencode }}&page={{ page + 1 }}">next →</a>{% endif %}
-</div>{% endmacro %}
-{{ pager() }}
-<div class="table-wrap"><table>
+{% call filter_bar("/trials", active=(q or evidence_state)) %}
+  {{ filter_text("q", q, "Search by identifier, title or sponsor") }}
+  {% if can("view.internal") %}{{ filter_select("evidence_state", filters, evidence_state, any="any evidence", label="Evidence") }}{% endif %}
+{% endcall %}
+{{ pager("/trials?q=" ~ (q | urlencode) ~ "&evidence_state=" ~ (evidence_state | urlencode) ~ "&", page, pages, total) }}
+{% set trial_legend = [
+  ("Status", "The trial's status in its registry, as the source gives it."),
+  ("Evidence", "Whether its documents came in: complete, stale (changed at the source since), failed, or not transferred."),
+  ("Our label · Published result", "The result of its newest check: full, not full or undecided."),
+  ("Documents", "Its results documents of the kinds the check reads."),
+  ("Readable summary pages", "Pages of its results summary with enough text to be read."),
+  ("Added", "When TrialWatch first saw the trial.")] %}
+{% call data_table(legend=trial_legend) %}
   <tr><th>Trial</th><th>Title</th><th>Status</th>{% if can("view.internal") %}<th>Evidence</th>{% endif %}<th>{% if can("view.internal") %}Our label{% else %}Published result{% endif %}</th>
       <th class="num">Documents</th><th class="num">Readable summary pages</th><th>Added</th></tr>
   {% for row in rows %}
@@ -34,6 +36,6 @@
   {% else %}
   <tr><td colspan="8" class="muted">No trials{% if q or evidence_state %} match{% elif can("view.internal") %} yet. Add some from <a href="/sources">a source</a>{% else %} yet{% endif %}.</td></tr>
   {% endfor %}
-</table></div>
-{{ pager() }}
+{% endcall %}
+{{ pager("/trials?q=" ~ (q | urlencode) ~ "&evidence_state=" ~ (evidence_state | urlencode) ~ "&", page, pages, total) }}
 {% endblock %}

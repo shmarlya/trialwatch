@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import JOB_LEGEND, SCHEDULES_LEGEND %}
+{% from "components.html" import data_table, tabs as tab_bar %}
 {% from "macros.html" import when, run_status %}
 {% block title %}Jobs · TrialWatch{% endblock %}
 {% macro schedule_when(schedule) -%}
@@ -10,13 +12,10 @@
 <h1>Jobs</h1>
 <p class="sub">Everything the worker runs. Failed jobs are retried a few times; then they need attention here.</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-<p class="tabs">
-  {% for name, tab_info in tabs.items() %}
-  {% if name == tab %}<b>{{ tab_info[0] }} ({{ tab_counts[name] }})</b>{% else %}<a href="/admin/jobs?tab={{ name }}">{{ tab_info[0] }} ({{ tab_counts[name] }})</a>{% endif %}{% if not loop.last %} · {% endif %}
-  {% endfor %}
-</p>
+{% set job_tabs = [] %}{% for name, tab_info in tabs.items() %}{% set _ = job_tabs.append(("/admin/jobs?tab=" ~ name, tab_info[0] ~ " (" ~ tab_counts[name] ~ ")")) %}{% endfor %}
+{{ tab_bar(job_tabs, "/admin/jobs?tab=" ~ tab) }}
 {% if jobs %}
-<div class="table-wrap"><table>
+{% call data_table(legend=JOB_LEGEND) %}
   <tr><th>Job</th><th>What</th><th>By</th><th>Created</th><th>Status</th><th class="num">Attempts</th><th>Next try</th><th class="num">Cost</th><th>Last error</th><th></th></tr>
   {% for job in jobs %}
   <tr>
@@ -32,12 +31,12 @@
     <td>{% if job.status in ("failed", "partial", "cancelled", "held") and can("job.retry") %}<form method="post" action="/jobs/{{ job.id }}/retry"><button class="small">{% if job.status == "held" %}Release{% else %}Try again{% endif %}</button></form>{% endif %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">None.</p>{% endif %}
 
 <h2 id="schedules">Schedules</h2>
 <p class="small muted">Times are UTC. Scheduled checks count against the <a href="/admin/spend">monthly cap</a>. Stopping a schedule doesn't stop a job already running.</p>
-<div class="table-wrap"><table>
+{% call data_table(legend=SCHEDULES_LEGEND) %}
   <tr><th>Schedule</th><th>What</th><th>How often</th><th>Next</th><th>Last job</th><th></th></tr>
   {% for schedule in schedules %}
   <tr>
@@ -65,5 +64,5 @@
     </div>{% endif %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% endblock %}

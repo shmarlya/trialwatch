@@ -357,6 +357,11 @@ def test_batch_errors_are_tried_again_later():
     assert is_transient("widening: BatchExpired: the batch ended before this request was answered")
     assert is_transient("BatchCanceled: the batch was cancelled before this request was answered")
     assert not is_transient("BatchInvalidRequest: max_tokens: too large")
+    # stored before batch_error called a rate limit BatchErrored: run 2 on the server kept 801 of these
+    assert is_transient(
+        "BatchInvalidRequest: Grammar compilation rate limit exceeded. Organization 0000 exceeded"
+        " limit: 50 compilations per minute"
+    )
 
 
 def test_a_rate_limit_in_a_batch_is_sent_again():

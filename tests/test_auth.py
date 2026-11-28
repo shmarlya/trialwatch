@@ -369,3 +369,31 @@ def test_a_huge_or_nul_email_is_refused_quietly(app_conn, monkeypatch):
         assert refused.status_code == 303 and "wrong email or password" in refused.headers["location"].replace("%20", " ")
     longest = auth_routes.throttle_keys(SimpleNamespace(client=None), "x" * 100_000)[0]
     assert len(longest) <= len("user:") + accounts.LONGEST_EMAIL + 1
+
+
+def test_every_redirect_goes_only_to_a_path_on_this_site():
+    from trialwatch.web import deps
+
+    for kept in ("/", "/jobs/12", "/trials/3?run=4#sponsors", "/login?next=%2Fgold"):
+        assert deps.local_path(kept) == kept
+        assert deps.see_other(kept).headers["location"] == kept
+    for elsewhere in ("//evil.example/", "https://evil.example/", "/\\/evil.example", "\\\\evil.example", "evil",
+                      "javascript:alert(1)", ""):
+        assert deps.local_path(elsewhere) == "/", elsewhere
+    # a backslash goes (a browser may read it as a slash): what is left is a path on this site
+    assert deps.local_path("/\\evil.example") == "/evil.example"
+    assert deps.with_error("//evil.example", "no").headers["location"] == "/"
+
+
+def test_an_email_is_a_name_and_a_dotted_domain_and_checking_a_long_text_stays_quick():
+    import time
+
+    assert accounts.email_problem("mona@test.example") is None
+    assert accounts.email_problem("mona.lisa+x@mail.test.example") is None
+    for wrong in ("mona", "mona@test", "mona@test.", "mona@.example", "mona@test..example", "a@b@c.d", "m ona@t.ex"):
+        assert accounts.email_problem(wrong) is not None, wrong
+    # what made a pattern slow: many repetitions of a character more than one part could take
+    started = time.monotonic()
+    assert not accounts.is_email("!" * 100_000)
+    assert not accounts.is_email("a@" + "b." * 50_000 + "@")
+    assert time.monotonic() - started < 0.5

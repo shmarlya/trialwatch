@@ -227,7 +227,7 @@ def no_sources(conn, capability):
     return []
 
 
-def test_the_refresh_tags_recruiting_trials_and_the_cap_holds_it(app_conn, recruiting, monkeypatch):
+def test_the_refresh_tags_recruiting_trials_and_the_cap_stops_it(app_conn, recruiting, monkeypatch):
     model = Model(ANSWER)
     monkeypatch.setattr(steps, "anthropic_client", model)
     monkeypatch.setattr(refresh, "_sources", no_sources)
@@ -236,9 +236,13 @@ def test_the_refresh_tags_recruiting_trials_and_the_cap_holds_it(app_conn, recru
     job_id = queue(app_conn, "refresh", {}, actor=db.SYSTEM_ACTOR, automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
-    assert (job.status, job.last_error, job.attempts) == ("held", steps.CAP_REACHED, 0)
+    # the cap stops the refresh (ADR-010): nothing is tagged, nothing waits for the cap
+    assert job.status == "failed" and job.last_error.startswith("stopped: this month's spend reached")
     assert model.requests == []
     costs_db.set_monthly_cap(app_conn, None)
+    work(app_conn, monkeypatch)
+    assert jobs_db.job(app_conn, job_id).status == "failed"
+    job_id = queue(app_conn, "refresh", {}, actor=db.SYSTEM_ACTOR, automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "succeeded", job.last_error
@@ -249,6 +253,12 @@ def test_the_refresh_tags_recruiting_trials_and_the_cap_holds_it(app_conn, recru
     tier = app_conn.execute("SELECT tier FROM core.llm_call WHERE annotation_run_id = %s",
                             (tagging.result["annotation_run"],)).fetchone()
     assert tier == ("batch",)
+    # a week later: the same trial is tagged again from its recorded answer, its tags unchanged
+    job_id = queue(app_conn, "refresh", {}, actor=db.SYSTEM_ACTOR, automatic=True)
+    work(app_conn, monkeypatch)
+    tagging = jobs_db.job(app_conn, jobs_db.job(app_conn, job_id).result["annotate"]["queued_job"])
+    assert tagging.status == "succeeded", tagging.last_error
+    assert len(model.requests) == 1 and tagging.result["unchanged"] == 1
 
 
 def test_the_command_dry_run_sends_nothing(app_conn, recruiting, monkeypatch):

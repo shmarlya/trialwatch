@@ -1,13 +1,11 @@
-"""The home page's charts: checked trials by result per country and per primary sponsor, from each
-trial's current published judgement (withdrawn ones left out)."""
+"""Checked trials by result per country, from each trial's current published judgement (withdrawn ones left
+out): the reports by country count this way (web/reports.py); checked_trials is their tests' data too."""
 
-from fastapi.testclient import TestClient
 from test_evidence import seed
 from test_publication import judged
 
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core, overview
-from trialwatch.web import app as web
 
 SECOND = "2023-500098-11-00"
 THIRD = "2023-500097-11-00"
@@ -51,23 +49,3 @@ def test_by_country_counts_a_trial_once_per_country_and_leaves_out_withdrawn_one
     rows = overview.reported_by_country(app_conn, "eu-ctr-results")
     assert counts(rows) == {"Spain": (1, 1, 0, 2), "Belgium": (1, 0, 1, 2)}
     assert [row.reported for row in rows] == [50.0, 50.0]
-
-
-def test_by_sponsor_counts_primary_sponsors_with_enough_trials(app_conn):
-    checked_trials(app_conn)
-    assert counts(overview.reported_by_sponsor(app_conn, "eu-ctr-results")) == {"Acme": (1, 1, 1, 3)}
-    assert counts(overview.reported_by_sponsor(app_conn, "eu-ctr-results", at_least=4)) == {}
-
-
-def test_the_home_page_draws_both_charts_with_links_to_the_filter(app_conn):
-    checked_trials(app_conn)
-    home = TestClient(web.app).get("/").text
-    assert 'id="by-country"' in home and 'id="by-sponsor"' in home
-    assert 'href="/?country=Spain#checked"' in home and 'href="/?q=Acme#checked"' in home
-    assert "/static/charts.js" in home
-    assert "style=" not in home
-
-
-def test_with_nothing_checked_the_charts_say_so(app_conn):
-    home = TestClient(web.app).get("/").text
-    assert 'id="by-country"' in home and "data-bars" not in home

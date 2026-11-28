@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components.html" import data_table %}
 {% from "macros.html" import label, part, when, outcome, found_answer, evidence_state, setup_select %}
 {% from "patient.html" import patient_sections %}
 {% block title %}{{ row.name }} · TrialWatch{% endblock %}
@@ -59,7 +60,7 @@
 <h2 id="where">Where it runs</h2>
 {% if locations %}
 <p class="small muted">To take part, contact a site or ask your doctor.</p>
-<div class="table-wrap"><table class="locations">
+{% call data_table(class="locations") %}
   <tr><th>Country</th><th>Status there</th><th>Sites</th></tr>
   {% for group in locations %}
   <tr>
@@ -68,11 +69,11 @@
     <td class="small">{% for place in group.sites %}{{ place.site or "a site" }}{% if place.city %} · <b>{{ place.city }}</b>{% endif %}{% if place.postcode %} {{ place.postcode }}{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">no site listed</span>{% endfor %}</td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No sites or countries known yet.</p>{% endif %}
 
 <h2 id="sponsors">Sponsors</h2>
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Organisation</th><th>Role</th><th>Kind · country</th><th>Identifiers</th><th>From</th><th></th></tr>
   {% for sponsor in sponsors %}
   <tr {% if sponsor.removed_at %}class="muted"{% endif %}>
@@ -86,7 +87,7 @@
     <td>{% if not sponsor.removed_at and can("trial.sponsor.edit") %}<form method="post" action="/trials/{{ row.id }}/sponsors/{{ sponsor.organisation_id }}/remove"><button class="secondary small">Remove</button></form>{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="6" class="muted">No sponsors known.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 {% if can("trial.sponsor.edit") %}
 <form class="search" method="post" action="/trials/{{ row.id }}/sponsors">
   <input type="text" name="name" placeholder="Add a sponsor by name">
@@ -134,7 +135,7 @@
     {% else %}
     <p class="verdict">Label {{ label(judgement.label) }}{% for name, value in judgement.parts.items() %} · {{ name }} {{ part(value) }}{% if judgement.trace and judgement.trace[name] %} <span class="small muted">({{ judgement.trace[name].rule }})</span>{% endif %}{% endfor %}</p>
     <p class="small muted">Read: trial record {{ judgement.trial_record_id or "—" }} and {{ judgement.document_versions | length }} document version{% if judgement.document_versions | length != 1 %}s{% endif %}.</p>
-    <div class="table-wrap"><table>
+    {% call data_table() %}
       <tr><th>Question</th><th>Value · rule</th><th>Evidence</th></tr>
       {% for q in questions %}{% set settled = judgement.trace[q.key] if judgement.trace and q.key in judgement.trace else none %}
       <tr>
@@ -152,7 +153,7 @@
         </td>
       </tr>
       {% endfor %}
-    </table></div>
+    {% endcall %}
     {% endif %}
 
     {% if can("view.internal") or steps %}
@@ -169,14 +170,14 @@
           <div class="trace-body">
           {% if step.name == "questions" %}
             {% if step.data.requirements %}<p class="small">Requirement set <a href="/requirements?show={{ step.data.requirements }}#{{ step.data.requirements }}">{{ step.data.requirements }}</a> <span class="muted">(sha256 {{ step.data.requirements_sha256[:12] }})</span>{% if step.data.record %} · registered information from {{ step.data.record.source }}, record {{ step.data.record.id }} fetched {{ step.data.record.fetched_at[:16].replace("T", " ") }}{% endif %}</p>{% endif %}
-            <div class="table-wrap"><table class="inner">
+            {% call data_table(class="inner") %}
               <tr><th>Key</th><th>Question</th><th>Part · rule</th></tr>
               {% for question in step.data.questions %}
               <tr><td class="small"><b>{{ question.key }}</b></td>
                   <td class="small">{{ question.text }}{% if question.guidance %}<br><span class="muted">{{ question.guidance }}</span>{% endif %}</td>
                   <td class="small">{% if question.part %}{{ question.part }} · <code>{{ question.rule }}</code>{% endif %}</td></tr>
               {% endfor %}
-            </table></div>
+            {% endcall %}
           {% elif step.name == "pages" %}
             <p class="small">{{ step.data.total_pages }} pages{% if not step.data.every_page_readable %} · <span class="flag">not every page could be read</span>{% if step.data.read_whole %} <span class="muted">(few enough to count as reading the whole document)</span>{% endif %}{% endif %}</p>
             <ul class="small">{% for document in step.data.documents %}<li>document {{ document.doc }}: <a href="/files/{{ document.file }}">{{ document.title or document.file[:12] }}</a> ({{ document.kind }}, {{ document.pages }} pages{% if document.unreadable_pages %}; no text on pages {{ document.unreadable_pages | join(", ") }}{% endif %})</li>{% endfor %}</ul>
@@ -226,7 +227,7 @@
             <h4>What the model returned</h4>
             {% if step.data.error %}<p class="small flag">{{ step.data.error }}</p>{% endif %}
             {% if call.answers %}
-            <div class="table-wrap"><table class="inner">
+            {% call data_table(class="inner") %}
               <tr><th>Question</th><th>Found</th><th>Kind</th><th>Quote</th><th>Where</th><th>Note</th></tr>
               {% for answer in call.answers %}
               <tr>
@@ -238,7 +239,7 @@
                 <td class="small muted">{{ answer.note }}</td>
               </tr>
               {% endfor %}
-            </table></div>
+            {% endcall %}
             {% endif %}
             {% if call.answer_error %}<p class="small flag">{{ call.answer_error }}</p>{% endif %}
             <details class="sent"><summary><b>Raw answer</b> <span class="small muted">exactly as received{% if call.answers %}, formatted{% endif %}</span></summary>
@@ -246,7 +247,7 @@
           {% elif step.name == "widening" %}
             <p class="small">{{ step.data.skipped }}: {{ step.data.questions | join(", ") }}</p>
           {% elif step.name == "verification" %}
-            <div class="table-wrap"><table class="inner">
+            {% call data_table(class="inner") %}
               <tr><th>Question</th><th>Quote</th><th>Cited</th><th>Verified</th></tr>
               {% for item in step.data.evidence %}
               <tr><td class="small">{{ item.key }}</td>
@@ -254,14 +255,14 @@
                   <td class="small">{% if item.cited %}<a href="/files/{{ item.cited.file }}?page={{ item.cited.page }}&quote={{ item.quote | urlencode }}#p{{ item.cited.page }}">d{{ item.cited.doc }}p{{ item.cited.page }}</a>{% else %}—{% endif %}</td>
                   <td>{% if item.found %}{% if item.verified %}<span class="badge full">yes</span>{% else %}<span class="badge not-full">no</span>{% endif %}{% endif %}</td></tr>
               {% endfor %}
-            </table></div>
+            {% endcall %}
           {% elif step.name == "rules" %}
-            <div class="table-wrap"><table class="inner">
+            {% call data_table(class="inner") %}
               <tr><th>Part</th><th>Value</th><th>Rule</th></tr>
               {% for key, settled in step.data.trace.items() %}
               <tr><td class="small">{{ key }}</td><td>{{ part(settled.value) }}</td><td class="small">{{ settled.rule }}</td></tr>
               {% endfor %}
-            </table></div>
+            {% endcall %}
             <p class="small">requirements {{ step.data.requirements }} → {% for name, value in step.data.parts.items() %}{{ name }} {{ part(value) }} · {% endfor %}label {{ label(step.data.label) }}</p>
           {% elif step.name == "error" %}
             <p class="small flag">{{ step.data.error }}</p>
@@ -298,7 +299,7 @@
 
 <h2 id="documents">Documents</h2>
 {% if documents %}
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>Kind</th><th>Title</th><th>Version</th><th>Pages</th><th>Linked</th><th class="num">Size</th><th></th></tr>
   {% for d in documents %}
   <tr>
@@ -311,7 +312,7 @@
     <td class="small">{% if d.pages %}<a href="/files/{{ d.sha256.hex() }}">text</a> · {% endif %}<a href="/files/{{ d.sha256.hex() }}/raw" target="_blank">file</a></td>
   </tr>
   {% endfor %}
-</table></div>
+{% endcall %}
 {% else %}<p class="muted">No documents linked.</p>{% endif %}
 
 {% if can("trial.document.upload") %}
@@ -333,7 +334,7 @@
 
 <h2>History</h2>
 <p class="small muted">Changes to this trial and its links.</p>
-<div class="table-wrap"><table>
+{% call data_table() %}
   <tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>
   {% for entry in history %}
   <tr>
@@ -343,5 +344,5 @@
     <td class="small muted">{% set changed = entry.new_row or entry.old_row %}{% if entry.table_name == "core.trial_identifier" %}{{ changed.scheme }} {{ changed.value }}{% elif entry.table_name == "core.trial_document" %}document {{ changed.document_id }} ({{ changed.basis }}){% elif entry.table_name == "core.trial_record" %}{{ "record from source" }} {{ changed.source_key }}{% elif entry.table_name == "core.trial_source" %}source key {{ changed.source_key }}{% endif %}{% if entry.note %} · {{ entry.note }}{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="4" class="muted">No history.</td></tr>{% endfor %}
-</table></div>
+{% endcall %}
 {% endblock %}

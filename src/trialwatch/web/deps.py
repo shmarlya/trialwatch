@@ -4,9 +4,10 @@ part (trials/routes.py, checks/routes.py, search/routes.py, gold/routes.py, sour
 jobs/routes.py, auth/routes.py, web/home.py); web/app.py puts them together."""
 
 import json
+import hashlib
 from pathlib import Path
 from urllib.parse import quote as url_quote
-from urllib.parse import urlsplit
+from urllib.parse import urlparse, urlsplit
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -69,6 +70,20 @@ def trace_link(trace_id: str) -> str:
 
 TEMPLATES.env.globals["trace_link"] = trace_link
 TEMPLATES.env.globals["grafana"] = GRAFANA
+
+
+def asset_version() -> str:
+    """A short hash of the static files (CSS, scripts, images): pages link them with ?v=<it>, so a browser
+    fetches them again when they change instead of using the copy it kept from an earlier release."""
+    digest = hashlib.sha256()
+    for path in sorted((Path(__file__).parent / "static").iterdir()):
+        if path.is_file():
+            digest.update(path.name.encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+TEMPLATES.env.globals["asset_version"] = asset_version()
 
 
 def host_name(netloc: str) -> str:
@@ -192,11 +207,23 @@ def wants_page(request: Request) -> bool:
     return "text/html" in request.headers.get("accept", "")
 
 
-def safe_next(target: str) -> str:
-    """Where to go after signing in: a path on this site only, never another site."""
-    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
+def local_path(target: str) -> str:
+    """`target` when it is a path on this site ("/…"), else "/": never another site ("//host", "https://…").
+    Backslashes go first (some browsers read one as a slash). Every redirect goes through it (see_other)."""
+    target = target.replace("\\", "")
+    if not urlparse(target).netloc and not urlparse(target).scheme and target.startswith("/"):
         return target
     return "/"
+
+
+def safe_next(target: str) -> str:
+    """Where to go after signing in: a path on this site only, never another site."""
+    return local_path(target)
+
+
+def see_other(path: str) -> RedirectResponse:
+    """A redirect after a form post or to another page (303): to a path on this site only (local_path)."""
+    return RedirectResponse(local_path(path), status_code=303)
 
 
 # --- small helpers for routes ----------------------------------------------------------------------
@@ -205,7 +232,7 @@ def safe_next(target: str) -> str:
 def with_error(path: str, message: str, anchor: str = "") -> RedirectResponse:
     """Back to one of our pages after a form post, with a message it shows above its forms (?error=)."""
     joiner = "&" if "?" in path else "?"
-    return RedirectResponse(f"{path}{joiner}error={url_quote(message)}{anchor}", status_code=303)
+    return see_other(f"{path}{joiner}error={url_quote(message)}{anchor}")
 
 
 def running() -> jobs_db.Job | None:

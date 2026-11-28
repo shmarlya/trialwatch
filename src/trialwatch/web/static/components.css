@@ -120,11 +120,6 @@ form.inline { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wr
 form.inline select, form.inline input { width: auto; }
 .nowrap { white-space: nowrap; }
 form.search { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-2); max-width: 520px; }
-form.search.public-filter { flex-wrap: wrap; align-items: flex-end; max-width: none; }
-form.search.public-filter input[type=text] { flex: 1 1 240px; width: auto; }
-form.search.public-filter select { width: auto; }
-form.search.public-filter input.city { flex: 0 1 140px; }
-form.search.public-filter label { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
 label { font-size: var(--fs-sm); color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 input:not([type]), input[type=text], input[type=number], input[type=date], input[type=email], input[type=password], select, textarea {
@@ -158,35 +153,10 @@ dl.kv dd { margin: 0; }
 .pager { display: flex; gap: var(--sp-3); align-items: center; margin: var(--sp-2) 0; }
 .selected-bar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin: var(--sp-2) 0; }
 
-/* --- Bar chart (templates/charts.html): checked trials by result per country or sponsor ---------- */
-.grid.charts { margin: var(--sp-4) 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
-.bar-chart .chart-head { display: flex; gap: var(--sp-2); align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
-.chart-controls { display: flex; gap: var(--sp-2); align-items: center; }
-.chart-controls[hidden] { display: none; }
-.chart-controls label { flex-direction: row; align-items: center; gap: 6px; }
-.chart-controls select { width: auto; }
-.legend { display: flex; gap: var(--sp-3); flex-wrap: wrap; list-style: none; padding: 0; margin: 0 0 var(--sp-2); color: var(--muted); }
-.legend li { display: flex; align-items: center; gap: 6px; }
-.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-.swatch.full, .bar .full { background: var(--full); fill: var(--full); }
-.swatch.not-full, .bar .not-full { background: var(--notfull); fill: var(--notfull); }
-.swatch.undecided, .bar .undecided { background: var(--undecided); fill: var(--undecided); }
-ol.bars { list-style: none; padding: 0; margin: 0; }
-.bar-row a { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 6.5em; gap: var(--sp-2);
-             align-items: center; min-height: 32px; padding: 2px var(--sp-1); border-radius: var(--radius-sm); color: var(--text); }
-.bar-row a:hover, .bar-row a:focus-visible { background: var(--code); text-decoration: none; }
-.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-svg.bar { width: 100%; height: 14px; display: block; border-radius: 3px; background: var(--code); }
-.bar-value { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.bar-row.extra { display: none; }
-.bar-chart.all .bar-row.extra { display: block; }
-.chart-detail { min-height: 1.5em; margin: var(--sp-2) 0; }
-
 /* --- Phones ------------------------------------------------------------------------------------- */
 /* The menu: on phones the nav folds into a <details> in base.html; on wider screens it is always open */
 .menu > summary { display: none; }
 .menu > summary::-webkit-details-marker { display: none; }
-.app-nav-wrap { display: contents; }
 /* Long identifiers and quotes wrap instead of widening the page */
 td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
 
@@ -212,11 +182,6 @@ td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
   button.small, .button.small { min-height: 36px; }
 
   /* The home page's filter: one field per line */
-  form.search.public-filter { flex-direction: column; align-items: stretch; }
-  form.search.public-filter input[type=text], form.search.public-filter input.city,
-  form.search.public-filter select { flex: 0 0 auto; width: 100%; }
-  form.search.public-filter label { justify-content: space-between; }
-  form.search.public-filter label input { width: auto; flex: 1; }
   form.search { flex-wrap: wrap; }
   .pager { flex-wrap: wrap; }
 
@@ -231,15 +196,6 @@ td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
                                        text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   table.stack td:empty, table.stack .hide-phone { display: none; }
 
-  /* Charts: the name above its bar */
-  .bar-row a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "bar bar"; row-gap: 2px;
-               padding: var(--sp-1); min-height: 44px; }
-  .bar-name { grid-area: name; }
-  .bar-value { grid-area: value; }
-  svg.bar { grid-area: bar; }
-  .chart-controls { width: 100%; }
-  .chart-controls label { flex: 1; }
-  .chart-controls select { flex: 1; }
 
   .hero-search .row { flex-wrap: wrap; }
   .hero-search button { flex: 1 1 100%; }
@@ -283,3 +239,92 @@ details.criteria h4 { font-size: var(--fs-sm); margin: var(--sp-2) 0 var(--sp-1)
 .job-bar { height: 10px; border-radius: 5px; background: var(--code); overflow: hidden; max-width: 40rem; }
 .job-bar span { display: block; height: 100%; background: var(--full); transition: width .4s; }
 table.failed td { vertical-align: top; }
+
+/* What the results mean (legend.html): the three questions, the results they give, the flags and columns */
+.legend-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); gap: var(--sp-3);
+               align-items: center; margin: var(--sp-3) 0; }
+.legend-questions { list-style: none; counter-reset: question; margin: 0; padding: 0; display: flex;
+                    flex-direction: column; gap: var(--sp-2); }
+.legend-questions li { counter-increment: question; display: grid; grid-template-columns: 26px 1fr; gap: 2px var(--sp-2);
+                       background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
+                       padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+.legend-questions li::before { content: counter(question); grid-row: span 2; display: grid; place-items: center;
+                               width: 22px; height: 22px; border-radius: 50%; background: var(--primary);
+                               color: var(--on-primary); font-weight: 700; font-size: var(--fs-xs); }
+.legend-questions span { color: var(--muted); }
+.legend-arrow { font-size: var(--fs-lg); color: var(--muted); }
+.legend-results { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.legend-results > div, .legend-flags > div { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--sp-3);
+                                             align-items: baseline; }
+.legend-results dd, .legend-flags dd { margin: 0; }
+.legend-results dd { font-size: var(--fs-sm); }
+.legend-flags { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.legend-flags dt { font-weight: 600; }
+.legend-sub { font-size: var(--fs-sm); margin: var(--sp-3) 0 var(--sp-1); }
+@media (max-width: 760px) {
+  .legend-flow { grid-template-columns: 1fr; }
+  .legend-arrow { transform: rotate(90deg); justify-self: center; }
+  .legend-results > div, .legend-flags > div { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* The FAQ (faq.html): one question per fold */
+.faq { max-width: 760px; }
+.faq details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+               margin: 0 0 var(--sp-2); padding: 0 var(--sp-4); }
+.faq summary { cursor: pointer; font-weight: 600; padding: var(--sp-3) 0; }
+.faq details[open] summary { border-bottom: 1px solid var(--line); margin-bottom: var(--sp-2); }
+.faq p, .faq ol { margin: 0 0 var(--sp-3); }
+.faq ol { padding-left: var(--sp-5); }
+.faq li { margin-bottom: var(--sp-1); }
+
+/* --- Tables (components.html data_table), their legend and filters --------------------------------------- */
+table.data-table tr:hover > td { background: var(--bg); }
+table.sortable th button.sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+                                font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+table.sortable th button.sort:focus-visible { box-shadow: var(--focus-ring); border-radius: 2px; }
+table.sortable th button.sort::after { content: "↕"; opacity: .35; font-size: 11px; }
+table.sortable th[aria-sort="ascending"] button.sort::after { content: "↑"; opacity: 1; }
+table.sortable th[aria-sort="descending"] button.sort::after { content: "↓"; opacity: 1; }
+table.sortable th[aria-sort] { color: var(--text); }
+details.table-legend { margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-4); }
+details.table-legend > summary { cursor: pointer; font-size: var(--fs-sm); }
+details.table-legend > summary .panel-title { display: inline; font-size: var(--fs-sm); }
+details.table-legend[open] > summary { margin-bottom: var(--sp-2); }
+form.filter-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin: 0 0 var(--sp-3); }
+form.filter-bar input[type=text], form.filter-bar select, form.filter-bar input[type=date] { width: auto; margin: 0; }
+form.filter-bar input.wide { flex: 1 1 240px; }
+form.filter-bar .filter-date { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+form.filter-bar .filter-actions { display: inline-flex; gap: var(--sp-3); align-items: center; }
+@media (max-width: 640px) {
+  form.filter-bar { flex-direction: column; align-items: stretch; }
+  form.filter-bar input[type=text], form.filter-bar select { width: 100%; }
+  form.filter-bar .filter-date { justify-content: space-between; }
+}
+/* In a table, a word breaks only when it alone is wider than its cell: columns keep their words whole (a
+   trial number, a status), and a table too wide for the page scrolls in its .table-wrap */
+table.data-table td { overflow-wrap: break-word; }
+table.data-table td a[href*="?run="] { white-space: nowrap; }
+
+/* --- Reports (reports_*.html) ---------------------------------------------------------------------------- */
+.report-summary { margin-top: var(--sp-3); }
+svg.result-bar { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: var(--sp-1); }
+svg.result-bar rect.full { fill: var(--full); }
+svg.result-bar rect.not-full { fill: var(--notfull); }
+svg.result-bar rect.undecided { fill: var(--undecided); }
+td.bar-cell { width: 120px; vertical-align: middle; }
+.world-panel { margin-bottom: var(--sp-4); }
+.world-panel .row.end { flex-wrap: wrap; gap: var(--sp-2); }
+.world-panel form.filter-bar, .report-nav form.filter-bar { margin: 0; }
+.world-map { width: 100%; min-height: 320px; margin-top: var(--sp-2); border-radius: var(--radius-sm); overflow: hidden; }
+.report-nav { flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+table.data-table tr.current > td { background: var(--brand-accent-soft); }
+
+/* A card that is a link as a whole (the home page's recruiting trials) */
+a.card-link { display: block; color: inherit; text-decoration: none; }
+a.card-link:hover { border-color: var(--link); text-decoration: none; }
+a.card-link .small.muted { color: var(--link); }
+
+/* The hand-checked datasets to compare with (comparison.html) */
+.dataset-picker { margin-bottom: var(--sp-4); }
+.dataset-card.current { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
+.dataset-card p:last-child { margin-bottom: 0; }

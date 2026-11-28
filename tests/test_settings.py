@@ -33,7 +33,7 @@ def good_setup() -> dict:
     return {"description": "x", "model": "claude-test", "effort": "high", "method": "text", "prompt": "evidence",
             "requirements": "eu-ctr-results", "max_tokens": 100, "fallbacks": True, "whole_pages": 15, "top_k": 4,
             "max_text_chars": 1000, "unreadable_pages_allowed": 1, "widen_top_k": 20, "widen_max_chars": 1000,
-            "mode": "batch"}
+            "mode": "batch", "document_weights": [{"title": "protocol", "weight": 0.1}]}
 
 
 def test_a_good_setup_has_no_problems():
@@ -54,6 +54,24 @@ def test_a_setup_with_a_missing_wrong_or_unknown_field_is_refused():
     unknown = good_setup()
     unknown["temperature"] = 0
     assert settings._problems("x", unknown) == ["unknown field 'temperature'"]
+
+
+def test_document_weights_take_the_first_rule_that_matches_and_refuse_bad_rules():
+    loaded = settings.load(settings.DEFAULT)
+    assert loaded.document_weight("results-summary", "Summary of results") == 2.0
+    assert loaded.document_weight("study-report", "CSR_SAP_2024-517436-22-00_v1-0_public") == 0.1
+    assert loaded.document_weight("study-report", "m5351-p905v01mk3475-p-app1612-crf") == 0.1
+    assert loaded.document_weight("study-report", "m5351-p905v01mk3475-p-csr-body") == 1.0
+    assert loaded.document_weight("study-report", "CSR_synopsis_2023-508522-95-00_2_Red") == 2.0
+    # a word inside another is not the word: "saprophyte" is no analysis plan
+    assert loaded.document_weight("study-report", "Saprophyte substudy report") == 1.0
+    bad = good_setup()
+    bad["document_weights"] = [{"title": "(", "weight": 1}, {"title": "x", "weight": 0}, {"title": "x", "size": 2,
+                                                                                         "weight": 1}]
+    problems = settings._problems("x", bad)
+    assert problems[0].startswith("document_weights rule 1: title is not a regular expression")
+    assert problems[1:] == ["document_weights rule 2: weight must be a number above 0",
+                            "document_weights rule 3: unknown field 'size'"]
 
 
 def test_a_setup_naming_what_does_not_exist_is_refused():

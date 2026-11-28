@@ -126,14 +126,22 @@ def as_result(found: Report, names: dict[int, str]) -> dict:
 
 def write_if_last(ctx, conn: psycopg.Connection, params: dict, result: dict) -> None:
     """Add the currency report to `result` and the job's lines when this job is the refresh's last one
-    still open (params `since`: when the refresh began); else nothing, the last one writes it."""
+    to end (params `since`: when the refresh began); else nothing, the last one writes it. A step the
+    refresh runs itself (`inline`) leaves it to the refresh, which writes it after its last step. Jobs
+    ending at once on two workers decide one after the other (an advisory lock on `since`): each marks
+    itself as ending first, so the later one sees the earlier as done and writes the report."""
     since = params.get("since")
-    if not since:
+    if not since or params.get("inline"):
         return
     job_id = None
     if ctx.job is not None:
         job_id = ctx.job.id
-    if currency_db.open_refresh_jobs(conn, since, job_id):
+    with conn.transaction():
+        currency_db.lock_refresh(conn, since)
+        if job_id is not None:
+            currency_db.mark_ending(conn, job_id)
+        still_open = currency_db.open_refresh_jobs(conn, since, job_id)
+    if still_open:
         ctx.add("the currency report is written by the refresh's last job to end")
         return
     found = report(conn, datetime.fromisoformat(since), params.get("config", check_settings.DEFAULT))

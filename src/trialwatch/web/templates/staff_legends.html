@@ -61,6 +61,11 @@
   ("Tokens in · Cost · Time", "What the trial's model calls read and cost, and how long judging it took."),
 ] %}
 
+{% set CONFIRMED_LEGEND = [
+  ("Label", "The confirmed judgement's result: the same this run came to."),
+  ("Judgement of", "The run that made the judgement; its answers and trace are there."),
+] %}
+
 {% set SPEND_LEGEND = [
   ("Trials", "The trials the run judged."),
   ("Cost", "What its model calls cost, at list prices (half for those in Message Batches)."),

@@ -74,14 +74,26 @@ def comparison_page(request: Request, dataset: str = "", q: str = "", label: str
         return TEMPLATES.TemplateResponse(request, "comparison.html", context)
     chosen_ref = _known_ref(refs, dataset)
     with db.connect_system() as conn:
+        state = overview.comparison_state(conn)
         for ref in refs:
             each = _load_dataset(ref)
-            rows = gold_rows(conn, each)
-            context["datasets"].append({"dataset": each, "summary": gold_summary(rows)})
             if ref == chosen_ref:
+                rows = gold_rows(conn, each)
+                summary = gold_summary(rows)
                 shown = [row for row in rows if keeps(row, q.strip(), label, "", context["ours"])]
-                context.update({"dataset": each, "rows": shown, "summary": gold_summary(rows)})
+                context.update({"dataset": each, "rows": shown, "summary": summary})
+            else:
+                # the picker's other datasets: their summary as last worked out, while nothing it reads changed
+                kept = _SUMMARIES.get(ref)
+                summary = kept[1] if kept is not None and kept[0] == state else gold_summary(gold_rows(conn, each))
+            _SUMMARIES[ref] = (state, summary)
+            context["datasets"].append({"dataset": each, "summary": summary})
     return TEMPLATES.TemplateResponse(request, "comparison.html", context)
+
+
+# Each gold dataset's comparison summary, with the state it was worked out from (overview.comparison_state):
+# the public page shows every dataset's, and working one out reads all its items' trials and judgements
+_SUMMARIES: dict[str, tuple[tuple, object]] = {}
 
 
 @router.get("/gold", response_class=HTMLResponse)

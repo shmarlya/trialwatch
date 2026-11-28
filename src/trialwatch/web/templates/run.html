@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "staff_legends.html" import RUN_JUDGEMENTS_LEGEND %}
+{% from "staff_legends.html" import RUN_JUDGEMENTS_LEGEND, CONFIRMED_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import label, part, when, run_status %}
 {% block title %}Run {{ run.id }} · TrialWatch{% endblock %}
@@ -48,4 +48,20 @@
   </tr>
   {% else %}<tr><td colspan="8" class="muted">No trials judged.</td></tr>{% endfor %}
 {% endcall %}
+
+{% if confirmed %}
+<h2 id="confirmed">Confirmed unchanged <span class="muted small">({{ "{:,}".format(confirmed | length) }})</span></h2>
+<p class="small muted">Trials this run judged exactly as before, from the model's recorded answers (no new call): it
+  confirmed their judgement instead of saving the same one again, which is now current as of this run.</p>
+{% call data_table(legend=CONFIRMED_LEGEND) %}
+  <tr><th>Trial</th><th>Label</th><th>Judgement of</th></tr>
+  {% for c in confirmed %}
+  <tr>
+    <td><a href="/trials/{{ c.trial_id }}?run={{ c.judgement_run_id }}">{{ c.name }}</a></td>
+    <td>{{ label(c.label) }}</td>
+    <td class="small"><a href="/runs/{{ c.judgement_run_id }}">run {{ c.judgement_run_id }}</a></td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% endif %}
 {% endblock %}

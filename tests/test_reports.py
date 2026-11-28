@@ -77,3 +77,22 @@ def test_the_sponsor_report_lists_every_sponsor_and_one_sponsors_countries(app_c
     assert "Its trials in Spain" in in_spain and "Its checked trials in Spain" in in_spain
     assert public.get("/reports/sponsors/999999").status_code == 404
     assert public.get("/reports", follow_redirects=False).headers["location"] == "/reports/countries"
+
+
+def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_does(app_conn):
+    from trialwatch.db import overview
+
+    checked_trials(app_conn)
+    found = overview.PublicFilter(country="Spain")
+    before = (
+        {row.name: row.total for row in overview.reported_by_country(app_conn, SET)}["Spain"],
+        overview.published_trial_count(app_conn, SET, found),
+    )
+    # one trial's Spanish site written in capitals by its source: Spain still counts it, once, as its list does
+    app_conn.execute(
+        "UPDATE core.trial_location SET country = 'SPAIN' WHERE id = (SELECT min(id) FROM core.trial_location "
+        "WHERE country = 'Spain')"
+    )
+    rows = {row.name.lower(): row.total for row in overview.reported_by_country(app_conn, SET)}
+    assert (rows["spain"], overview.published_trial_count(app_conn, SET, found)) == before
+    assert len([name for name in rows if name == "spain"]) == 1

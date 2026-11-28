@@ -117,10 +117,17 @@ def test_a_page_drawn_with_many_shapes_is_a_picture_and_a_few_rules_are_not():
     assert ruled == {1: ocr.Look(is_picture=False)}
 
 
-def test_past_the_most_image_pages_a_picture_is_marked_but_not_read(monkeypatch):
+def test_past_the_most_image_pages_ocr_stops_and_the_file_is_left_for_the_next_pass(monkeypatch):
+    monkeypatch.setattr(ocr, "MAX_IMAGE_PAGES", 1)
+    looks = ocr.look_at_pages(pdf_cover_then_picture(), {1: "", 2: ""}, "eng", read_picture=reads_a_table)
+    # the cover is no picture and costs nothing; the picture is read; nothing after it would be
+    assert looks == {1: ocr.Look(is_picture=False), 2: ocr.Look(is_picture=True, text=TABLE)} and looks.complete
     monkeypatch.setattr(ocr, "MAX_IMAGE_PAGES", 0)
-    looks = ocr.look_at_pages(pdf_cover_then_picture(), {2: ""}, "eng", read_picture=reads_a_table)
-    assert looks == {2: ocr.Look(is_picture=True)}
+    cut = ocr.look_at_pages(pdf_cover_then_picture(), {2: ""}, "eng", read_picture=reads_a_table)
+    assert cut == {} and not cut.complete
+    # not marked as looked at for everything: the next pass takes the file again, for the pages not stored
+    assert pages.looked_for(pages.page_looks({2: ""}, cut, "tesseract 5")) is None
+    assert pages.looked_for(pages.page_looks({1: "", 2: ""}, looks, "tesseract 5")) == ocr.LOOKS_FOR
 
 
 def test_ocr_text_replaces_the_text_layer_only_when_it_has_more_letters():

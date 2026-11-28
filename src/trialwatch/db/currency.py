@@ -68,7 +68,8 @@ def check_state(
     conn: psycopg.Connection, trial_ids: Sequence[int], requirements: str, since: datetime
 ) -> dict[int, str]:
     """Why each of these trials has no judgement current since `since` against the requirement set (made or
-    confirmed by a run that started since, and not outdated); the trials not named have one."""
+    confirmed by a run that started since, and not outdated); the trials not named have one. A check that
+    failed with the same error as the trial's last check before `since` says so: it fails alike each time."""
     rows = conn.execute(
         """
         SELECT t.id,
@@ -76,17 +77,23 @@ def check_state(
                (SELECT j.error FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
                  WHERE j.trial_id = t.id AND r.requirements = %(requirements)s AND r.started_at >= %(since)s
                  ORDER BY j.run_id DESC LIMIT 1) AS error,
-               c.trial_id IS NOT NULL AS judged, c.outdated
+               c.trial_id IS NOT NULL AS judged, c.outdated,
+               (SELECT j.error FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
+                 WHERE j.trial_id = t.id AND r.requirements = %(requirements)s AND r.started_at < %(since)s
+                 ORDER BY j.run_id DESC LIMIT 1) AS error_before
           FROM unnest(%(ids)s::bigint[]) AS t(id)
           LEFT JOIN checks.judgement_current c ON c.trial_id = t.id AND c.requirements = %(requirements)s
         """,
         {"ids": list(trial_ids), "requirements": requirements, "since": since},
     ).fetchall()
     found = {}
-    for trial_id, current, error, judged, outdated in rows:
+    for trial_id, current, error, judged, outdated, error_before in rows:
         if current:
             continue
-        if error is not None:
+        if error is not None and error == error_before:
+            # asked (and paid for) again each refresh, failing alike: worth a person's look
+            found[trial_id] = f"check failed again, as before the refresh: {error[:200]}"
+        elif error is not None:
             found[trial_id] = f"check failed: {error[:200]}"
         elif outdated:
             found[trial_id] = "its judgement is outdated: evidence changed after it was checked"
@@ -113,12 +120,26 @@ def untagged(conn: psycopg.Connection) -> list[int]:
     return [row[0] for row in rows]
 
 
+def lock_refresh(conn: psycopg.Connection, since: str) -> None:
+    """Within the transaction, the refresh that began at `since` is this session's alone (an advisory lock):
+    two of its jobs ending at once decide one after the other which writes the currency report."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('trialwatch.currency'), hashtext(%s))", (since,))
+
+
+def mark_ending(conn: psycopg.Connection, job_id: int) -> None:
+    """The job has done its work and is ending: for the currency report it counts as ended."""
+    conn.execute(
+        "UPDATE jobs.job SET result = coalesce(result, '{}'::jsonb) || '{\"ending\": true}'::jsonb WHERE id = %s",
+        (job_id,),
+    )
+
+
 def open_refresh_jobs(conn: psycopg.Connection, since: str, but: int | None) -> int:
     """How many automatic tagging or check jobs of the refresh that began at `since` are still open, not
-    counting job `but`."""
+    counting job `but` and those ending (mark_ending)."""
     row = conn.execute(
         "SELECT count(*) FROM jobs.job WHERE automatic AND kind IN ('check', 'annotate') AND finished_at IS NULL "
-        "AND params->>'since' = %s AND id IS DISTINCT FROM %s",
+        "AND params->>'since' = %s AND id IS DISTINCT FROM %s AND (result->>'ending') IS DISTINCT FROM 'true'",
         (since, but),
     ).fetchone()
     return row[0]

@@ -415,7 +415,8 @@ def checked_trials(model):
     return len(model.client.requests)
 
 
-def test_the_refresh_takes_every_trial_and_pays_only_for_what_changed(app_conn, fake_world, monkeypatch):
+def test_the_refresh_takes_every_trial_and_pays_only_for_what_changed(app_conn, fake_world, monkeypatch,
+                                                                       admin_client):
     """Every listed trial is transferred and checked at every refresh (ADR-010); a request asked before is
     answered from its record, so an unchanged trial costs nothing and its judgement is confirmed."""
     fake, model = fake_world
@@ -452,6 +453,11 @@ def test_the_refresh_takes_every_trial_and_pays_only_for_what_changed(app_conn, 
     check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
     assert check_job.result["confirmed"] == 2 and check_job.result["currency"]["not_current"] == 0
     assert app_conn.execute("SELECT count(*) FROM checks.judgement").fetchone()[0] == judgements
+    [confirming_run] = jobs_db.runs_of(app_conn, check_job.id).check_runs
+    assert len(checks_db.confirmed_trials(app_conn, confirming_run)) == 2
+    # its page names them, each with the run whose judgement it confirmed
+    page = admin_client.get(f"/runs/{confirming_run}").text
+    assert "Confirmed unchanged" in page and CT in page and CT_2 in page
 
     # CTIS changed the results summary (the day before; in this world both trials link the same document):
     # its new version's page text is the same, so each request is too and its answer is reused; both trials
@@ -562,6 +568,11 @@ def test_a_check_that_failed_is_checked_again_at_the_next_refresh(app_conn, fake
     assert check_job.result["currency"]["check"]["not_current"] == 2
     assert check_job.result["currency"]["check"]["by_reason"] == {"check failed": 2}
     asked = checked_trials(model)
+    # failing alike at the next refresh: the report says it fails each time, worth a person's look
+    again = refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    check_job = jobs_db.job(app_conn, jobs_db.job(app_conn, again).result["check"]["queued_job"])
+    assert check_job.result["currency"]["check"]["by_reason"] == {"check failed again, as before the refresh": 2}
     failing[0] = False
     second = refresh_job(app_conn)
     work(app_conn, monkeypatch)
@@ -1070,6 +1081,61 @@ def test_a_refresh_fails_loudly_while_a_check_of_an_earlier_one_is_open(app_conn
     assert job.result["check"]["open_job"] == check_job and "queued_job" not in job.result["check"]
     # never expected (a batch ends within a day): the refresh fails its attempt and is tried again later
     assert job.status == "queued" and "still open" in job.last_error
+
+
+def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_conn, fake_world, monkeypatch):
+    """A refresh attempt that failed (a source, say) has queued its tagging and check jobs already: its retry
+    finds them open and goes on with them, rather than failing as if an earlier refresh's were stuck."""
+    fake, model = fake_world
+    model.client.batches.polls_before_end = 100
+    first = refresh_job(app_conn)
+    worker.run(once=True)
+    job = jobs_db.job(app_conn, first)
+    check_job = job.result["check"]["queued_job"]
+    # tried again: the same refresh (its `since` kept), its check job still waiting on its batch
+    ctx = steps.Context(lambda line: None)
+    ctx.job = job
+    params = {"trial_ids": [1, 2], "since": job.result["since"]}
+    again = refresh.queue_step(ctx, app_conn, "check", params, 2)
+    assert again.broken is None and again.result["queued_job"] == check_job
+    other = refresh.queue_step(ctx, app_conn, "check", {**params, "since": "2000-01-01T00:00:00+00:00"}, 2)
+    assert other.broken is not None and "earlier refresh" in other.broken
+
+
+def test_the_currency_report_is_left_to_the_refresh_by_its_own_steps_and_written_once_by_its_last_job(app_conn):
+    """A step the refresh runs itself leaves the report to the refresh; of its jobs ending at once, the one
+    that decides second writes it, since the first marked itself as ending."""
+    from trialwatch.jobs import currency
+
+    since = datetime.now(UTC).isoformat()
+    tagging = queue(app_conn, "annotate", {"trial_ids": [], "since": since}, actor=db.SYSTEM_ACTOR, automatic=True)
+    checking = queue(app_conn, "check", {"trial_ids": [], "since": since}, actor=db.SYSTEM_ACTOR, automatic=True)
+    ctx = steps.Context(lambda line: None)
+    inline = {}
+    currency.write_if_last(ctx, app_conn, {"since": since, "inline": True}, inline)
+    assert "currency" not in inline
+    # both still open, neither finished: the first to decide leaves it, the second writes it
+    ctx.job = jobs_db.job(app_conn, tagging)
+    first = {}
+    currency.write_if_last(ctx, app_conn, {"since": since}, first)
+    ctx.job = jobs_db.job(app_conn, checking)
+    second = {}
+    currency.write_if_last(ctx, app_conn, {"since": since}, second)
+    assert "currency" not in first and "currency" in second
+
+
+def test_a_check_job_stopped_by_the_cap_still_writes_the_refreshs_currency_report(app_conn, fake_world, monkeypatch):
+    fake, model = fake_world
+    trial = seed(app_conn)
+    costs_db.set_monthly_cap(app_conn, Decimal("0.000001"))
+    since = datetime.now(UTC).isoformat()
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "since": since},
+                   actor=db.SYSTEM_ACTOR, automatic=True)
+    work(app_conn, monkeypatch)
+    job = jobs_db.job(app_conn, job_id)
+    assert job.status == "failed" and job.last_error.startswith("stopped:")
+    # what the cap kept it from is named: the trial was not checked
+    assert job.result["currency"]["check"]["not_current"] == 1, job.result
 
 
 def test_staff_see_a_waiting_job_its_batch_and_what_batches_saved(app_conn, fake_world, monkeypatch, admin_client):

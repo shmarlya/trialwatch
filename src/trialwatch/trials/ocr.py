@@ -44,7 +44,8 @@ DRAWN_SHAPES = 50
 # How finely a page is drawn for OCR: 200 dots per inch reads table text as well as 300, in half the time
 DPI = 200
 # The most image pages of one file read by OCR (about a second each): a file's reading must end well
-# within the time a child may take (pages.READ_TIMEOUT_SECONDS); the others stay unread
+# within the time a child may take (pages.READ_TIMEOUT_SECONDS); the pages after them are left for the next
+# pass (Looks.complete), which goes on from there
 MAX_IMAGE_PAGES = 400
 # The longest one page's OCR may take
 PAGE_TIMEOUT_SECONDS = 120
@@ -81,10 +82,18 @@ REPLACES = "page"
 ADDS = "images"
 
 
+class Looks(dict):
+    """What OCR made of a file's pages, by page number (Look); `complete` is False when MAX_IMAGE_PAGES cut
+    it short: the pages after are not looked at yet, and the file is not marked as looked at for LOOKS_FOR,
+    so the next pass goes on with them (it skips the pages stored)."""
+
+    complete = True
+
+
 @dataclass(frozen=True)
 class Look:
     """What OCR made of one page: whether it is a picture (a page under MIN_LETTERS letters), the text it
-    read (None: none read, e.g. past MAX_IMAGE_PAGES, or nothing to read), and how that text joins the text
+    read (None: nothing to read), and how that text joins the text
     layer: REPLACES it (a picture, a garbled layer) or ADDS to it (the images of a page with text)."""
 
     is_picture: bool
@@ -147,34 +156,32 @@ def look_at_pages(
     languages: str,
     read_picture: Callable[[bytes, str], str] | None = None,
     skip: Collection[int] = (),
-) -> dict[int, Look]:
+) -> Looks:
     """Each of these pages (number -> its text layer), but those in `skip` (looked at before): a picture,
     a garbled text layer or images on a page with text, and the text OCR reads of it (up to
-    MAX_IMAGE_PAGES pages a file); a page with none of these is left out, but a page under MIN_LETTERS
+    MAX_IMAGE_PAGES pages a file: then it stops, not complete, and the next pass goes on); a page with none of these is left out, but a page under MIN_LETTERS
     letters, which says whether it is a picture. `read_picture` turns a page or area drawn as a PGM image
     into text (default: tesseract; tests give their own)."""
     if read_picture is None:
         read_picture = tesseract_text
-    looks: dict[int, Look] = {}
+    looks = Looks()
     document = pypdfium2.PdfDocument(content)
     try:
         read = 0
         for page_no in sorted(texts):
             if page_no in skip or page_no < 1 or page_no > len(document):
                 continue
+            if read >= MAX_IMAGE_PAGES:
+                looks.complete = False
+                break
             page = document[page_no - 1]
             layer = texts[page_no]
             if letters(layer) < MIN_LETTERS:
                 if not is_image_page(page):
                     looks[page_no] = Look(is_picture=False)
                     continue
-                if read >= MAX_IMAGE_PAGES:
-                    looks[page_no] = Look(is_picture=True)
-                    continue
                 read += 1
                 looks[page_no] = Look(is_picture=True, text=clean(read_picture(page_picture(page), languages)))
-                continue
-            if read >= MAX_IMAGE_PAGES:
                 continue
             if is_garbled(layer):
                 read += 1

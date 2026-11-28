@@ -99,7 +99,8 @@ def _annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     settings = annotate.load_settings()
     params = {**params, "every": True, "all": True, "reuse": True}
     if settings.mode != "batch" or ctx.foreground:
-        return steps.run_annotate(ctx, conn, params)
+        # tagged here: the refresh writes the currency report once its checks are done too
+        return steps.run_annotate(ctx, conn, {**params, "inline": True})
     chosen = steps.trials_to_tag(conn, ctx, params, settings)
     ctx.add(f"{len(chosen)} recruiting trials to tag with {settings.model} (effort {settings.effort}), "
             "each from its recorded answer where nothing it is asked changed")
@@ -119,7 +120,7 @@ def _check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     check_params = {"trial_ids": ready, "config": config_name, "reuse": True, "since": params["since"]}
     if settings.mode == "batch" and not ctx.foreground:
         return queue_step(ctx, conn, "check", check_params, len(ready))
-    outcome = steps.run_check(ctx, conn, check_params)
+    outcome = steps.run_check(ctx, conn, {**check_params, "inline": True})
     outcome.result["ready"] = len(ready)
     return outcome
 
@@ -132,7 +133,12 @@ def queue_step(ctx: Context, conn: psycopg.Connection, kind: str, params: dict, 
         return Outcome({"trials": 0})
     open_job = jobs_db.open_automatic_job(conn, kind)
     if open_job is not None:
-        # never expected (a batch ends within 24 hours): said loudly, and the refresh is tried again later
+        # this refresh's own, queued by an earlier attempt: it goes on, nothing is queued twice
+        if jobs_db.job(conn, open_job).params.get("since") == params.get("since"):
+            ctx.add(f"job {open_job} ({kind}), queued by an earlier attempt of this refresh, is still open")
+            return Outcome({"trials": count, "queued_job": open_job})
+        # an earlier refresh's, never expected (a batch ends within 24 hours): said loudly, and the refresh
+        # is tried again later
         return Outcome({"trials": count, "open_job": open_job},
                        broken=f"job {open_job} ({kind}) from an earlier refresh is still open")
     job_id = jobs_db.enqueue(conn, kind, params, max_attempts=ctx.job.max_attempts, automatic=True,

@@ -471,7 +471,7 @@ def _record(conn: psycopg.Connection, result: PagesResult, outcome: Read, progre
             EXTRACTOR,
             text_fingerprint(texts),
             page_looks(texts, outcome.looks, outcome.ocr_extractor),
-            ocr.LOOKS_FOR if outcome.looks is not None else None,
+            looked_for(outcome.looks),
         )
     except (UnreadableFile, FileNotRead) as exc:  # the message already says what went wrong
         result.failed[short_sha] = str(exc)
@@ -503,7 +503,8 @@ def page_looks(
     letters are noise: at least ocr.MIN_LETTERS then); the text of a page's images is added to it."""
     if looks is None:
         return None
-    stored = {}
+    stored = ocr.Looks()
+    stored.complete = getattr(looks, "complete", True)
     for page_no, look in looks.items():
         layer = texts_of(texts, page_no)
         text = None
@@ -520,6 +521,14 @@ def page_looks(
             continue
         stored[page_no] = core.PageLook(look.is_picture, text, extractor, look.read_as)
     return stored
+
+
+def looked_for(looks: Mapping | None) -> str | None:
+    """What OCR has looked for in a file, to store (core.file.ocr_looked_for): ocr.LOOKS_FOR when it looked
+    at every page; None when it did not run, or the page cap cut it short (the next pass goes on)."""
+    if looks is None or not getattr(looks, "complete", True):
+        return None
+    return ocr.LOOKS_FOR
 
 
 def texts_of(texts: Sequence[str] | Mapping[int, str], page_no: int) -> str:
@@ -598,7 +607,7 @@ def _save_ocr(conn: psycopg.Connection, result: OcrResult, outcome: Read, progre
         report(progress, f"{short_sha}: failed: {outcome.error}")
         return
     stored = outcome.looks or {}
-    changed = core.save_page_looks(conn, outcome.sha256, stored, ocr.LOOKS_FOR)
+    changed = core.save_page_looks(conn, outcome.sha256, stored, looked_for(outcome.looks))
     result.files += 1
     pictures = [look for look in stored.values() if look.is_picture]
     read_here = [look for look in pictures if look.text is not None]

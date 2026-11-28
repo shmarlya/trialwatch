@@ -69,7 +69,7 @@ def sponsors(
             "SELECT o.id, o.name, o.country, "
             + _RESULT_COUNTS
             + """,
-                   (SELECT count(DISTINCT l.country)::int FROM core.trial_location l
+                   (SELECT count(DISTINCT lower(l.country))::int FROM core.trial_location l
                      JOIN checks.judgement_current j2 ON j2.trial_id = l.trial_id AND j2.requirements = %(requirements)s
                      JOIN core.trial_sponsor s2 ON s2.trial_id = l.trial_id AND s2.is_primary AND s2.removed_at IS NULL
                     WHERE s2.organisation_id = o.id AND j2.withdrawn_at IS NULL) AS countries
@@ -94,16 +94,17 @@ def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_
     once per country), most first."""
     with conn.cursor(row_factory=class_row(CountryReportRow)) as cur:
         return cur.execute(
-            "SELECT places.country AS name, "
+            "SELECT min(places.country) AS name, "
             + _RESULT_COUNTS
             + """
             FROM core.trial t
             JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
             JOIN core.trial_sponsor s ON s.trial_id = t.id AND s.is_primary AND s.removed_at IS NULL
                                      AND s.organisation_id = %(organisation)s
-            JOIN LATERAL (SELECT DISTINCT l.country FROM core.trial_location l WHERE l.trial_id = t.id) places ON true
+            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country FROM core.trial_location l
+                          WHERE l.trial_id = t.id GROUP BY lower(l.country)) places ON true
             WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL
-            GROUP BY places.country
+            GROUP BY places.key
             ORDER BY total DESC, name
             """,
             {"requirements": requirements, "organisation": organisation_id},

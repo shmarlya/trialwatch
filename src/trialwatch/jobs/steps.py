@@ -289,6 +289,19 @@ def _chosen_trials(conn: psycopg.Connection, ctx: Context, params: dict, require
 
 
 def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
+    """_run_check, then, for a step of a refresh, the currency report if this job is its last to end: also
+    when it stopped at the spending cap, judged nothing, or failed for good (jobs/currency.py)."""
+    try:
+        outcome = _run_check(ctx, conn, params)
+    except PermanentError:
+        currency.write_if_last(ctx, conn, params, {})
+        raise
+    if outcome.waiting is None:
+        currency.write_if_last(ctx, conn, params, outcome.result)
+    return outcome
+
+
+def _run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     try:
         settings = check_settings.load(params.get("config", check_settings.DEFAULT))
     except (FileNotFoundError, ValueError) as exc:
@@ -366,7 +379,6 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
               "labels": summary.labels, "confirmed": summary.confirmed, "left_to_people": left_to_people,
               "published": len(summary.published), "cost_usd": str(summary.cost_usd),
               "cost": llm.dollars(summary.cost_usd)}
-    currency.write_if_last(ctx, conn, params, result)
     return Outcome(result, passing, left_to_people)
 
 
@@ -424,6 +436,19 @@ def _show_annotate_request(ctx: Context, conn: psycopg.Connection, settings: ann
 
 
 def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
+    """_run_annotate, then, for a step of a refresh, the currency report if this job is its last to end: also
+    when it stopped at the spending cap, judged nothing, or failed for good (jobs/currency.py)."""
+    try:
+        outcome = _run_annotate(ctx, conn, params)
+    except PermanentError:
+        currency.write_if_last(ctx, conn, params, {})
+        raise
+    if outcome.waiting is None:
+        currency.write_if_last(ctx, conn, params, outcome.result)
+    return outcome
+
+
+def _run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     """Tag trials with AI for patient search."""
     settings = annotate.load_settings()
     if params.get("mode") in check_settings.MODES:
@@ -475,5 +500,4 @@ def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcom
     result = {"annotation_run": summary.run_id, "trials": summary.trials, "tagged": summary.tagged,
               "unchanged": summary.unchanged, "kept": summary.kept, "dropped": summary.dropped,
               "cost_usd": str(summary.cost_usd)}
-    currency.write_if_last(ctx, conn, params, result)
     return Outcome(result, passing)

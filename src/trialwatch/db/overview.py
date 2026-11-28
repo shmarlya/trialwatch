@@ -610,8 +610,8 @@ _PUBLISHED_TRIALS = f"""
 """ + _trial_filter() + """
               AND (%(label)s::text IS NULL OR jc.label = %(label)s)
               AND (%(status)s::text IS NULL OR reg.r->>'status' = %(status)s)
-              AND (%(checked_from)s::date IS NULL OR jc.started_at >= %(checked_from)s::date)
-              AND (%(checked_to)s::date IS NULL OR jc.started_at < %(checked_to)s::date + 1)
+              AND (%(checked_from)s::date IS NULL OR jc.checked_at >= %(checked_from)s::date)
+              AND (%(checked_to)s::date IS NULL OR jc.checked_at < %(checked_to)s::date + 1)
               AND (%(country)s::text IS NULL OR EXISTS (SELECT FROM core.trial_location l WHERE l.trial_id = t.id
                                                           AND lower(l.country) = lower(%(country)s)))
               AND (%(sponsor)s::bigint IS NULL OR EXISTS (SELECT FROM core.trial_sponsor s WHERE s.trial_id = t.id
@@ -659,7 +659,7 @@ def published_trial_rows(conn: psycopg.Connection, requirements: str, found: Pub
                           FROM core.trial_sponsor s JOIN core.organisation o ON o.id = s.organisation_id
                          WHERE s.trial_id = t.id AND s.removed_at IS NULL) AS sponsor,
                        reg.r->>'status' AS status, jc.label, jc.run_id, jc.model,
-                       jc.started_at AS checked_at, jc.published_at, jc.outdated, jc.withdrawn_at,
+                       jc.checked_at, jc.published_at, jc.outdated, jc.withdrawn_at,
                        jc.withdrawn_reason AS withdrawn_note,
                        coalesce((SELECT array_agg(DISTINCT l.country ORDER BY l.country) FROM core.trial_location l
                                   WHERE l.trial_id = t.id), '{{}}') AS countries,
@@ -716,12 +716,13 @@ def reported_by_country(conn: psycopg.Connection, requirements: str) -> list[Rep
     """Checked trials by result in each country they run in (a trial counts once per country), most first."""
     with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
-            "SELECT places.country AS name, " + _RESULT_COUNTS + """
+            "SELECT min(places.country) AS name, " + _RESULT_COUNTS + """
             FROM core.trial t
             JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
-            JOIN LATERAL (SELECT DISTINCT l.country FROM core.trial_location l WHERE l.trial_id = t.id) places ON true
+            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country FROM core.trial_location l
+                          WHERE l.trial_id = t.id GROUP BY lower(l.country)) places ON true
             WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL
-            GROUP BY places.country
+            GROUP BY places.key
             ORDER BY total DESC, name
             """,
             {"requirements": requirements},
@@ -1271,3 +1272,43 @@ def listing_updated_on(conn: psycopg.Connection, trial_id: int) -> date | None:
         (trial_id,),
     ).fetchone()
     return row[0]
+
+
+@dataclass(frozen=True)
+class ConfirmationRow:
+    """A trial a run judged exactly as its earlier judgement, which it confirmed instead of adding the same one
+    (checks.confirmation)."""
+
+    trial_id: int
+    name: str
+    judgement_run_id: int
+    label: str | None
+
+
+def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[ConfirmationRow]:
+    """The judgements this run confirmed (the same outcome, no new model call), by trial name."""
+    with conn.cursor(row_factory=class_row(ConfirmationRow)) as cur:
+        return cur.execute(
+            f"""
+            SELECT c.trial_id, {_NAME} AS name, c.judgement_run_id, j.label
+            FROM checks.confirmation c
+            JOIN core.trial t ON t.id = c.trial_id
+            JOIN checks.judgement j ON j.run_id = c.judgement_run_id AND j.trial_id = c.trial_id
+            WHERE c.run_id = %s
+            ORDER BY name
+            """,
+            (run_id,),
+        ).fetchall()
+
+
+def comparison_state(conn: psycopg.Connection) -> tuple:
+    """What a gold comparison summary depends on, cheaply (gold/routes.py keeps the summaries while it stays
+    the same): the runs ended, judgements withdrawn, document versions and trials stored, merges, and the
+    trials' identifiers (a gold item is matched by them). Gold datasets never change: a change is a new version."""
+    return conn.execute(
+        "SELECT (SELECT max(id) FROM checks.run WHERE finished_at IS NOT NULL), "
+        "(SELECT count(*) FROM checks.judgement WHERE withdrawn_at IS NOT NULL), "
+        "(SELECT max(id) FROM core.document_version), (SELECT max(id) FROM core.trial), "
+        "(SELECT count(*) FROM core.trial WHERE merged_into IS NOT NULL), "
+        "(SELECT count(*) FROM core.trial_identifier)"
+    ).fetchone()

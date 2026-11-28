@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header, data_table %}
+{% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, trials_list, RESULT_LEGEND %}
+{% block title %}{{ sponsor.name }} · Reports · TrialWatch{% endblock %}
+{% block content %}
+{{ page_header(sponsor.name, "Trials this organisation sponsors (as primary sponsor), how completely they reported their results, and where they run.") }}
+{{ report_tabs("/reports/sponsors") }}
+<p class="small"><a href="/reports/sponsors">← every sponsor</a>{% if sponsor.kind or sponsor.country %} ·
+  <span class="muted">{{ sponsor.kind or "" }}{% if sponsor.kind and sponsor.country %}, {% endif %}{{ sponsor.country or "" }}</span>{% endif %}</p>
+{{ summary(total, "Checked trials it sponsors") }}
+
+<h2 id="countries">By country</h2>
+<p class="small muted">Where its checked trials run (a trial counts in every country it runs in). Choose a country for its
+  trials there.</p>
+{% call data_table(class="stack", legend=RESULT_LEGEND) %}
+  <tr><th>Country</th>{{ result_headers() }}<th data-sort="none"></th></tr>
+  {% for row in by_country %}
+  <tr{% if row.name == chosen %} class="current"{% endif %}>
+    <td data-label="Country"><a href="/reports/sponsors/{{ sponsor.id }}?country={{ row.name | urlencode }}#trials">{{ row.name }}</a></td>
+    {{ result_cells(row) }}
+    <td class="small"><a href="/reports/countries/{{ row.name | urlencode }}">country report</a></td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+
+<h2 id="trials">{% if chosen %}Its trials in {{ chosen }}{% else %}Its trials{% endif %}</h2>
+{% if chosen %}
+<p class="small"><a href="/reports/sponsors/{{ sponsor.id }}#trials">← all its trials</a></p>
+{{ summary(in_country, "Its checked trials in " ~ chosen) }}
+{% endif %}
+{{ trials_list(trials, trial_count, "/checked?q=" ~ (sponsor.name | urlencode) ~ ("&country=" ~ (chosen | urlencode) if chosen else "") ~ "#checked") }}
+{% endblock %}

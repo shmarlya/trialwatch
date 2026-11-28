@@ -149,6 +149,15 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
   published, by which model), searchable by identifier, title or sponsor and filtered by country, city, result,
   registry status and the day it was checked. Above it: the charts of the share reported fully, and what every
   result, flag and column means.
+- **Reports** (`/reports`):
+  - **by country:** a world map coloured by the share of checked trials reported fully (svgMap, vendored under
+    `web/static/vendor/`, with emoji flags so nothing is fetched from another site), every country in a table, and
+    each country's sponsors and trials;
+  - **by sponsor:** every primary sponsor, and each sponsor's countries and trials, in one country or all.
+
+  Counts are each trial's current published result, withdrawn ones left out (`db/reports.py`, `web/reports.py`).
+  Countries are matched to the map by `geo/countries.py` `map_code` (`geo/world.json`, written from svgMap by
+  `tools/world_names.py`).
 - **Compared with people** (`/comparison`): every gold item, the hand-checked answer (label and parts) next to
   TrialWatch's published result, whether they agree, and how often (`gold/routes.py`). Staff's gold pages, with
   reviewers' comments and the items' details, stay staff's.

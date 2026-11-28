@@ -1,0 +1,79 @@
+"""The public reports: checked trials by result per country (on a world map) and per primary sponsor, and
+each country's sponsors and each sponsor's countries (web/reports.py, db/reports.py)."""
+
+import json
+import re
+
+from fastapi.testclient import TestClient
+from test_home_charts import checked_trials
+
+from trialwatch.db import reports as reports_db
+from trialwatch.geo import countries
+from trialwatch.web import app as web
+
+SET = "eu-ctr-results"
+
+
+def test_every_name_a_source_gives_a_country_has_the_code_the_map_knows():
+    assert countries.map_code("Spain") == "ES" and countries.map_code("Deutschland") == "DE"
+    assert countries.map_code("United States") == "US" and countries.map_code("Korea, Republic of") == "KR"
+    assert countries.map_code("Russian Federation") == "RU" and countries.map_code("Côte d’Ivoire") == "CI"
+    assert countries.map_code("Atlantis") is None and countries.map_code(None) is None
+
+
+def test_sponsors_and_their_countries_count_each_trials_current_published_result(app_conn):
+    checked_trials(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    # three checked trials (the withdrawn one left out), in two countries
+    assert (acme.name, acme.full, acme.not_full, acme.undecided, acme.total, acme.countries) == ("Acme", 1, 1, 1, 3, 2)
+    assert [row.total for row in reports_db.sponsors(app_conn, SET, country="Belgium")] == [2]
+    assert reports_db.sponsors(app_conn, SET, search="nobody") == []
+    by_country = {
+        row.name: (row.full, row.not_full, row.undecided)
+        for row in reports_db.sponsor_countries(app_conn, SET, acme.id)
+    }
+    assert by_country == {"Spain": (1, 1, 0), "Belgium": (1, 0, 1)}
+    spain = reports_db.totals(app_conn, SET, country="Spain", organisation_id=acme.id)
+    assert (spain.total, spain.full) == (2, 1)
+
+
+def test_the_country_report_draws_the_map_and_opens_each_countrys_report(app_conn):
+    checked_trials(app_conn)
+    public = TestClient(web.app)
+    page = public.get("/reports/countries").text
+    values = json.loads(re.search(r'<script type="application/json" id="world-map-data">(.*?)</script>', page).group(1))
+    assert (
+        values["ES"]["total"] == 2
+        and values["ES"]["share"] == 50
+        and values["BE"]["link"] == "/reports/countries/Belgium"
+    )
+    # the library is served from here, and no flag image from another site
+    assert (
+        "/static/vendor/svgmap-2.21.0/svgMap.min.js" in page
+        and "/static/vendor/svg-pan-zoom-3.6.2/svg-pan-zoom.min.js" in page
+    )
+    assert public.get("/static/vendor/svgmap-2.21.0/svgMap.min.js").status_code == 200
+    assert 'flagType: "emoji"' in public.get("/static/reports.js").text
+    assert '<a href="/reports/countries/Spain">Spain</a>' in page
+    # the picker opens the report
+    picked = public.get("/reports/countries", params={"country": "Belgium"}, follow_redirects=False)
+    assert picked.status_code == 303 and picked.headers["location"] == "/reports/countries/Belgium"
+    belgium = public.get("/reports/countries/Belgium").text
+    assert "Checked trials running here" in belgium and "Acme" in belgium and "evidence →" in belgium
+    assert public.get("/reports/countries/Atlantis").status_code == 404
+    assert '<a href="/reports" aria-current="page">Reports</a>' in belgium
+
+
+def test_the_sponsor_report_lists_every_sponsor_and_one_sponsors_countries(app_conn):
+    checked_trials(app_conn)
+    public = TestClient(web.app)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    every = public.get("/reports/sponsors").text
+    assert f'<a href="/reports/sponsors/{acme.id}">Acme</a>' in every and "data-sortable" in every
+    assert "No sponsor matches." in public.get("/reports/sponsors", params={"q": "nobody"}).text
+    page = public.get(f"/reports/sponsors/{acme.id}").text
+    assert "Checked trials it sponsors" in page and "Its trials" in page
+    in_spain = public.get(f"/reports/sponsors/{acme.id}", params={"country": "Spain"}).text
+    assert "Its trials in Spain" in in_spain and "Its checked trials in Spain" in in_spain
+    assert public.get("/reports/sponsors/999999").status_code == 404
+    assert public.get("/reports", follow_redirects=False).headers["location"] == "/reports/countries"

@@ -354,3 +354,17 @@ form.filter-bar .filter-actions { display: inline-flex; gap: var(--sp-3); align-
    trial number, a status), and a table too wide for the page scrolls in its .table-wrap */
 table.data-table td { overflow-wrap: break-word; }
 table.data-table td a[href*="?run="] { white-space: nowrap; }
+
+/* --- Reports (reports_*.html) ---------------------------------------------------------------------------- */
+.report-summary { margin-top: var(--sp-3); }
+svg.result-bar { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: var(--sp-1); }
+svg.result-bar rect.full { fill: var(--full); }
+svg.result-bar rect.not-full { fill: var(--notfull); }
+svg.result-bar rect.undecided { fill: var(--undecided); }
+td.bar-cell { width: 120px; vertical-align: middle; }
+.world-panel { margin-bottom: var(--sp-4); }
+.world-panel .row.end { flex-wrap: wrap; gap: var(--sp-2); }
+.world-panel form.filter-bar, .report-nav form.filter-bar { margin: 0; }
+.world-map { width: 100%; min-height: 320px; margin-top: var(--sp-2); border-radius: var(--radius-sm); overflow: hidden; }
+.report-nav { flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+table.data-table tr.current > td { background: var(--brand-accent-soft); }

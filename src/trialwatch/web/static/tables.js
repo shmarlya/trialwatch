@@ -40,8 +40,9 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "sort";
-      button.title = "Sort by this column";
+      const name = th.textContent.replace(/\s+/g, " ").trim();
       while (th.firstChild) button.appendChild(th.firstChild);
+      button.setAttribute("aria-label", `${name}, sort by this column`);
       th.appendChild(button);
       button.addEventListener("click", () => {
         const ascending = th.getAttribute("aria-sort") !== "ascending";

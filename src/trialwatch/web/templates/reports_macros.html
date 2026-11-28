@@ -1,0 +1,74 @@
+{#- What the report pages share: their tabs, the summary cards, the result columns and the trials list -#}
+{% from "components.html" import tabs, data_table %}
+{% from "macros.html" import label %}
+
+{% macro report_tabs(current) -%}
+{{ tabs([("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor")], current) }}
+{%- endmacro %}
+
+{# The share reported fully, as a figure, with what it rests on #}
+{% macro share(row) -%}{% if row.total %}{{ "%.0f" | format(100 * row.full / row.total) }}%{% else %}—{% endif %}{%- endmacro %}
+
+{# Cards: checked trials, the share reported fully, and the trials by result #}
+{% macro summary(total, what="Checked trials") %}
+<div class="grid glance report-summary">
+  <section class="panel"><h3 class="panel-title">{{ what }}</h3><p class="figure">{{ "{:,}".format(total.total) }}</p>
+    <p class="small muted">with a published result</p></section>
+  <section class="panel"><h3 class="panel-title">Reported fully</h3><p class="figure">{{ share(total) }}</p>
+    {{ bar(total) }}</section>
+  <section class="panel"><h3 class="panel-title">By result</h3>
+    <div class="stat"><span>{{ label("full") }}</span><b>{{ "{:,}".format(total.full) }}</b></div>
+    <div class="stat"><span>{{ label("not full") }}</span><b>{{ "{:,}".format(total.not_full) }}</b></div>
+    <div class="stat"><span>{{ label("undecided") }}</span><b>{{ "{:,}".format(total.undecided) }}</b></div>
+  </section>
+</div>
+{% endmacro %}
+
+{# A thin bar of the trials by result (full, not full, undecided), its parts as wide as their shares #}
+{% macro bar(row) -%}
+{% if row.total %}<svg class="result-bar" viewBox="0 0 100 6" preserveAspectRatio="none" role="img"
+  aria-label="{{ row.full }} full, {{ row.not_full }} not full, {{ row.undecided }} undecided">
+  {%- set full = 100 * row.full / row.total %}{% set not_full = 100 * row.not_full / row.total %}
+  <rect class="full" x="0" y="0" width="{{ full }}" height="6"/>
+  <rect class="not-full" x="{{ full }}" y="0" width="{{ not_full }}" height="6"/>
+  <rect class="undecided" x="{{ full + not_full }}" y="0" width="{{ 100 - full - not_full }}" height="6"/>
+</svg>{% endif %}
+{%- endmacro %}
+
+{# The result columns: their headers, and one row's cells #}
+{% macro result_headers() -%}
+<th class="num">Checked</th><th class="num">Full</th><th class="num">Not full</th><th class="num">Undecided</th><th class="num">% full</th><th data-sort="none"></th>
+{%- endmacro %}
+{% macro result_cells(row) -%}
+<td class="num" data-label="Checked">{{ "{:,}".format(row.total) }}</td>
+<td class="num" data-label="Full">{{ row.full }}</td>
+<td class="num" data-label="Not full">{{ row.not_full }}</td>
+<td class="num" data-label="Undecided">{{ row.undecided }}</td>
+<td class="num" data-label="% full" data-sort="{{ '%.4f' | format(100 * row.full / row.total) if row.total else '' }}">{{ share(row) }}</td>
+<td class="bar-cell hide-phone">{{ bar(row) }}</td>
+{%- endmacro %}
+
+{# What the result columns mean #}
+{% set RESULT_LEGEND = [
+  ("Checked", "Trials with a published result (a trial withdrawn by staff is left out). A trial counts in every country it runs in."),
+  ("Full · Not full · Undecided", "Those trials by result: see What the results mean on the checked trials page."),
+  ("% full", "The share of them reported fully. With few trials, one more or less moves it a lot."),
+] %}
+
+{# A report's trials: the newest published first, the first TRIALS_SHOWN; the checked trials page has all #}
+{% macro trials_list(trials, count, all_href) %}
+{% call data_table(class="stack") %}
+  <tr><th>Trial</th><th>Title</th><th>Result</th><th>Checked</th><th data-sort="none"></th></tr>
+  {% for row in trials %}
+  <tr>
+    <td data-label="Trial" class="nowrap"><a href="/trials/{{ row.id }}">{{ row.name }}</a></td>
+    <td class="small" data-label="Title">{{ (row.title or "")[:140] }}{% if row.title and row.title | length > 140 %}…{% endif %}
+      {% if row.sponsor %}<br><span class="muted">{{ row.sponsor }}</span>{% endif %}</td>
+    <td data-label="Result">{{ label(row.label) }}{% if row.withdrawn_at %} <span class="badge error">withdrawn</span>{% endif %}{% if row.outdated %} <span class="flag">outdated</span>{% endif %}</td>
+    <td class="small" data-label="Checked">{{ row.checked_at.strftime("%Y-%m-%d") }}</td>
+    <td class="small"><a href="/trials/{{ row.id }}?run={{ row.run_id }}">evidence →</a></td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% if count > trials | length %}<p class="small muted">The newest {{ trials | length }} of {{ "{:,}".format(count) }}: <a href="{{ all_href }}">see them all</a>.</p>{% endif %}
+{% endmacro %}

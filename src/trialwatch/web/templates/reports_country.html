@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_select %}
+{% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, trials_list, RESULT_LEGEND %}
+{% block title %}{{ country }} · Reports · TrialWatch{% endblock %}
+{% block content %}
+{{ page_header(country, "Trials running in " ~ country ~ ", how completely they reported their results, and their sponsors.") }}
+{{ report_tabs("/reports/countries") }}
+<div class="row end report-nav">
+  <a class="small" href="/reports/countries">← every country</a>
+  {% call filter_bar("/reports/countries", button="Open report") %}
+    {{ filter_select("country", countries, country, label="Country") }}
+  {% endcall %}
+</div>
+{{ summary(total, "Checked trials running here") }}
+
+<h2>Sponsors of these trials</h2>
+<p class="small muted">Each primary sponsor's checked trials that run in {{ country }}. Its report has all its countries.</p>
+{% call data_table(class="stack", legend=RESULT_LEGEND) %}
+  <tr><th>Sponsor</th><th>Based in</th>{{ result_headers() }}</tr>
+  {% for row in sponsors %}
+  <tr>
+    <td data-label="Sponsor"><a href="/reports/sponsors/{{ row.id }}?country={{ country | urlencode }}">{{ row.name }}</a></td>
+    <td class="small" data-label="Based in">{{ row.country or "—" }}</td>
+    {{ result_cells(row) }}
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No primary sponsor is known for these trials.</td></tr>
+  {% endfor %}
+{% endcall %}
+
+<h2>Trials</h2>
+{{ trials_list(trials, trial_count, "/checked?country=" ~ (country | urlencode) ~ "#checked") }}
+{% endblock %}

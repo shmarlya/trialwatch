@@ -614,6 +614,9 @@ _PUBLISHED_TRIALS = f"""
               AND (%(checked_to)s::date IS NULL OR jc.started_at < %(checked_to)s::date + 1)
               AND (%(country)s::text IS NULL OR EXISTS (SELECT FROM core.trial_location l WHERE l.trial_id = t.id
                                                           AND lower(l.country) = lower(%(country)s)))
+              AND (%(sponsor)s::bigint IS NULL OR EXISTS (SELECT FROM core.trial_sponsor s WHERE s.trial_id = t.id
+                                                          AND s.is_primary AND s.removed_at IS NULL
+                                                          AND s.organisation_id = %(sponsor)s))
               AND (%(city)s::text IS NULL OR EXISTS (SELECT FROM core.trial_location l WHERE l.trial_id = t.id
                                                        AND l.city ILIKE '%%' || %(city)s || '%%'
                                                        AND (%(country)s::text IS NULL OR lower(l.country) = lower(%(country)s))))
@@ -634,11 +637,13 @@ class PublicFilter:
     checked_to: date | None = None
     country: str | None = None
     city: str | None = None
+    # its primary sponsor (core.organisation id): the sponsor reports
+    sponsor: int | None = None
 
     def params(self, requirements: str) -> dict:
         return {"search": like_text(self.search), "evidence": None, "label": self.label, "status": self.status,
                 "checked_from": self.checked_from, "checked_to": self.checked_to, "country": self.country,
-                "city": like_text(self.city), "requirements": requirements}
+                "city": like_text(self.city), "sponsor": self.sponsor, "requirements": requirements}
 
 
 def published_trial_rows(conn: psycopg.Connection, requirements: str, found: PublicFilter = PublicFilter(),

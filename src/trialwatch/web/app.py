@@ -49,7 +49,7 @@ from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
 from trialwatch.sources import routes as sources_routes
 from trialwatch.trials import routes as trials_routes
-from trialwatch.web import home
+from trialwatch.web import home, reports
 from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page
 
 
@@ -209,7 +209,17 @@ def readyz() -> JSONResponse:
 
 # --- the app ----------------------------------------------------------------------------------------
 
-PARTS = (home, trials_routes, checks_routes, search_routes, gold_routes, sources_routes, jobs_routes, auth_routes)
+PARTS = (
+    home,
+    reports,
+    trials_routes,
+    checks_routes,
+    search_routes,
+    gold_routes,
+    sources_routes,
+    jobs_routes,
+    auth_routes,
+)
 
 
 def create_app() -> FastAPI:

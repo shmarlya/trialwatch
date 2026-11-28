@@ -176,3 +176,26 @@ def test_a_trial_page_lists_the_gold_items_naming_it(conn, tmp_path, monkeypatch
     assert len(found) == 1
     dataset, item, comparison = found[0]
     assert (dataset.ref, item.key, comparison.label) == ("test/v1", CT, "disagree")
+
+
+def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_result(app_conn, tmp_path,
+                                                                                    monkeypatch):
+    """Everyone sees each gold item, the hand-checked answer next to TrialWatch's published result, and how
+    often they agree; staff's gold pages stay staff's (ADR-007)."""
+    datasets.write_version(tmp_path, a_meta(), [an_item(label="full")])
+    monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
+    public = TestClient(web.app)
+    before = public.get("/comparison").text
+    assert CT in before and "not in TrialWatch</span>" in before
+    trial = seed(app_conn)
+    ev.run(app_conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    page = public.get("/comparison")
+    assert page.status_code == 200
+    assert "How often TrialWatch agrees" in page.text and "Published here with the authors" not in page.text
+    # GOOD is "not full": against people's "full" it disagrees, and is counted as such
+    assert f'href="/trials/{trial}?run=' in page.text and '<span class="badge not-full">disagree</span>' in page.text
+    assert "<b><span class=\"flag\">1</span></b>" in page.text
+    assert CT not in public.get("/comparison", params={"ours": "agree"}).text
+    assert CT in public.get("/comparison", params={"ours": "false-accusation"}).text
+    assert '<a href="/comparison" aria-current="page">Compared with people</a>' in page.text
+    assert public.get("/gold").status_code == 401

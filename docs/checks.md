@@ -149,6 +149,9 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
   published, by which model), searchable by identifier, title or sponsor and filtered by country, city, result,
   registry status and the day it was checked. Above it: the charts of the share reported fully, and what every
   result, flag and column means.
+- **Compared with people** (`/comparison`): every gold item, the hand-checked answer (label and parts) next to
+  TrialWatch's published result, whether they agree, and how often (`gold/routes.py`). Staff's gold pages, with
+  reviewers' comments and the items' details, stay staff's.
 - **The FAQ** (`/faq`).
 
 From the table, a trial with a published judgement: where it runs

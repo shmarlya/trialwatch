@@ -159,7 +159,7 @@ its locks. The worker and the command line open a connection of their own each t
 
 ### Sign-in and roles
 
-Anyone not signed in sees the home page, the checked trials and the FAQ, the sign-in page, the published judgements with their trace
+Anyone not signed in sees the home page, the checked trials, the comparison with the gold datasets and the FAQ, the sign-in page, the published judgements with their trace
 ([checks](checks.md#publication)) and the pages of trials that recruit now ([search](search.md)). Everything else
 needs a signed-in admin or moderator ([ADR-006](adr/ADR-006-auth-and-roles.md)). What each role may do is one chart,
 `src/trialwatch/auth/actions.py`, shown at `/admin/roles`: moderators add trials, upload documents, edit sponsors,

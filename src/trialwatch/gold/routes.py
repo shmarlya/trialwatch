@@ -1,5 +1,6 @@
-"""The gold pages (staff): each dataset's items next to our judgements, and one item with every
-judgement of its trial."""
+"""The gold pages: for staff, each dataset's items next to our judgements, and one item with every
+judgement of its trial; for everyone, the comparison (/comparison): every gold item's answer from the people
+who checked it by hand next to TrialWatch's published result, and how often they agree (ADR-007)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -30,6 +31,43 @@ def _load_dataset(ref: str) -> gold_datasets.Dataset:
         return gold_datasets.load(ref)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+# What the public comparison's "TrialWatch" filter keeps (views.keeps)
+PUBLIC_OURS_FILTERS = {
+    "": "any TrialWatch result",
+    "checked": "checked by TrialWatch",
+    "agree": "TrialWatch agrees",
+    "disagree": "TrialWatch disagrees",
+    "false-accusation": "TrialWatch says not full, people said full",
+    "not-synced": "not in TrialWatch",
+}
+
+
+@router.get("/comparison", response_class=HTMLResponse)
+def comparison_page(request: Request, dataset: str = "", q: str = "", label: str = "", ours: str = "") -> HTMLResponse:
+    """Public: each gold dataset's items, the hand-checked answer next to TrialWatch's published result. Only
+    published judgements are shown (checks.judgement_current: runs that ended), as on every public page."""
+    refs = gold_datasets.dataset_refs()
+    context = {
+        "refs": refs,
+        "dataset": None,
+        "rows": [],
+        "summary": None,
+        "q": q,
+        "label_filter": label,
+        "ours": ours if ours in PUBLIC_OURS_FILTERS else "",
+        "ours_filters": PUBLIC_OURS_FILTERS,
+    }
+    if not refs:
+        return TEMPLATES.TemplateResponse(request, "comparison.html", context)
+    chosen_ref = dataset if dataset in refs else refs[-1]
+    chosen = _load_dataset(chosen_ref)
+    with db.connect_system() as conn:
+        rows = gold_rows(conn, chosen)
+    shown = [row for row in rows if keeps(row, q.strip(), label, "", context["ours"])]
+    context.update({"dataset": chosen, "rows": shown, "summary": gold_summary(rows)})
+    return TEMPLATES.TemplateResponse(request, "comparison.html", context)
 
 
 @router.get("/gold", response_class=HTMLResponse)

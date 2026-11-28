@@ -54,6 +54,7 @@
     <nav class="app-nav" aria-label="Main">
       {{ nav("/", "Workflow" if can("view.internal") else "Home") }}
       {{ nav("/checked", "Checked trials") }}
+      {{ nav("/comparison", "Compared with people") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}
       {{ nav("/trials", "Trials") }}

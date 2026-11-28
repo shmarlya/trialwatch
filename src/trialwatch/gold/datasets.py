@@ -154,16 +154,26 @@ def load(ref: str, root: Path | None = None) -> Dataset:
 
 
 def _version_dir(root: Path, ref: str) -> Path:
+    """The folder of dataset version `ref` ("<name>/<version>"): found among the folders the gold folder holds,
+    never a path made from `ref` itself, so nothing outside it can be reached (no "..", no link)."""
     pieces = ref.split("/")
-    # A ref is exactly "<name>/<version>": nothing else may reach outside the gold folder
-    if len(pieces) != 2 or not _plain_name(pieces[0]) or not _plain_name(pieces[1]):
+    if len(pieces) != 2:
         raise FileNotFoundError(f"no gold dataset {ref!r}")
-    base = root.resolve()
-    version_dir = (base / pieces[0] / pieces[1]).resolve()
-    # and, resolved, it is inside the gold folder (a link elsewhere is refused too)
-    if not version_dir.is_relative_to(base) or not (version_dir / DATASET_FILE).is_file():
+    name_dir = _child_named(root, pieces[0])
+    version_dir = None if name_dir is None else _child_named(name_dir, pieces[1])
+    if version_dir is None or not (version_dir / DATASET_FILE).is_file():
         raise FileNotFoundError(f"no gold dataset {ref!r}")
     return version_dir
+
+
+def _child_named(folder: Path, name: str) -> Path | None:
+    """The folder in `folder` named exactly `name` (a plain name, not a link), as listed; or None."""
+    if not _plain_name(name) or not folder.is_dir():
+        return None
+    for entry in folder.iterdir():
+        if entry.name == name and entry.is_dir() and not entry.is_symlink():
+            return entry
+    return None
 
 
 def _plain_name(text: str) -> bool:

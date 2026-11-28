@@ -219,11 +219,17 @@ def _attempt(queue: psycopg.Connection, job: Job, worker: str) -> str:
     except Exception as exc:  # anything else may pass (a network error, a busy source): tried again
         error = f"{type(exc).__name__}: {exc}"
         ctx.add(traceback.format_exc())
-    return _record(queue, ctx, job, outcome, error, permanent)
+    return _record(queue, ctx, job, outcome, error, permanent, worker)
 
 
 def _record(
-    queue: psycopg.Connection, ctx: JobContext, job: Job, outcome: Outcome | None, error: str | None, permanent: bool
+    queue: psycopg.Connection,
+    ctx: JobContext,
+    job: Job,
+    outcome: Outcome | None,
+    error: str | None,
+    permanent: bool,
+    worker: str = "worker",
 ) -> str:
     result = job.result
     if ctx.kept_result is not None:
@@ -236,7 +242,7 @@ def _record(
         failures = {**outcome.failed, **outcome.left}
     jobs_db.record_attempt(queue, job.id, failures, progress.counted())
     if ctx.cancelled:
-        result = _with_currency(queue, ctx, job, result)
+        result = _with_currency(queue, ctx, job, result, worker)
         jobs_db.finish(queue, job.id, "cancelled", result, "cancelled by a person")
         ctx.add("cancelled")
         return "cancelled"
@@ -245,7 +251,7 @@ def _record(
             # TrialWatch's own job stops at the cap, it is not held until the cap allows (ADR-010): what it
             # did not reach is named in the next currency report, and the next refresh does it
             reason = f"stopped: {ctx.hold_reason.removeprefix('held: ')}"
-            result = _with_currency(queue, ctx, job, result)
+            result = _with_currency(queue, ctx, job, result, worker)
             jobs_db.finish(queue, job.id, "failed", result, reason)
             ctx.add(reason)
             return "failed"
@@ -266,7 +272,7 @@ def _record(
         error = failures_text(outcome.failed)
     if error is None or permanent or job.attempts >= job.max_attempts:
         # it ends here, whichever way
-        result = _with_currency(queue, ctx, job, result)
+        result = _with_currency(queue, ctx, job, result, worker)
     if error is None:
         if outcome is not None and outcome.left:
             text = f"{len(outcome.left)} left to a person"
@@ -291,7 +297,9 @@ def _record(
     return "queued"
 
 
-def _with_currency(queue: psycopg.Connection, ctx: JobContext, job: Job, result: dict | None) -> dict | None:
+def _with_currency(
+    queue: psycopg.Connection, ctx: JobContext, job: Job, result: dict | None, worker: str
+) -> dict | None:
     """A refresh's check or tagging job ending for good, whichever way (done, stopped at the cap, failed,
     cancelled): its result with the refresh's currency report when it is the refresh's last job to end
     (jobs/currency.py); else as it is."""
@@ -299,7 +307,9 @@ def _with_currency(queue: psycopg.Connection, ctx: JobContext, job: Job, result:
         return result
     with_report = dict(result or {})
     try:
-        currency.write_if_last(ctx, queue, job.params, with_report)
+        # it may take minutes over every trial: the job beats on meanwhile, so no worker takes it for dead
+        with Heartbeat(job.id, worker):
+            currency.write_if_last(ctx, queue, job.params, with_report)
     except Exception as exc:  # the report never keeps the job from ending as it did
         ctx.add(f"the currency report could not be written: {type(exc).__name__}: {exc}")
         log.exception("currency report of job %s", job.id)

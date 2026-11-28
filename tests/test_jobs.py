@@ -1098,6 +1098,7 @@ def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_co
     params = {"trial_ids": [1, 2], "since": job.result["since"]}
     again = refresh.queue_step(ctx, app_conn, "check", params, 2)
     assert again.broken is None and again.result["queued_job"] == check_job
+
     other = refresh.queue_step(ctx, app_conn, "check", {**params, "since": "2000-01-01T00:00:00+00:00"}, 2)
     assert other.broken is not None and "earlier refresh" in other.broken
 

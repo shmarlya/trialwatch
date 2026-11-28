@@ -87,6 +87,13 @@ def test_refs_never_reach_outside_the_gold_folder(tmp_path):
     for ref in ("../test/v1", "test/../test", "test", "test/v1/x", "test/.hidden"):
         with pytest.raises(FileNotFoundError):
             datasets.load(ref, tmp_path)
+    # a link in the gold folder to a dataset elsewhere is not followed
+    elsewhere = tmp_path.parent / f"{tmp_path.name}-elsewhere"
+    datasets.write_version(elsewhere, a_meta(), [an_item()])
+    (tmp_path / "linked").symlink_to(elsewhere / "test")
+    with pytest.raises(FileNotFoundError):
+        datasets.load("linked/v1", tmp_path)
+    assert datasets.load("test/v1", tmp_path).version == "v1"
 
 
 def test_search_reads_identifiers_titles_and_every_comment():

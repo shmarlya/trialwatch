@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SPONSOR_TRIALS_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import label, when %}
 {% block title %}{{ row.name }} · TrialWatch{% endblock %}
@@ -15,7 +16,7 @@
   </dl>
 </div>
 <h2>Trials</h2>
-{% call data_table() %}
+{% call data_table(legend=SPONSOR_TRIALS_LEGEND) %}
   <tr><th>Trial</th><th>Title</th><th>Role</th><th>{% if can("view.internal") %}Our label{% else %}Published result{% endif %}</th></tr>
   {% for trial in trials %}
   <tr {% if trial.removed_at %}class="muted"{% endif %}>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import RUN_JUDGEMENTS_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import label, part, when, run_status %}
 {% block title %}Run {{ run.id }} · TrialWatch{% endblock %}
@@ -33,7 +34,7 @@
 
 <h2>Judgements</h2>
 {% if not can("view.internal") %}<p class="small muted">A trial the check failed on has no judgement.</p>{% endif %}
-{% call data_table() %}
+{% call data_table(legend=RUN_JUDGEMENTS_LEGEND) %}
   <tr><th>Trial</th><th>Label</th><th>Parts</th><th class="num">Tokens in</th>{% if can("spend.view") %}<th class="num">Cost</th>{% endif %}<th class="num">Time</th><th></th></tr>
   {% for j in judgements %}
   <tr>

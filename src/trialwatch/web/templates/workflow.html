@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import CHECK_RUN_LEGEND, JOB_LEGEND %}
 {% from "macros.html" import when, run_status, setup_select, label %}
 {% from "components.html" import stat, data_table %}
 {% from "patient.html" import search_box %}
@@ -87,7 +88,7 @@
 
 <h2>Check runs</h2>
 {% if runs %}
-{% call data_table() %}
+{% call data_table(legend=CHECK_RUN_LEGEND) %}
   <tr><th>Run</th><th>Started</th><th>By</th><th>Model · effort</th><th>Prompt · requirements</th><th>Status</th>
       <th class="num">Trials</th><th class="num">Full</th><th class="num">Not full</th><th class="num">Undecided</th>
       <th class="num">Errors</th><th class="num">Tokens in</th><th class="num">Cost</th></tr>
@@ -110,7 +111,7 @@
 
 <h2>Jobs</h2>
 {% if jobs %}
-{% call data_table() %}
+{% call data_table(legend=JOB_LEGEND) %}
   <tr><th>Job</th><th>What</th><th>By</th><th>Created</th><th>Status</th><th class="num">Attempts</th><th class="num">Cost</th><th>Last error</th></tr>
   {% for job in jobs %}
   <tr>

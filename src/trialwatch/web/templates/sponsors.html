@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SPONSORS_LEGEND %}
 {% from "components.html" import data_table, filter_bar, filter_text %}
 {% block title %}Sponsors · TrialWatch{% endblock %}
 {% block content %}
@@ -8,7 +9,7 @@
   {{ filter_text("q", q, "Search by name or organisation id") }}
 {% endcall %}
 <p class="small muted">{{ rows | length }} shown</p>
-{% call data_table() %}
+{% call data_table(legend=SPONSORS_LEGEND) %}
   <tr><th>Organisation</th><th>Kind · country</th><th>Identifiers</th><th class="num">Trials</th><th>Added</th></tr>
   {% for row in rows %}
   <tr>

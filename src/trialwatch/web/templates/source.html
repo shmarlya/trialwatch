@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SOURCE_TRIALS_LEGEND, INGEST_RUN_LEGEND %}
 {% from "components.html" import data_table, filter_bar, filter_text, filter_select %}
 {% from "macros.html" import when, run_status, evidence_state %}
 {% block title %}{{ row.code }} · Sources · TrialWatch{% endblock %}
@@ -70,7 +71,7 @@
     {% if can("check.dry_run") %}<button class="secondary" name="step" value="evidence">Check ticked (setup {{ defaults.config }})</button>
     {% if can("check.run") %}<label class="check small"><input type="checkbox" name="dry_run" value="true" checked> dry run</label>{% else %}<input type="hidden" name="dry_run" value="true"><span class="small muted">dry run</span>{% endif %}{% endif %}
   </div>
-  {% call data_table() %}
+  {% call data_table(legend=SOURCE_TRIALS_LEGEND) %}
     <tr><th><input type="checkbox" id="all" title="Tick every trial on this page"></th><th>{{ adapter.key_label if adapter else "Key" }}</th><th>Title</th>
         {% if adapter %}{% for name, field in adapter.listing_columns %}<th>{{ name }}</th>{% endfor %}{% endif %}
         <th>Changed at source</th><th>Evidence</th><th class="num">Docs · pages</th></tr>
@@ -110,7 +111,7 @@
 
 <h2>Runs</h2>
 {% if runs %}
-{% call data_table() %}
+{% call data_table(legend=INGEST_RUN_LEGEND) %}
   <tr><th>Run</th><th>Kind</th><th>Started</th><th>By</th><th>Status</th><th>Counts</th><th class="num">Errors</th></tr>
   {% for run in runs %}
   <tr>

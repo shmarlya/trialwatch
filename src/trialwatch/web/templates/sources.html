@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import SOURCE_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Sources · TrialWatch{% endblock %}
@@ -7,7 +8,7 @@
 <p class="sub">Where trials come from.</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 
-{% call data_table() %}
+{% call data_table(legend=SOURCE_LEGEND) %}
   <tr><th>Source</th><th>Adapter</th><th class="num">Listed</th><th class="num">Not transferred</th>
       <th class="num">Complete</th><th class="num">Stale</th><th class="num">Failed</th><th class="num">No longer listed</th>
       <th>List synced</th><th>Last transfer</th></tr>

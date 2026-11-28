@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import PROMPTS_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Prompts · TrialWatch{% endblock %}
@@ -17,7 +18,7 @@
 
 <h2>Used by check runs</h2>
 {% if uses %}
-{% call data_table() %}
+{% call data_table(legend=PROMPTS_LEGEND) %}
   <tr><th>Prompt</th><th>Text (sha256)</th><th class="num">Runs</th><th>Last used</th><th></th></tr>
   {% for use in uses %}{% set key = use.prompt_sha256.hex() %}
   <tr>

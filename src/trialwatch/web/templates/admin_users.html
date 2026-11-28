@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "staff_legends.html" import USERS_LEGEND %}
 {% from "components.html" import data_table %}
 {% from "macros.html" import when %}
 {% block title %}Users · TrialWatch{% endblock %}
@@ -6,7 +7,7 @@
 <h1>Users</h1>
 <p class="sub">Who can sign in. See <a href="/admin/roles">what each role may do</a>.</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-{% call data_table() %}
+{% call data_table(legend=USERS_LEGEND) %}
   <tr><th>Email</th><th>Role</th><th>Added</th><th>Status</th><th>New password</th></tr>
   {% for row in rows %}
   <tr {% if row.disabled_at %}class="muted"{% endif %}>

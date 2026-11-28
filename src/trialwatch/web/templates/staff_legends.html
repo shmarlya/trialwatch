@@ -1,0 +1,89 @@
+{#- What the staff pages' tables mean: (term, meaning) pairs for components.html data_table's legend -#}
+
+{% set JOB_LEGEND = [
+  ("Status", "queued, running, waiting (on a Message Batch), held, succeeded, partial (some items failed or were left to a person), failed, or cancelled."),
+  ("Attempts", "Tries so far; a failed attempt is tried again after a growing pause, until the job's limit."),
+  ("Next try", "When a queued job is tried again."),
+  ("Cost", "What the job's model calls cost."),
+  ("Last error", "Why its last attempt failed, if it did."),
+] %}
+
+{% set CHECK_RUN_LEGEND = [
+  ("Run", "One evidence check run: the trials it judged, with the model, prompt and requirement set it used."),
+  ("Prompt · requirements", "The system prompt and requirement set, as files; the run keeps the exact texts."),
+  ("Status", "running, waiting (on a Message Batch), succeeded, failed or stopped; its judgements are published when it ends."),
+] %}
+
+{% set SOURCE_LEGEND = [
+  ("Listed", "Trials the source's list holds now."),
+  ("Not transferred", "Listed, but their evidence was never transferred."),
+  ("Complete", "Evidence transferred completely, and the source has not changed the trial since."),
+  ("Stale", "Changed at the source since its transfer (the list's day of change): transferred again by the next refresh."),
+  ("Failed", "The last transfer failed; the job's page says why."),
+  ("No longer listed", "Missed by two complete syncs in a row; kept as it was."),
+  ("List synced · Last transfer", "When its list was last read completely, and when a trial was last transferred."),
+] %}
+
+{% set SOURCE_TRIALS_LEGEND = [
+  ("☐", "Tick trials to transfer or check them (the buttons above the table)."),
+  ("Changed at source", "The day the source last changed the trial, as its list says."),
+  ("Evidence", "complete, stale (changed at the source since its transfer), failed, or not transferred."),
+  ("Docs · pages", "Its documents transferred, and their pages."),
+] %}
+
+{% set INGEST_RUN_LEGEND = [
+  ("Kind", "list: a sync of the source's list; transfer: trials' records and documents."),
+  ("Status", "How the run ended; a transfer with one file it could not read ends failed."),
+  ("Counts", "What it read, added and changed."),
+  ("Errors", "Items that failed, each named on the run's job page."),
+] %}
+
+{% set SPONSORS_LEGEND = [
+  ("Kind · country", "The organisation's kind and country, as the registry gives them."),
+  ("Identifiers", "Its identifiers at sources (e.g. EMA's organisation id, ORG-…)."),
+  ("Trials", "The trials it sponsors."),
+  ("Added", "When TrialWatch first saw it."),
+] %}
+
+{% set SPONSOR_TRIALS_LEGEND = [
+  ("Role", "Primary sponsor or co-sponsor of the trial."),
+  ("Our label · Published result", "The result of the trial's newest check."),
+] %}
+
+{% set PROMPTS_LEGEND = [
+  ("Text (sha256)", "The first characters of the text's sha256: runs with the same one used the same text."),
+  ("Runs · Last used", "The check runs that used this text, and when the last one started."),
+] %}
+
+{% set RUN_JUDGEMENTS_LEGEND = [
+  ("Label", "full, not full or undecided; an error when the trial could not be judged."),
+  ("Parts", "Participants, outcomes and nobody enrolled: yes, no, or ? (undecided)."),
+  ("Tokens in · Cost · Time", "What the trial's model calls read and cost, and how long judging it took."),
+] %}
+
+{% set SPEND_LEGEND = [
+  ("Trials", "The trials the run judged."),
+  ("Cost", "What its model calls cost, at list prices (half for those in Message Batches)."),
+] %}
+
+{% set USERS_LEGEND = [
+  ("Role", "admin or moderator: what each may do is on Roles and actions."),
+  ("Status", "active, or disabled (cannot sign in)."),
+  ("New password", "Set another password for the user."),
+] %}
+
+{% set ROLES_LEGEND = [
+  ("✓", "The role may do it; public is anyone not signed in."),
+] %}
+
+{% set SCHEDULES_LEGEND = [
+  ("How often", "Daily, weekly or monthly, at an hour UTC."),
+  ("Next · Last job", "When it starts next, and the job it started last."),
+] %}
+
+{% set REQUIREMENTS_LEGEND = [
+  ("Key", "The question's key in answers and traces; endpoint:{id} is asked once per registered primary endpoint."),
+  ("Rule", "How its answer is settled: count_stated (a count), statement_present (a statement), numeric_result (a result with data)."),
+  ("Part", "The part of the result it counts towards."),
+  ("Searched with", "The words retrieval looks for on the pages."),
+] %}

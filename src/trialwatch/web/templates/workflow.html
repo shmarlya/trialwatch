@@ -64,7 +64,7 @@
     <label>Trials with evidence transferred (Ctrl or ⌘ to pick several)
       <select name="trial_ids" multiple size="{{ [choices | length, 8] | min if choices else 2 }}">
         {% for choice in choices %}
-        <option value="{{ choice.id }}" {% if not choice.readable_pages %}disabled{% endif %}>{{ choice.name }} · {{ (choice.title or "")[:70] }}{% if not choice.readable_pages %} — not ready: no readable results pages{% elif choice.label %} — {{ choice.label }}{% endif %}</option>
+        <option value="{{ choice.id }}" {% if not choice.readable %}disabled{% endif %}>{{ choice.name }} · {{ (choice.title or "")[:70] }}{% if not choice.readable %} — not ready: no readable results pages{% elif choice.label %} — {{ choice.label }}{% endif %}</option>
         {% else %}
         <option disabled>No trials with transferred evidence yet</option>
         {% endfor %}

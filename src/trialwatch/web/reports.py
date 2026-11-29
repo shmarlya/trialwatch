@@ -81,13 +81,20 @@ def country_report(request: Request, country: str) -> HTMLResponse:
 
 
 @router.get("/reports/sponsors", response_class=HTMLResponse)
-def sponsors_report(request: Request, q: str = "") -> HTMLResponse:
+def sponsors_report(request: Request, q: str = "", page: int = 1) -> HTMLResponse:
     requirements = default_settings().requirements
     q = q.replace("\x00", "").strip()
+    shown = reports_db.SPONSORS_SHOWN
     with db.connect_system() as conn:
-        rows = reports_db.sponsors(conn, requirements, search=q or None)
+        count = reports_db.sponsor_count(conn, requirements, search=q or None)
+        pages = max(1, -(-count // shown))
+        # an address someone typed (or kept from when there were more) may ask for any page: past the last,
+        # it shows the last
+        page = min(max(page, 1), pages)
+        rows = reports_db.sponsors(conn, requirements, search=q or None, offset=(page - 1) * shown, limit=shown)
         total = reports_db.totals(conn, requirements)
-    return TEMPLATES.TemplateResponse(request, "reports_sponsors.html", {"rows": rows, "q": q, "total": total})
+    context = {"rows": rows, "q": q, "total": total, "count": count, "page": page, "pages": pages}
+    return TEMPLATES.TemplateResponse(request, "reports_sponsors.html", context)
 
 
 @router.get("/reports/sponsors/{organisation_id}", response_class=HTMLResponse)

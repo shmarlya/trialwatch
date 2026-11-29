@@ -129,11 +129,16 @@ worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafa
 5. Deploy.
 6. Backups: the **db** service's **Backups** tab, a daily schedule to an S3 destination (Coolify's
    **S3 Storages**), so the copies leave the server.
+7. Once: `CREATE EXTENSION pg_stat_statements;` in the database (Coolify's terminal on `db`:
+   `psql -U trialwatch trialwatch`), so `pg_stat_statements` shows which statements take the time (the `db`
+   service loads the library; its settings are sized for its 768 MB).
 
 To update: merge into `main`; the Image workflow pushes the new `latest`. Then **Redeploy** in Coolify (it pulls
 `latest`) when you want it live. To roll back, set
 `TRIALWATCH_TAG=sha-<commit>` and redeploy (a migration is not undone: roll back only to an image whose migrations
 the database already has). One-off commands: Coolify's terminal on the `web` container, e.g. `trialwatch geo load`.
+A database deployed before step 7 was in this list needs it once too, after the redeploy that restarts `db` with
+its new settings: until then the "A page is slow" query below finds no `pg_stat_statements`.
 
 ## Web interface
 
@@ -505,6 +510,15 @@ uv run --group docs mkdocs serve
 - **Run the refresh now.** `uv run trialwatch jobs refresh` queues one.
 - **Checks are held.** This month's spend reached the cap on `/admin/spend`: raise it, or wait for next month.
 - **Locked out.** `uv run trialwatch user password EMAIL`, or `user add` a new admin.
+- **A page is slow, or gives up.** A page's statement is cancelled after 20 s (`db.WEB_STATEMENT_TIMEOUT`), so
+  the page shows an error instead of holding a connection every page needs. Which statements take the time:
+  `SELECT calls, round(mean_exec_time) AS ms, left(query, 120) FROM pg_stat_statements ORDER BY total_exec_time
+  DESC LIMIT 20`. To time every page against a copy of the data (a restored backup, never production itself):
+  `DATABASE_URL=… uv run python tools/page_timings.py` (it signs in as an admin it adds to that database, with a
+  new random password each run, and disables again at the end).
+- **The reports' numbers lag behind.** They are kept (`checks.reported_trial*`) and worked out again after each
+  job and within a minute of a change on the site; `checks.report_refresh` says when they last were and how
+  long it took. A row in `checks.report_change` is a change still to count.
 - **Someone reports an error page.** Its reference is the request's trace id: Grafana's Explore, Tempo, finds the
   trace, and Loki the log line (`unhandled error, reference …`).
 - **An alert fired.** Its description says where to look; the dashboards of the same name show what led up to it.

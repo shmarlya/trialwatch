@@ -3,12 +3,20 @@ each country's sponsors and each sponsor's countries (web/reports.py, db/reports
 
 import json
 import re
+import threading
 
+import psycopg
+import pytest
+
+from conftest import signed_in_client
 from fastapi.testclient import TestClient
+from psycopg import pq
 from test_home_charts import checked_trials
 
+from trialwatch.db import core
 from trialwatch.db import reports as reports_db
 from trialwatch.geo import countries
+from trialwatch.jobs import worker
 from trialwatch.web import app as web
 
 SET = "eu-ctr-results"
@@ -93,6 +101,7 @@ def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_do
         "UPDATE core.trial_location SET country = 'SPAIN' WHERE id = (SELECT min(id) FROM core.trial_location "
         "WHERE country = 'Spain')"
     )
+    reports_db.refresh(app_conn)
     rows = {row.name.lower(): row.total for row in overview.reported_by_country(app_conn, SET)}
     assert (rows["spain"], overview.published_trial_count(app_conn, SET, found)) == before
     assert len([name for name in rows if name == "spain"]) == 1
@@ -101,3 +110,97 @@ def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_do
     other = "Spain" if shown != "Spain" else "SPAIN"
     opened = TestClient(web.app).get(f"/reports/countries/{other}", follow_redirects=False)
     assert opened.status_code == 303 and opened.headers["location"] == f"/reports/countries/{shown}"
+
+
+def test_what_the_reports_count_is_worked_out_again_after_it_changes(app_conn):
+    checked_trials(app_conn)
+    assert not reports_db.stale(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    # a source gives one trial a site in France: noted, and counted once worked out again
+    trial_id = app_conn.execute("SELECT min(trial_id) FROM checks.reported_trial").fetchone()[0]
+    core.set_trial_locations(
+        app_conn, trial_id, "ctis", [core.Location("Spain"), core.Location("Belgium"), core.Location("France")]
+    )
+    assert reports_db.stale(app_conn)
+    assert reports_db.sponsors(app_conn, SET)[0].countries == acme.countries
+    assert reports_db.refresh(app_conn) and not reports_db.stale(app_conn)
+    assert reports_db.sponsors(app_conn, SET)[0].countries == acme.countries + 1
+    assert reports_db.totals(app_conn, SET, country="france").total == 1
+
+
+def test_the_sponsor_list_comes_in_pages(app_conn, monkeypatch):
+    checked_trials(app_conn)
+    assert reports_db.sponsor_count(app_conn, SET) == 1
+    assert reports_db.sponsors(app_conn, SET, offset=1, limit=1) == []
+    monkeypatch.setattr(reports_db, "SPONSORS_SHOWN", 1)
+    public = TestClient(web.app)
+    assert "1 sponsor" in public.get("/reports/sponsors").text
+    # a page past the end, however far, shows the last one
+    for page in (2, 10**12):
+        past = public.get("/reports/sponsors", params={"page": page})
+        assert past.status_code == 200 and "Acme" in past.text and "No checked trials yet." not in past.text
+
+
+def test_a_withdrawal_leaves_the_reports_at_once_and_the_worker_catches_any_other_change(app_conn):
+    checked_trials(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    run_id, trial_id = app_conn.execute(
+        "SELECT run_id, trial_id FROM checks.judgement_current WHERE withdrawn_at IS NULL ORDER BY trial_id LIMIT 1"
+    ).fetchone()
+    moderator = signed_in_client(app_conn, "moderator")
+    moderator.post(f"/trials/{trial_id}/judgements/{run_id}/withdraw", data={"note": "a wrong quote"})
+    # worked out again after the answer was sent
+    assert reports_db.sponsors(app_conn, SET)[0].total == acme.total - 1 and not reports_db.stale(app_conn)
+    # a change made some other way (a merge on the site) is noted, and the worker's housekeeping counts it
+    app_conn.execute("UPDATE core.organisation SET merged_into = NULL WHERE id = %s", (acme.id,))
+    assert reports_db.stale(app_conn)
+    worker.refresh_reports(app_conn)
+    assert not reports_db.stale(app_conn)
+
+
+def test_a_sponsor_removed_on_the_site_leaves_the_reports_at_once(app_conn):
+    checked_trials(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    trial_id = app_conn.execute(
+        "SELECT min(trial_id) FROM checks.reported_trial_sponsor WHERE organisation_id = %s", (acme.id,)
+    ).fetchone()[0]
+    moderator = signed_in_client(app_conn, "moderator")
+    moderator.post(f"/trials/{trial_id}/sponsors/{acme.id}/remove")
+    assert reports_db.sponsors(app_conn, SET)[0].total == acme.total - 1 and not reports_db.stale(app_conn)
+
+
+def test_a_refresh_waits_for_one_already_running_and_goes_again(app_conn, other_session):
+    key = core.lock_key(core.LOCK_REPORTS, 0)
+    other_session.execute("SELECT pg_advisory_lock(%s)", (key,))
+    # the worker's: another is at it, what changed stays noted for the next time
+    assert not reports_db.refresh(app_conn)
+    # a change on the site: once the running one is done, this one goes (it may have begun before the change)
+    let_go = threading.Timer(0.3, other_session.execute, ("SELECT pg_advisory_unlock(%s)", (key,)))
+    let_go.start()
+    assert reports_db.refresh(app_conn, wait=True)
+    let_go.join()
+
+
+def test_a_refresh_on_a_connection_of_its_own_commits_and_lets_go_of_its_lock(other_session):
+    other_session.execute("INSERT INTO checks.report_change (on_table) VALUES ('test')")
+    assert reports_db.refresh(other_session) and not reports_db.stale(other_session)
+    assert other_session.info.transaction_status == pq.TransactionStatus.IDLE
+    key = core.lock_key(core.LOCK_REPORTS, 0)
+    assert other_session.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]
+    other_session.execute("SELECT pg_advisory_unlock(%s)", (key,))
+
+
+def test_a_refresh_that_fails_does_not_keep_the_worker_from_its_jobs(app_conn, database_url, monkeypatch):
+    def full_disk(conn, wait=False):
+        raise psycopg.errors.DiskFull("could not resize shared memory segment")
+
+    monkeypatch.setattr(reports_db, "stale", lambda conn: True)
+    monkeypatch.setattr(reports_db, "refresh", full_disk)
+    # logged; the worker goes on to its jobs on the same connection
+    worker.refresh_reports(app_conn)
+    # a connection that went away is raised: the worker connects again
+    gone = psycopg.connect(database_url)
+    gone.close()
+    monkeypatch.undo()
+    with pytest.raises(psycopg.OperationalError):
+        worker.refresh_reports(gone)

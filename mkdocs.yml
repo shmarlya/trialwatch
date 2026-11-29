@@ -8,9 +8,10 @@ site_url: https://shmarlya.github.io/trialwatch/
 repo_url: https://github.com/shmarlya/trialwatch
 repo_name: shmarlya/trialwatch
 docs_dir: docs
-# The decisions stay in the repo only, not on the site
+# The decisions and page timings stay in the repo only, not on the site
 exclude_docs: |
   adr/
+  perf/
 hooks:
   - tools/site_hooks.py
 watch:

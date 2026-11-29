@@ -2,11 +2,14 @@
 sponsor, and sponsors within a country. Every count is of each trial's current published judgement, withdrawn
 ones left out, as on the checked trials page's charts (overview.reported_by_country)."""
 
+import time
 from dataclasses import dataclass
 
 import psycopg
+from psycopg import pq
 from psycopg.rows import class_row
 
+from trialwatch.db.core import LOCK_REPORTS, lock_key
 from trialwatch.db.overview import _RESULT_COUNTS, like_text
 
 
@@ -45,48 +48,114 @@ class CountryReportRow:
         return 100 * self.full / self.total
 
 
-# The checked trials a report counts: not merged, judged under the requirement set, not withdrawn
-_CHECKED = """
-    FROM core.trial t
-    JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
-    WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL
+# The trials a report counts are kept, not worked out per page view (migration 20261129120000): each checked
+# trial's current published result (checks.reported_trial), once per country it runs in
+# (checks.reported_trial_country, `key` its lower-cased name) and once per primary sponsor
+# (checks.reported_trial_sponsor). refresh() works them out again after what they count changed.
+REPORTED = ("checks.reported_trial", "checks.reported_trial_country", "checks.reported_trial_sponsor")
+# The sponsors one report page lists
+SPONSORS_SHOWN = 100
+
+_IN_COUNTRY = """(%(country)s::text IS NULL OR EXISTS (
+        SELECT FROM checks.reported_trial_country c
+         WHERE c.trial_id = jc.trial_id AND c.requirements = jc.requirements AND c.key = lower(%(country)s)))"""
+_OF_SPONSOR = """(%(organisation)s::bigint IS NULL OR EXISTS (
+        SELECT FROM checks.reported_trial_sponsor s
+         WHERE s.trial_id = jc.trial_id AND s.requirements = jc.requirements AND s.organisation_id = %(organisation)s))"""
+_SPONSORS = (
+    """
+    FROM checks.reported_trial_sponsor jc JOIN core.organisation o ON o.id = jc.organisation_id
+    WHERE jc.requirements = %(requirements)s AND """
+    + _IN_COUNTRY
+    + """
+      AND (%(search)s::text IS NULL OR o.name ILIKE '%%' || %(search)s || '%%')
 """
-_PRIMARY_SPONSOR = """
-    JOIN core.trial_sponsor s ON s.trial_id = t.id AND s.is_primary AND s.removed_at IS NULL
-    JOIN core.organisation o ON o.id = s.organisation_id AND o.merged_into IS NULL
-"""
-_IN_COUNTRY = """(%(country)s::text IS NULL OR EXISTS (SELECT FROM core.trial_location l
-                                                      WHERE l.trial_id = t.id AND lower(l.country) = lower(%(country)s)))"""
+)
+
+
+def stale(conn: psycopg.Connection) -> bool:
+    """Whether something the reports count changed since they were last worked out."""
+    return conn.execute("SELECT EXISTS (SELECT FROM checks.report_change)").fetchone()[0]
+
+
+def refresh(conn: psycopg.Connection, wait: bool = False) -> bool:
+    """Work out again what the reports count, while pages go on reading the counts from before. Another
+    session doing it already: with `wait`, do it again once that one is done (what it may have missed is
+    counted); else False (what changed meanwhile stays noted, for the next time)."""
+    key = lock_key(LOCK_REPORTS, 0)
+    # the lock is taken before the transaction starts, so its snapshot sees what the session before committed
+    if wait:
+        conn.execute("SELECT pg_advisory_lock(%s)", (key,))
+    elif not conn.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]:
+        return False
+    try:
+        # its own transaction (not one the caller has open, as a test's): one snapshot for all three views,
+        # so they agree with each other and with the changes deleted below
+        own = conn.info.transaction_status == pq.TransactionStatus.IDLE
+        with conn.transaction():
+            if own:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            # a page's connection gives up after a while (db.WEB_STATEMENT_TIMEOUT); this may take longer
+            conn.execute("SET LOCAL statement_timeout = 0")
+            started = time.monotonic()
+            # what was noted before the snapshot is in what is worked out below; what is noted later stays
+            conn.execute("DELETE FROM checks.report_change")
+            for view in REPORTED:
+                conn.execute(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {view}")
+            took_ms = round(1000 * (time.monotonic() - started))
+            conn.execute("UPDATE checks.report_refresh SET at = clock_timestamp(), took_ms = %s", (took_ms,))
+    finally:
+        if conn.info.transaction_status != pq.TransactionStatus.INERROR and not conn.closed:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (key,))
+    return True
 
 
 def sponsors(
-    conn: psycopg.Connection, requirements: str, country: str | None = None, search: str | None = None
+    conn: psycopg.Connection,
+    requirements: str,
+    country: str | None = None,
+    search: str | None = None,
+    offset: int = 0,
+    limit: int | None = None,
 ) -> list[SponsorReportRow]:
-    """Every primary sponsor with a checked trial (running in `country`, when given; whose name contains
-    `search`, when given), most checked trials first."""
+    """The primary sponsors with a checked trial (running in `country`, when given; whose name contains
+    `search`, when given), most checked trials first; each with the countries all its checked trials run in."""
     with conn.cursor(row_factory=class_row(SponsorReportRow)) as cur:
         return cur.execute(
-            "SELECT o.id, o.name, o.country, "
-            + _RESULT_COUNTS
-            + """,
-                   (SELECT count(DISTINCT lower(l.country))::int FROM core.trial_location l
-                     JOIN checks.judgement_current j2 ON j2.trial_id = l.trial_id AND j2.requirements = %(requirements)s
-                     JOIN core.trial_sponsor s2 ON s2.trial_id = l.trial_id AND s2.is_primary AND s2.removed_at IS NULL
-                    WHERE s2.organisation_id = o.id AND j2.withdrawn_at IS NULL) AS countries
-            FROM core.trial t
-            JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
             """
-            + _PRIMARY_SPONSOR
+            SELECT p.*, (SELECT count(DISTINCT c.key)::int
+                           FROM checks.reported_trial_sponsor s
+                           JOIN checks.reported_trial_country c ON c.trial_id = s.trial_id
+                                                                AND c.requirements = s.requirements
+                          WHERE s.requirements = %(requirements)s AND s.organisation_id = p.id) AS countries
+            FROM (SELECT o.id, o.name, o.country, """
+            + _RESULT_COUNTS
+            + _SPONSORS
             + """
-            WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL AND """
-            + _IN_COUNTRY
-            + """
-              AND (%(search)s::text IS NULL OR o.name ILIKE '%%' || %(search)s || '%%')
-            GROUP BY o.id, o.name, o.country
-            ORDER BY total DESC, o.name
+                  GROUP BY o.id, o.name, o.country
+                  ORDER BY total DESC, o.name, o.id
+                  OFFSET %(offset)s LIMIT %(limit)s) p
+            ORDER BY p.total DESC, p.name, p.id
             """,
-            {"requirements": requirements, "country": country, "search": like_text(search)},
+            {
+                "requirements": requirements,
+                "country": country,
+                "search": like_text(search),
+                "offset": offset,
+                "limit": limit,
+            },
         ).fetchall()
+
+
+def sponsor_count(
+    conn: psycopg.Connection, requirements: str, country: str | None = None, search: str | None = None
+) -> int:
+    """How many sponsors sponsors() finds, all pages together."""
+    row = conn.execute(
+        "SELECT count(DISTINCT o.id)::int" + _SPONSORS,
+        {"requirements": requirements, "country": country, "search": like_text(search)},
+    ).fetchone()
+    return row[0]
 
 
 def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_id: int) -> list[CountryReportRow]:
@@ -94,17 +163,13 @@ def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_
     once per country), most first."""
     with conn.cursor(row_factory=class_row(CountryReportRow)) as cur:
         return cur.execute(
-            "SELECT min(places.country) AS name, "
+            "SELECT min(jc.country) AS name, "
             + _RESULT_COUNTS
             + """
-            FROM core.trial t
-            JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
-            JOIN core.trial_sponsor s ON s.trial_id = t.id AND s.is_primary AND s.removed_at IS NULL
-                                     AND s.organisation_id = %(organisation)s
-            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country FROM core.trial_location l
-                          WHERE l.trial_id = t.id GROUP BY lower(l.country)) places ON true
-            WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL
-            GROUP BY places.key
+            FROM checks.reported_trial_sponsor s
+            JOIN checks.reported_trial_country jc ON jc.trial_id = s.trial_id AND jc.requirements = s.requirements
+            WHERE s.requirements = %(requirements)s AND s.organisation_id = %(organisation)s
+            GROUP BY jc.key
             ORDER BY total DESC, name
             """,
             {"requirements": requirements, "organisation": organisation_id},
@@ -119,13 +184,10 @@ def totals(
         return cur.execute(
             "SELECT '' AS name, "
             + _RESULT_COUNTS
-            + _CHECKED
-            + " AND "
+            + " FROM checks.reported_trial jc WHERE jc.requirements = %(requirements)s AND "
             + _IN_COUNTRY
-            + """
-              AND (%(organisation)s::bigint IS NULL OR EXISTS (
-                     SELECT FROM core.trial_sponsor s WHERE s.trial_id = t.id AND s.is_primary
-                        AND s.removed_at IS NULL AND s.organisation_id = %(organisation)s))""",
+            + " AND "
+            + _OF_SPONSOR,
             {"requirements": requirements, "country": country, "organisation": organisation_id},
         ).fetchone()
 

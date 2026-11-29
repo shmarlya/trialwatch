@@ -6,6 +6,7 @@ from test_publication import judged
 
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core, overview
+from trialwatch.db import reports as reports_db
 
 SECOND = "2023-500098-11-00"
 THIRD = "2023-500097-11-00"
@@ -35,6 +36,8 @@ def checked_trials(conn):
     judged(conn, third, label="undecided")
     withdrawn_run = judged(conn, fourth, label="full")
     checks_db.withdraw_judgement(conn, withdrawn_run, fourth, "test")
+    # the reports count what they kept: worked out again now, as the worker does after a job
+    reports_db.refresh(conn)
 
 
 def counts(rows):

@@ -107,6 +107,74 @@ COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
 
 
 --
+-- Name: judgement_latest_on_finish(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_on_finish() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
+    SELECT j.trial_id, NEW.requirements, j.run_id FROM checks.judgement j WHERE j.run_id = NEW.id AND j.error IS NULL
+     -- by trial: two runs finishing at once take the trials' rows in the same order, never waiting on each other
+     ORDER BY j.trial_id
+    ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
+    RETURN NULL;
+END $$;
+
+
+--
+-- Name: judgement_latest_on_insert(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_on_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
+    SELECT NEW.trial_id, r.requirements, NEW.run_id FROM checks.run r
+     WHERE r.id = NEW.run_id AND r.finished_at IS NOT NULL
+    ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
+    RETURN NULL;
+END $$;
+
+
+--
+-- Name: judgement_latest_recompute(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_recompute() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    DELETE FROM checks.judgement_latest l USING checks.run r
+     WHERE r.id = OLD.run_id AND l.trial_id = OLD.trial_id AND l.requirements = r.requirements;
+    INSERT INTO checks.judgement_latest (trial_id, requirements, run_id)
+    SELECT j.trial_id, r.requirements, max(j.run_id)
+      FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
+     WHERE j.trial_id = OLD.trial_id AND j.error IS NULL AND r.finished_at IS NOT NULL
+       AND r.requirements = (SELECT requirements FROM checks.run WHERE id = OLD.run_id)
+     GROUP BY j.trial_id, r.requirements;
+    RETURN NULL;
+END $$;
+
+
+--
+-- Name: note_report_change(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.note_report_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO checks.report_change (on_table)
+    SELECT TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+     WHERE NOT EXISTS (SELECT FROM checks.report_change WHERE xact = pg_current_xact_id());
+    RETURN NULL;
+END $$;
+
+
+--
 -- Name: audit(); Type: FUNCTION; Schema: core; Owner: -
 --
 
@@ -447,6 +515,24 @@ COMMENT ON COLUMN checks.judgement.withdrawn_reason IS 'why staff withdrew it: s
 
 
 --
+-- Name: judgement_latest; Type: TABLE; Schema: checks; Owner: -
+--
+
+CREATE TABLE checks.judgement_latest (
+    trial_id bigint NOT NULL,
+    requirements text NOT NULL,
+    run_id bigint NOT NULL
+);
+
+
+--
+-- Name: TABLE judgement_latest; Type: COMMENT; Schema: checks; Owner: -
+--
+
+COMMENT ON TABLE checks.judgement_latest IS 'each trial''s current judgement per requirement set (checks.judgement_current), kept by triggers';
+
+
+--
 -- Name: run; Type: TABLE; Schema: checks; Owner: -
 --
 
@@ -645,7 +731,7 @@ CREATE VIEW core.trial_record_current AS
 --
 
 CREATE VIEW checks.judgement_current AS
- SELECT DISTINCT ON (j.trial_id, r.requirements) j.run_id,
+ SELECT j.run_id,
     j.trial_id,
     j.label,
     j.parts,
@@ -655,7 +741,7 @@ CREATE VIEW checks.judgement_current AS
     j.duration_ms,
     r.model,
     r.prompt,
-    r.requirements,
+    cur.requirements,
     r.started_at,
     ((EXISTS ( SELECT
            FROM (core.document_version v
@@ -675,7 +761,8 @@ CREATE VIEW checks.judgement_current AS
     j.withdrawn_reason,
     COALESCE(k.started_at, r.started_at) AS checked_at,
     k.run_id AS confirmed_by
-   FROM ((checks.judgement j
+   FROM (((checks.judgement_latest cur
+     JOIN checks.judgement j ON (((j.run_id = cur.run_id) AND (j.trial_id = cur.trial_id))))
      JOIN checks.run r ON ((r.id = j.run_id)))
      LEFT JOIN LATERAL ( SELECT c.run_id,
             cr.started_at
@@ -683,9 +770,201 @@ CREATE VIEW checks.judgement_current AS
              JOIN checks.run cr ON ((cr.id = c.run_id)))
           WHERE ((c.trial_id = j.trial_id) AND (c.judgement_run_id = j.run_id) AND (cr.finished_at IS NOT NULL))
           ORDER BY c.run_id DESC
-         LIMIT 1) k ON (true))
-  WHERE ((j.error IS NULL) AND (r.finished_at IS NOT NULL))
-  ORDER BY j.trial_id, r.requirements, j.run_id DESC;
+         LIMIT 1) k ON (true));
+
+
+--
+-- Name: report_change; Type: TABLE; Schema: checks; Owner: -
+--
+
+CREATE TABLE checks.report_change (
+    id bigint NOT NULL,
+    at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    on_table text NOT NULL,
+    xact xid8 DEFAULT pg_current_xact_id() NOT NULL
+);
+
+
+--
+-- Name: TABLE report_change; Type: COMMENT; Schema: checks; Owner: -
+--
+
+COMMENT ON TABLE checks.report_change IS 'changes the kept report counts have not been worked out again for yet';
+
+
+--
+-- Name: report_change_id_seq; Type: SEQUENCE; Schema: checks; Owner: -
+--
+
+ALTER TABLE checks.report_change ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME checks.report_change_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: report_refresh; Type: TABLE; Schema: checks; Owner: -
+--
+
+CREATE TABLE checks.report_refresh (
+    one boolean DEFAULT true NOT NULL,
+    at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    took_ms integer DEFAULT 0 NOT NULL,
+    CONSTRAINT report_refresh_one_check CHECK (one)
+);
+
+
+--
+-- Name: trial; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.trial (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    first_source smallint NOT NULL,
+    merged_into bigint,
+    CONSTRAINT trial_check CHECK ((merged_into IS DISTINCT FROM id))
+);
+
+
+--
+-- Name: reported_trial; Type: MATERIALIZED VIEW; Schema: checks; Owner: -
+--
+
+CREATE MATERIALIZED VIEW checks.reported_trial AS
+ SELECT jc.trial_id,
+    jc.requirements,
+    jc.label
+   FROM (core.trial t
+     JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
+  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
+  WITH NO DATA;
+
+
+--
+-- Name: trial_location; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.trial_location (
+    id bigint NOT NULL,
+    trial_id bigint NOT NULL,
+    source_id smallint NOT NULL,
+    country text NOT NULL,
+    city text,
+    postcode text,
+    site text,
+    status text,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    country_key text GENERATED ALWAYS AS (geo.name_key(country)) STORED,
+    postcode_key text GENERATED ALWAYS AS (geo.postcode_key(postcode)) STORED,
+    city_key text GENERATED ALWAYS AS (geo.name_key(city)) STORED,
+    country_iso2 character(2),
+    latitude double precision,
+    longitude double precision,
+    CONSTRAINT trial_location_country_check CHECK ((btrim(country) <> ''::text)),
+    CONSTRAINT trial_location_point_check CHECK (((latitude IS NULL) = (longitude IS NULL)))
+);
+
+
+--
+-- Name: TABLE trial_location; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.trial_location IS 'where a trial runs, per source: its sites (city, postcode, country) and countries';
+
+
+--
+-- Name: COLUMN trial_location.country_iso2; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.trial_location.country_iso2 IS 'the country''s ISO 3166 code (geo/countries.py); NULL: a name we don''t know (no part in finding trials by country)';
+
+
+--
+-- Name: COLUMN trial_location.latitude; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.trial_location.latitude IS 'where the site is, when the source says so; else geo.address_point by its address';
+
+
+--
+-- Name: reported_trial_country; Type: MATERIALIZED VIEW; Schema: checks; Owner: -
+--
+
+CREATE MATERIALIZED VIEW checks.reported_trial_country AS
+ SELECT jc.trial_id,
+    jc.requirements,
+    jc.label,
+    lower(l.country) AS key,
+    min(l.country) AS country
+   FROM ((core.trial t
+     JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
+     JOIN core.trial_location l ON ((l.trial_id = t.id)))
+  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
+  GROUP BY jc.trial_id, jc.requirements, jc.label, (lower(l.country))
+  WITH NO DATA;
+
+
+--
+-- Name: organisation; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.organisation (
+    id bigint NOT NULL,
+    name text NOT NULL,
+    name_key text GENERATED ALWAYS AS (lower(regexp_replace(btrim(name), '\s+'::text, ' '::text, 'g'::text))) STORED,
+    kind text,
+    country text,
+    commercial boolean,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    first_source smallint NOT NULL,
+    merged_into bigint,
+    CONSTRAINT organisation_check CHECK ((merged_into IS DISTINCT FROM id)),
+    CONSTRAINT organisation_name_check CHECK ((btrim(name) <> ''::text))
+);
+
+
+--
+-- Name: trial_sponsor; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.trial_sponsor (
+    trial_id bigint NOT NULL,
+    organisation_id bigint NOT NULL,
+    is_primary boolean NOT NULL,
+    source_id smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    removed_at timestamp with time zone,
+    removed_by bigint,
+    removal text,
+    CONSTRAINT trial_sponsor_check CHECK ((((removed_at IS NULL) = (removed_by IS NULL)) AND ((removed_at IS NULL) = (removal IS NULL)))),
+    CONSTRAINT trial_sponsor_removal_check CHECK ((removal = ANY (ARRAY['source'::text, 'person'::text])))
+);
+
+
+--
+-- Name: reported_trial_sponsor; Type: MATERIALIZED VIEW; Schema: checks; Owner: -
+--
+
+CREATE MATERIALIZED VIEW checks.reported_trial_sponsor AS
+ SELECT jc.trial_id,
+    jc.requirements,
+    jc.label,
+    s.organisation_id
+   FROM (((core.trial t
+     JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
+     JOIN core.trial_sponsor s ON (((s.trial_id = t.id) AND s.is_primary AND (s.removed_at IS NULL))))
+     JOIN core.organisation o ON (((o.id = s.organisation_id) AND (o.merged_into IS NULL))))
+  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
+  WITH NO DATA;
 
 
 --
@@ -1159,26 +1438,6 @@ ALTER TABLE core.llm_call ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
--- Name: organisation; Type: TABLE; Schema: core; Owner: -
---
-
-CREATE TABLE core.organisation (
-    id bigint NOT NULL,
-    name text NOT NULL,
-    name_key text GENERATED ALWAYS AS (lower(regexp_replace(btrim(name), '\s+'::text, ' '::text, 'g'::text))) STORED,
-    kind text,
-    country text,
-    commercial boolean,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    created_by bigint NOT NULL,
-    first_source smallint NOT NULL,
-    merged_into bigint,
-    CONSTRAINT organisation_check CHECK ((merged_into IS DISTINCT FROM id)),
-    CONSTRAINT organisation_name_check CHECK ((btrim(name) <> ''::text))
-);
-
-
---
 -- Name: organisation_id_seq; Type: SEQUENCE; Schema: core; Owner: -
 --
 
@@ -1359,20 +1618,6 @@ ALTER TABLE core.source ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
--- Name: trial; Type: TABLE; Schema: core; Owner: -
---
-
-CREATE TABLE core.trial (
-    id bigint NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    created_by bigint NOT NULL,
-    first_source smallint NOT NULL,
-    merged_into bigint,
-    CONSTRAINT trial_check CHECK ((merged_into IS DISTINCT FROM id))
-);
-
-
---
 -- Name: trial_id_seq; Type: SEQUENCE; Schema: core; Owner: -
 --
 
@@ -1398,53 +1643,6 @@ CREATE TABLE core.trial_identifier (
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     created_by bigint NOT NULL
 );
-
-
---
--- Name: trial_location; Type: TABLE; Schema: core; Owner: -
---
-
-CREATE TABLE core.trial_location (
-    id bigint NOT NULL,
-    trial_id bigint NOT NULL,
-    source_id smallint NOT NULL,
-    country text NOT NULL,
-    city text,
-    postcode text,
-    site text,
-    status text,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    created_by bigint NOT NULL,
-    country_key text GENERATED ALWAYS AS (geo.name_key(country)) STORED,
-    postcode_key text GENERATED ALWAYS AS (geo.postcode_key(postcode)) STORED,
-    city_key text GENERATED ALWAYS AS (geo.name_key(city)) STORED,
-    country_iso2 character(2),
-    latitude double precision,
-    longitude double precision,
-    CONSTRAINT trial_location_country_check CHECK ((btrim(country) <> ''::text)),
-    CONSTRAINT trial_location_point_check CHECK (((latitude IS NULL) = (longitude IS NULL)))
-);
-
-
---
--- Name: TABLE trial_location; Type: COMMENT; Schema: core; Owner: -
---
-
-COMMENT ON TABLE core.trial_location IS 'where a trial runs, per source: its sites (city, postcode, country) and countries';
-
-
---
--- Name: COLUMN trial_location.country_iso2; Type: COMMENT; Schema: core; Owner: -
---
-
-COMMENT ON COLUMN core.trial_location.country_iso2 IS 'the country''s ISO 3166 code (geo/countries.py); NULL: a name we don''t know (no part in finding trials by country)';
-
-
---
--- Name: COLUMN trial_location.latitude; Type: COMMENT; Schema: core; Owner: -
---
-
-COMMENT ON COLUMN core.trial_location.latitude IS 'where the site is, when the source says so; else geo.address_point by its address';
 
 
 --
@@ -1497,25 +1695,6 @@ ALTER TABLE core.trial_record ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
-);
-
-
---
--- Name: trial_sponsor; Type: TABLE; Schema: core; Owner: -
---
-
-CREATE TABLE core.trial_sponsor (
-    trial_id bigint NOT NULL,
-    organisation_id bigint NOT NULL,
-    is_primary boolean NOT NULL,
-    source_id smallint NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    created_by bigint NOT NULL,
-    removed_at timestamp with time zone,
-    removed_by bigint,
-    removal text,
-    CONSTRAINT trial_sponsor_check CHECK ((((removed_at IS NULL) = (removed_by IS NULL)) AND ((removed_at IS NULL) = (removal IS NULL)))),
-    CONSTRAINT trial_sponsor_removal_check CHECK ((removal = ANY (ARRAY['source'::text, 'person'::text])))
 );
 
 
@@ -2235,11 +2414,35 @@ ALTER TABLE ONLY checks.confirmation
 
 
 --
+-- Name: judgement_latest judgement_latest_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.judgement_latest
+    ADD CONSTRAINT judgement_latest_pkey PRIMARY KEY (trial_id, requirements);
+
+
+--
 -- Name: judgement judgement_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
 --
 
 ALTER TABLE ONLY checks.judgement
     ADD CONSTRAINT judgement_pkey PRIMARY KEY (run_id, trial_id);
+
+
+--
+-- Name: report_change report_change_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.report_change
+    ADD CONSTRAINT report_change_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: report_refresh report_refresh_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.report_refresh
+    ADD CONSTRAINT report_refresh_pkey PRIMARY KEY (one);
 
 
 --
@@ -2720,10 +2923,66 @@ CREATE INDEX confirmation_judgement_idx ON checks.confirmation USING btree (tria
 
 
 --
+-- Name: judgement_latest_requirements_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX judgement_latest_requirements_idx ON checks.judgement_latest USING btree (requirements, trial_id);
+
+
+--
 -- Name: judgement_trial_idx; Type: INDEX; Schema: checks; Owner: -
 --
 
 CREATE INDEX judgement_trial_idx ON checks.judgement USING btree (trial_id, run_id DESC);
+
+
+--
+-- Name: report_change_xact_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX report_change_xact_idx ON checks.report_change USING btree (xact);
+
+
+--
+-- Name: reported_trial_country_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX reported_trial_country_idx ON checks.reported_trial_country USING btree (requirements, key);
+
+
+--
+-- Name: reported_trial_country_key; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE UNIQUE INDEX reported_trial_country_key ON checks.reported_trial_country USING btree (trial_id, requirements, key);
+
+
+--
+-- Name: reported_trial_key; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE UNIQUE INDEX reported_trial_key ON checks.reported_trial USING btree (trial_id, requirements);
+
+
+--
+-- Name: reported_trial_requirements_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX reported_trial_requirements_idx ON checks.reported_trial USING btree (requirements);
+
+
+--
+-- Name: reported_trial_sponsor_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX reported_trial_sponsor_idx ON checks.reported_trial_sponsor USING btree (requirements, organisation_id);
+
+
+--
+-- Name: reported_trial_sponsor_key; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE UNIQUE INDEX reported_trial_sponsor_key ON checks.reported_trial_sponsor USING btree (trial_id, requirements, organisation_id);
 
 
 --
@@ -2888,6 +3147,13 @@ CREATE INDEX trial_location_iso2_idx ON core.trial_location USING btree (trial_i
 
 
 --
+-- Name: trial_location_trial_country_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX trial_location_trial_country_idx ON core.trial_location USING btree (trial_id, lower(country));
+
+
+--
 -- Name: trial_location_trial_idx; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -3028,10 +3294,45 @@ CREATE TRIGGER app_user_audit AFTER INSERT OR DELETE OR UPDATE ON auth.app_user 
 
 
 --
+-- Name: run judgement_latest_on_finish; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_on_finish AFTER UPDATE OF finished_at ON checks.run FOR EACH ROW WHEN (((old.finished_at IS NULL) AND (new.finished_at IS NOT NULL))) EXECUTE FUNCTION checks.judgement_latest_on_finish();
+
+
+--
+-- Name: judgement judgement_latest_on_insert; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_on_insert AFTER INSERT ON checks.judgement FOR EACH ROW WHEN ((new.error IS NULL)) EXECUTE FUNCTION checks.judgement_latest_on_insert();
+
+
+--
+-- Name: judgement judgement_latest_recompute; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_recompute AFTER DELETE OR UPDATE OF error ON checks.judgement FOR EACH ROW EXECUTE FUNCTION checks.judgement_latest_recompute();
+
+
+--
 -- Name: judgement judgement_withdrawn_audit; Type: TRIGGER; Schema: checks; Owner: -
 --
 
 CREATE TRIGGER judgement_withdrawn_audit AFTER UPDATE OF withdrawn_at, withdrawn_by, withdrawn_reason ON checks.judgement FOR EACH ROW EXECUTE FUNCTION core.audit('run_id,trial_id', 'trace,parts,agreement');
+
+
+--
+-- Name: judgement report_change; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF label, error, withdrawn_at ON checks.judgement FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
+
+
+--
+-- Name: run report_change; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER UPDATE OF finished_at ON checks.run FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
 
 
 --
@@ -3144,6 +3445,34 @@ CREATE TRIGGER possible_duplicate_audit AFTER INSERT OR DELETE OR UPDATE ON core
 --
 
 CREATE TRIGGER reference_load_audit AFTER INSERT OR DELETE OR UPDATE ON core.reference_load FOR EACH ROW EXECUTE FUNCTION core.audit('id');
+
+
+--
+-- Name: organisation report_change; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF merged_into ON core.organisation FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
+
+
+--
+-- Name: trial report_change; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF merged_into ON core.trial FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
+
+
+--
+-- Name: trial_location report_change; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE ON core.trial_location FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
+
+
+--
+-- Name: trial_sponsor report_change; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE ON core.trial_sponsor FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
 
 
 --
@@ -4101,4 +4430,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261127120000'),
     ('20261128100000'),
     ('20261128110000'),
-    ('20261129100000');
+    ('20261129100000'),
+    ('20261129110000'),
+    ('20261129120000'),
+    ('20261129130000');

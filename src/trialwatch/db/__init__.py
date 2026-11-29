@@ -43,6 +43,10 @@ SYSTEM_ACTOR_ID = 1
 _pool: ConnectionPool | None = None
 # How long a request waits for a free connection before it fails (and shows an error page)
 POOL_WAIT_SECONDS = 10
+# The longest one statement of a page may run: past it the database cancels it and the page shows an
+# error, instead of the query running on after the visitor left while it holds a connection every
+# other page needs. Only the web pool's connections have it: jobs legitimately run longer.
+WEB_STATEMENT_TIMEOUT = "20s"
 
 
 def open_pool(max_size: int = 10) -> None:
@@ -51,7 +55,8 @@ def open_pool(max_size: int = 10) -> None:
     global _pool
     if _pool is not None:
         return
-    settings = {"autocommit": True, "options": SESSION_OPTIONS, **LIVENESS}
+    options = f"{SESSION_OPTIONS} -c statement_timeout={WEB_STATEMENT_TIMEOUT}"
+    settings = {"autocommit": True, "options": options, **LIVENESS}
     _pool = ConnectionPool(
         config.database_url(),
         min_size=1,

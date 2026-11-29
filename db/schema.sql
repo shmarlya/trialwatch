@@ -107,6 +107,57 @@ COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
 
 
 --
+-- Name: judgement_latest_on_finish(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_on_finish() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
+    SELECT j.trial_id, NEW.requirements, j.run_id FROM checks.judgement j WHERE j.run_id = NEW.id AND j.error IS NULL
+    ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
+    RETURN NULL;
+END $$;
+
+
+--
+-- Name: judgement_latest_on_insert(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_on_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
+    SELECT NEW.trial_id, r.requirements, NEW.run_id FROM checks.run r
+     WHERE r.id = NEW.run_id AND r.finished_at IS NOT NULL
+    ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
+    RETURN NULL;
+END $$;
+
+
+--
+-- Name: judgement_latest_recompute(); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.judgement_latest_recompute() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    DELETE FROM checks.judgement_latest l USING checks.run r
+     WHERE r.id = OLD.run_id AND l.trial_id = OLD.trial_id AND l.requirements = r.requirements;
+    INSERT INTO checks.judgement_latest (trial_id, requirements, run_id)
+    SELECT j.trial_id, r.requirements, max(j.run_id)
+      FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
+     WHERE j.trial_id = OLD.trial_id AND j.error IS NULL AND r.finished_at IS NOT NULL
+       AND r.requirements = (SELECT requirements FROM checks.run WHERE id = OLD.run_id)
+     GROUP BY j.trial_id, r.requirements;
+    RETURN NULL;
+END $$;
+
+
+--
 -- Name: audit(); Type: FUNCTION; Schema: core; Owner: -
 --
 
@@ -447,6 +498,24 @@ COMMENT ON COLUMN checks.judgement.withdrawn_reason IS 'why staff withdrew it: s
 
 
 --
+-- Name: judgement_latest; Type: TABLE; Schema: checks; Owner: -
+--
+
+CREATE TABLE checks.judgement_latest (
+    trial_id bigint NOT NULL,
+    requirements text NOT NULL,
+    run_id bigint NOT NULL
+);
+
+
+--
+-- Name: TABLE judgement_latest; Type: COMMENT; Schema: checks; Owner: -
+--
+
+COMMENT ON TABLE checks.judgement_latest IS 'each trial''s current judgement per requirement set (checks.judgement_current), kept by triggers';
+
+
+--
 -- Name: run; Type: TABLE; Schema: checks; Owner: -
 --
 
@@ -645,7 +714,7 @@ CREATE VIEW core.trial_record_current AS
 --
 
 CREATE VIEW checks.judgement_current AS
- SELECT DISTINCT ON (j.trial_id, r.requirements) j.run_id,
+ SELECT j.run_id,
     j.trial_id,
     j.label,
     j.parts,
@@ -675,7 +744,8 @@ CREATE VIEW checks.judgement_current AS
     j.withdrawn_reason,
     COALESCE(k.started_at, r.started_at) AS checked_at,
     k.run_id AS confirmed_by
-   FROM ((checks.judgement j
+   FROM (((checks.judgement_latest cur
+     JOIN checks.judgement j ON (((j.run_id = cur.run_id) AND (j.trial_id = cur.trial_id))))
      JOIN checks.run r ON ((r.id = j.run_id)))
      LEFT JOIN LATERAL ( SELECT c.run_id,
             cr.started_at
@@ -683,9 +753,7 @@ CREATE VIEW checks.judgement_current AS
              JOIN checks.run cr ON ((cr.id = c.run_id)))
           WHERE ((c.trial_id = j.trial_id) AND (c.judgement_run_id = j.run_id) AND (cr.finished_at IS NOT NULL))
           ORDER BY c.run_id DESC
-         LIMIT 1) k ON (true))
-  WHERE ((j.error IS NULL) AND (r.finished_at IS NOT NULL))
-  ORDER BY j.trial_id, r.requirements, j.run_id DESC;
+         LIMIT 1) k ON (true));
 
 
 --
@@ -2235,6 +2303,14 @@ ALTER TABLE ONLY checks.confirmation
 
 
 --
+-- Name: judgement_latest judgement_latest_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
+--
+
+ALTER TABLE ONLY checks.judgement_latest
+    ADD CONSTRAINT judgement_latest_pkey PRIMARY KEY (trial_id, requirements);
+
+
+--
 -- Name: judgement judgement_pkey; Type: CONSTRAINT; Schema: checks; Owner: -
 --
 
@@ -2720,6 +2796,13 @@ CREATE INDEX confirmation_judgement_idx ON checks.confirmation USING btree (tria
 
 
 --
+-- Name: judgement_latest_requirements_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX judgement_latest_requirements_idx ON checks.judgement_latest USING btree (requirements, trial_id);
+
+
+--
 -- Name: judgement_trial_idx; Type: INDEX; Schema: checks; Owner: -
 --
 
@@ -3025,6 +3108,27 @@ CREATE INDEX mesh_tree_ui_idx ON vocab.mesh_tree USING btree (ui);
 --
 
 CREATE TRIGGER app_user_audit AFTER INSERT OR DELETE OR UPDATE ON auth.app_user FOR EACH ROW EXECUTE FUNCTION core.audit('id', 'password_hash');
+
+
+--
+-- Name: run judgement_latest_on_finish; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_on_finish AFTER UPDATE OF finished_at ON checks.run FOR EACH ROW WHEN (((old.finished_at IS NULL) AND (new.finished_at IS NOT NULL))) EXECUTE FUNCTION checks.judgement_latest_on_finish();
+
+
+--
+-- Name: judgement judgement_latest_on_insert; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_on_insert AFTER INSERT ON checks.judgement FOR EACH ROW WHEN ((new.error IS NULL)) EXECUTE FUNCTION checks.judgement_latest_on_insert();
+
+
+--
+-- Name: judgement judgement_latest_recompute; Type: TRIGGER; Schema: checks; Owner: -
+--
+
+CREATE TRIGGER judgement_latest_recompute AFTER DELETE OR UPDATE OF error ON checks.judgement FOR EACH ROW EXECUTE FUNCTION checks.judgement_latest_recompute();
 
 
 --
@@ -4101,4 +4205,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261127120000'),
     ('20261128100000'),
     ('20261128110000'),
-    ('20261129100000');
+    ('20261129100000'),
+    ('20261129110000');

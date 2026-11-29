@@ -42,3 +42,41 @@ def missing(conn: psycopg.Connection) -> list[str]:
     if not row[1]:
         found.append(MESH)
     return found
+
+
+# What follows a load, run after it commits, so a worker stopped or an attempt failed can leave it half
+# done with the data itself there: every site found again with GeoNames, every search document built
+# again with MeSH's concepts
+GEOCODING = "geocoding"
+REINDEX = "reindex"
+
+
+def unfinished(conn: psycopg.Connection) -> list[str]:
+    """What follows a load not done yet (GEOCODING, REINDEX): GeoNames is there and a site address was
+    never looked for in it; MeSH is there and a search document was built before its latest load ended.
+    A retry, or the next worker start, finds it here and carries on."""
+    row = conn.execute(
+        """
+        SELECT EXISTS (SELECT FROM geo.place)
+               AND EXISTS (SELECT FROM core.trial_location l
+                           WHERE (l.city_key <> '' OR l.postcode_key <> '')
+                             AND NOT EXISTS (SELECT FROM geo.address_point a
+                                             WHERE a.country_key = l.country_key AND a.postcode_key = l.postcode_key
+                                               AND a.city_key = l.city_key)),
+               EXISTS (SELECT FROM vocab.mesh_descriptor)
+               AND EXISTS (SELECT FROM search.document d
+                           WHERE d.built_at < (SELECT max(finished_at) FROM core.reference_load
+                                               WHERE name = 'mesh'))
+        """
+    ).fetchone()
+    found = []
+    if row[0]:
+        found.append(GEOCODING)
+    if row[1]:
+        found.append(REINDEX)
+    return found
+
+
+def to_do(conn: psycopg.Connection) -> list[str]:
+    """What a reference job has to do: the data missing, then what follows a load left half done."""
+    return missing(conn) + unfinished(conn)

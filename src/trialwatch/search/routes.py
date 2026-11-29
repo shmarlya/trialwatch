@@ -8,12 +8,14 @@ from fastapi.responses import HTMLResponse
 
 from trialwatch import db, telemetry
 from trialwatch.db import auth as auth_db
+from trialwatch.db import numbers as numbers_db
+from trialwatch.db import reference as reference_db
 from trialwatch.db import search as search_db
 from trialwatch.search import categories as search_categories
 from trialwatch.search import find as finding
 from trialwatch.search import query as search_query
 from trialwatch.search.constants import AGE_GROUP_WORDS, DISTANCES, PHASE_WORDS
-from trialwatch.web.deps import TEMPLATES, Requires
+from trialwatch.web.deps import TEMPLATES, Requires, default_settings
 
 router = APIRouter()
 
@@ -51,13 +53,17 @@ def find(
     links = None
     urls = {}
     why = {}
+    places_missing = False
     with db.connect_system() as conn:
         if params.given():
+            # without GeoNames a place is read as a word (db/reference.py): the page says so
+            places_missing = reference_db.GEONAMES in reference_db.missing(conn)
             result = _counted_find(conn, params)
             links = finding.links(params, result)
             urls = result.urls
             why = result.why
         indexed = search_db.recruiting_count(conn)
+        trial_numbers = numbers_db.trial_numbers(conn, default_settings().requirements)
     examples = []
     for example in FIND_EXAMPLES:
         examples.append((example, finding.example_href(example)))
@@ -74,6 +80,8 @@ def find(
         "categories": search_categories.all_categories(),
         "describe": search_query.describe,
         "indexed": indexed,
+        "places_missing": places_missing,
+        "trial_numbers": trial_numbers,
     }
     response = TEMPLATES.TemplateResponse(request, "find.html", context)
     response.headers["Cache-Control"] = "no-store"

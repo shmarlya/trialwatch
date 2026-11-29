@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "patient.html" import search_box %}
 {% from "glance.html" import at_a_glance %}
+{% from "numbers.html" import trial_numbers as numbers_card with context %}
 {% block title %}TrialWatch{% endblock %}
 {% block content %}
 <h1>TrialWatch</h1>
@@ -12,4 +13,5 @@
   {{ search_box() }}
 </section>
 {{ at_a_glance(times, spend, recruiting) }}
+{{ numbers_card(trial_numbers, open=true) }}
 {% endblock %}

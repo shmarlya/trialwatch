@@ -15,6 +15,7 @@ from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
 from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex
 from trialwatch.db import core, overview
+from trialwatch.db import numbers as numbers_db
 from trialwatch.db import search as search_db
 from trialwatch.db.core import Identifier
 from trialwatch.gold.views import gold_items_for
@@ -59,6 +60,7 @@ def trials_page(
     page = max(page, 1)
     with db.connect_system() as conn:
         total = overview.trial_count(conn, search, state)
+        trial_numbers = numbers_db.trial_numbers(conn, default_settings().requirements)
         rows = overview.trial_rows(
             conn,
             default_settings().requirements,
@@ -70,6 +72,7 @@ def trials_page(
         )
     context = {
         "rows": rows,
+        "trial_numbers": trial_numbers,
         "q": q,
         "evidence_state": evidence_state,
         "filters": overview.EVIDENCE_FILTERS,

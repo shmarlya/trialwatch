@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote as url_quote
 from urllib.parse import urlparse, urlsplit
 
+import psycopg
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -19,6 +20,7 @@ from trialwatch.checks import settings as check_settings
 from trialwatch.db import auth as auth_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
+from trialwatch.db import reference as reference_db
 from trialwatch.geo import countries
 from trialwatch.llm import dollars
 
@@ -32,16 +34,38 @@ def auth_context(request: Request) -> dict:
     who(name) to show a writer's name (to the public, a person is only "TrialWatch staff")."""
     user = signed_in(request)
     attention = 0
+    missing = []
     if user is not None and actions.allowed(user.role, "job.view"):
         with db.connect_system() as conn:
             attention = jobs_db.needing_attention(conn)
+            missing = missing_reference(conn)
     return {
         "user": user,
         "can": Permissions(user),
         "chart_roles": actions.ROLES,
         "who": Who(staff_view(request)),
         "jobs_needing_attention": attention,
+        "reference_missing": missing,
     }
+
+
+# For the staff's warning: what search does without each reference dataset, and the command that loads it
+MISSING_REFERENCE = {
+    reference_db.GEONAMES: (
+        "GeoNames",
+        "place and country names are read as words in the trials' texts, not as where they recruit",
+        "trialwatch geo load",
+    ),
+    reference_db.MESH: ("MeSH", "a condition's other names are not searched for", "trialwatch vocab load"),
+}
+
+
+def missing_reference(conn: psycopg.Connection) -> list[tuple[str, str, str]]:
+    """(name, what search does without it, command) of each reference dataset missing."""
+    found = []
+    for name in reference_db.missing(conn):
+        found.append(MISSING_REFERENCE[name])
+    return found
 
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates", context_processors=[auth_context])

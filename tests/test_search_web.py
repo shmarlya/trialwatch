@@ -64,7 +64,7 @@ def test_diabetes_paris_finds_the_site_in_villejuif_and_not_lyon(trials):
     assert response.status_code == 200
     page = response.text
     assert shown(page) == {NEAR_PARIS}
-    assert "near Paris, France" in page and "within 50 km" in page
+    assert "near Paris, France" in page and "within 200 km" in page
     assert "Gustave Roussy" in page and "Villejuif" in page and "km</b>" in page
     # the ended trial has a site in Paris itself, and is never found
     assert ENDED not in page

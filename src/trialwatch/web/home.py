@@ -12,6 +12,7 @@ from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
 from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
+from trialwatch.db import numbers as numbers_db
 from trialwatch.db import overview
 from trialwatch.db import search as search_db
 from trialwatch.jobs import tasks
@@ -39,7 +40,14 @@ def home(request: Request, error: str | None = None) -> HTMLResponse:
         spend = costs_db.spend_totals(conn)
         checked = overview.published_trial_count(conn, default_settings().requirements, overview.PublicFilter())
         recruiting = search_db.recruiting_count(conn)
-    context = {"times": times, "spend": spend, "checked": checked, "recruiting": recruiting}
+        trial_numbers = numbers_db.trial_numbers(conn, default_settings().requirements)
+    context = {
+        "times": times,
+        "spend": spend,
+        "checked": checked,
+        "recruiting": recruiting,
+        "trial_numbers": trial_numbers,
+    }
     return TEMPLATES.TemplateResponse(request, "home.html", context)
 
 
@@ -96,6 +104,7 @@ def public_home(
             checked_to=_day(checked_to),
         )
         total = overview.published_trial_count(conn, defaults.requirements, found)
+        trial_numbers = numbers_db.trial_numbers(conn, defaults.requirements)
         rows = overview.published_trial_rows(
             conn, defaults.requirements, found, offset=(page - 1) * TRIALS_PER_PAGE, limit=TRIALS_PER_PAGE
         )
@@ -110,6 +119,7 @@ def public_home(
     }
     context = {
         "rows": rows,
+        "trial_numbers": trial_numbers,
         "shown": shown,
         "results": overview.PUBLIC_LABELS,
         "statuses": statuses,

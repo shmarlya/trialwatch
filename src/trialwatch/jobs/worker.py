@@ -46,7 +46,7 @@ from trialwatch.db import core
 from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db.jobs import Job
-from trialwatch.jobs import PRIORITY_AUTOMATIC, currency, steps, tasks
+from trialwatch.jobs import PRIORITY_AUTOMATIC, currency, reference, steps, tasks
 from trialwatch.jobs.retry import PermanentError, backoff
 from trialwatch.jobs.steps import JobContext, Outcome
 
@@ -448,6 +448,18 @@ def start_due_schedules(queue: psycopg.Connection) -> list[int]:
             )
         log.info("schedule %s started job %s", schedule.name, job_id)
         started.append(job_id)
+
+
+def queue_missing_reference() -> int | None:
+    """When the worker starts: a job to load GeoNames or MeSH if either is missing (jobs/reference.py).
+    A database not up yet is no reason to stop here: the worker's loop waits for it, and the next start
+    looks again."""
+    try:
+        with db.connect_system() as queue:
+            return reference.queue_if_missing(queue, tasks.TASKS[reference.KIND].max_attempts)
+    except psycopg.OperationalError as exc:
+        log.warning("could not see whether reference data is missing (%s)", exc)
+        return None
 
 
 def run(once: bool = False, should_stop: Callable[[], bool] | None = None,

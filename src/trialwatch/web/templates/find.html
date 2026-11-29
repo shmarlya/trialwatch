@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "patient.html" import search_box, trial_card, disclaimer %}
+{% from "numbers.html" import trial_numbers as numbers_card with context %}
 {% block title %}Find a trial that is recruiting · TrialWatch{% endblock %}
 {% block content %}
 <h1>Find a trial that is recruiting</h1>
@@ -8,6 +9,7 @@
 
 {% if result %}
 {% set reading = result.reading %}
+{% if places_missing %}<div class="alert warn" role="status">Searching by place is not available at the moment: a place or country in your search is looked for as a word in the trials’ descriptions, not by where they recruit, so trials near you may be missing.</div>{% endif %}
 <div class="interpretation" role="status">
   <span class="small muted">Searching for</span>
   {% for part in describe(reading) %}<b>{{ part }}</b>{% if not loop.last %} · {% endif %}{% endfor %}
@@ -55,5 +57,6 @@
 <p class="small">Try: {% for example, href in examples %}<a href="{{ href }}">{{ example }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <p class="small muted">Nothing you search for is stored.</p>
 {% endif %}
+{{ numbers_card(trial_numbers, here="recruiting") }}
 {{ disclaimer() }}
 {% endblock %}

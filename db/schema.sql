@@ -1681,7 +1681,7 @@ CREATE TABLE jobs.job (
     waiting_on bigint,
     wait_until timestamp with time zone,
     CONSTRAINT job_check CHECK (((status = ANY (ARRAY['succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text])) = (finished_at IS NOT NULL))),
-    CONSTRAINT job_kind_check CHECK ((kind = ANY (ARRAY['sync'::text, 'transfer'::text, 'check'::text, 'refresh'::text, 'annotate'::text]))),
+    CONSTRAINT job_kind_check CHECK ((kind = ANY (ARRAY['sync'::text, 'transfer'::text, 'check'::text, 'refresh'::text, 'annotate'::text, 'reference'::text]))),
     CONSTRAINT job_max_attempts_check CHECK ((max_attempts >= 1)),
     CONSTRAINT job_progress_done_check CHECK ((progress_done >= 0)),
     CONSTRAINT job_progress_total_check CHECK ((progress_total >= 0)),
@@ -4100,4 +4100,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261127110000'),
     ('20261127120000'),
     ('20261128100000'),
-    ('20261128110000');
+    ('20261128110000'),
+    ('20261129100000');

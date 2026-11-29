@@ -23,3 +23,22 @@ def finish_load(
         "WHERE id = %s",
         (Jsonb(files), Jsonb(counts), version, load_id),
     )
+
+
+# The reference data patient search reads and no source gives: GeoNames (places and countries, where
+# each site is) and MeSH (what a condition's name means)
+GEONAMES = "geonames"
+MESH = "mesh"
+
+
+def missing(conn: psycopg.Connection) -> list[str]:
+    """The reference data not loaded at all (GEONAMES, MESH). Without GeoNames a search reads "Paris" and
+    "France" as words in the trials' texts, not as where they recruit; without MeSH "heart attack" does
+    not find myocardial infarction. The site still runs, so this is easy to miss (production, 2026-11)."""
+    row = conn.execute("SELECT EXISTS (SELECT FROM geo.place), EXISTS (SELECT FROM vocab.mesh_descriptor)").fetchone()
+    found = []
+    if not row[0]:
+        found.append(GEONAMES)
+    if not row[1]:
+        found.append(MESH)
+    return found

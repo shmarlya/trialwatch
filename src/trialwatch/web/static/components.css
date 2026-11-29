@@ -328,3 +328,11 @@ a.card-link .small.muted { color: var(--link); }
 .dataset-picker { margin-bottom: var(--sp-4); }
 .dataset-card.current { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
 .dataset-card p:last-child { margin-bottom: 0; }
+
+/* Why the numbers differ (numbers.html): each page's count, per source */
+.trial-numbers summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.trial-numbers summary .panel-title { margin: 0; }
+.numbers-table { margin: var(--sp-3) 0; }
+.numbers-table th[scope="row"] { text-transform: none; letter-spacing: 0; font-size: var(--fs-base); color: var(--text); }
+.numbers-table td.num { font-size: var(--fs-base); }
+.numbers-table tr.here > * { background: var(--info-bg); }

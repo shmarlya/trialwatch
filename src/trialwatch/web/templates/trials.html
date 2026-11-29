@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select %}
 {% from "macros.html" import label, evidence_state %}
+{% from "numbers.html" import trial_numbers as numbers_card with context %}
 {% block title %}Trials · TrialWatch{% endblock %}
 {% block content %}
 <h1>Trials</h1>
 {% if can("view.internal") %}<p class="sub">Every trial from every source, newest first.</p>{% else %}<p class="sub">Every trial we follow, newest first.</p>{% endif %}
+{{ numbers_card(trial_numbers, here="trials") }}
 {% call filter_bar("/trials", active=(q or evidence_state)) %}
   {{ filter_text("q", q, "Search by identifier, title or sponsor") }}
   {% if can("view.internal") %}{{ filter_select("evidence_state", filters, evidence_state, any="any evidence", label="Evidence") }}{% endif %}

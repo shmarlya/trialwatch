@@ -3135,6 +3135,13 @@ CREATE INDEX trial_location_iso2_idx ON core.trial_location USING btree (trial_i
 
 
 --
+-- Name: trial_location_trial_country_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX trial_location_trial_country_idx ON core.trial_location USING btree (trial_id, lower(country));
+
+
+--
 -- Name: trial_location_trial_idx; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -4413,4 +4420,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261128110000'),
     ('20261129100000'),
     ('20261129110000'),
-    ('20261129120000');
+    ('20261129120000'),
+    ('20261129130000');

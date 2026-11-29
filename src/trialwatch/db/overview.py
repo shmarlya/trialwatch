@@ -826,22 +826,23 @@ class TrialChoice:
     id: int
     name: str
     title: str | None
-    readable_pages: int
+    # it has a readable page of those kinds (else the form shows it, not ready)
+    readable: bool
     label: str | None
 
 
 def trial_choices(conn: psycopg.Connection, trial_ids: list[int], kinds: list[str], requirements: str
                   ) -> list[TrialChoice]:
-    """These trials with their readable pages of these kinds and their current label under the set."""
+    """These trials, whether each has a readable page of these kinds, and their current label under the set."""
     with conn.cursor(row_factory=class_row(TrialChoice)) as cur:
         return cur.execute(
             f"""
             SELECT t.id, {_NAME} AS name,
                    coalesce(reg.r->>'public_title', reg.r->>'full_title') AS title,
-                   (SELECT count(*)::int FROM core.trial_document l JOIN core.document_current d ON d.id = l.document_id
-                      JOIN core.page_text p ON p.file_sha256 = d.file_sha256
-                     WHERE l.trial_id = t.id AND l.removed_at IS NULL AND d.kind = ANY(%(kinds)s)
-                       AND {_READABLE}) AS readable_pages,
+                   EXISTS (SELECT FROM core.trial_document l JOIN core.document_current d ON d.id = l.document_id
+                             JOIN core.page_text p ON p.file_sha256 = d.file_sha256
+                            WHERE l.trial_id = t.id AND l.removed_at IS NULL AND d.kind = ANY(%(kinds)s)
+                              AND {_READABLE}) AS readable,
                    jc.label
             FROM core.trial t
             LEFT JOIN LATERAL (SELECT {_LATEST_REGISTERED} AS r) reg ON true
@@ -904,12 +905,13 @@ def prompt_uses(conn: psycopg.Connection) -> list[PromptUse]:
         ).fetchall()
 
 
-def run_prompt_text(conn: psycopg.Connection, prompt_sha256: bytes) -> str | None:
-    """A prompt text as a run stored it (it may differ from today's file of the same name)."""
-    row = conn.execute("SELECT prompt_text FROM checks.run WHERE prompt_sha256 = %s LIMIT 1", (prompt_sha256,)).fetchone()
-    if row is None:
-        return None
-    return row[0]
+def run_prompt_texts(conn: psycopg.Connection) -> dict[str, str]:
+    """Each prompt text runs stored (it may differ from today's file of the same name), by its sha256 in hex."""
+    rows = conn.execute(
+        "SELECT DISTINCT ON (prompt_sha256) encode(prompt_sha256, 'hex'), prompt_text FROM checks.run "
+        "ORDER BY prompt_sha256, id"
+    ).fetchall()
+    return dict(rows)
 
 
 # --- gold datasets: which items name a trial we hold, and our latest judgement of it ---------------
@@ -931,9 +933,10 @@ def trials_for_identifiers(conn: psycopg.Connection, identifiers: list[tuple[str
         """,
         (schemes, values),
     ).fetchall()
+    resolved = core.resolved_trials(conn, [trial_id for _, _, trial_id in rows])
     found = {}
     for scheme, value, trial_id in rows:
-        found[(scheme, value)] = core.resolved_trial(conn, trial_id)
+        found[(scheme, value)] = resolved[trial_id]
     return found
 
 

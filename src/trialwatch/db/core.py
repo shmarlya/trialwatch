@@ -122,6 +122,26 @@ def resolved_trial(conn: psycopg.Connection, trial_id: int) -> int:
         current = row[0]
 
 
+def resolved_trials(conn: psycopg.Connection, trial_ids: Sequence[int]) -> dict[int, int]:
+    """Each trial -> itself, or the trial it was merged into (following the chain): resolved_trial for many
+    at once. Trials that don't exist are left out."""
+    rows = conn.execute(
+        """
+        WITH RECURSIVE chain AS (
+            SELECT t.id AS start, t.id, t.merged_into, 0 AS steps
+              FROM core.trial t WHERE t.id = ANY(%s)
+            UNION ALL
+            SELECT c.start, t.id, t.merged_into, c.steps + 1
+              FROM chain c JOIN core.trial t ON t.id = c.merged_into
+             WHERE c.steps < 100
+        )
+        SELECT DISTINCT ON (start) start, id FROM chain ORDER BY start, steps DESC
+        """,
+        (list(trial_ids),),
+    ).fetchall()
+    return dict(rows)
+
+
 def trials_with_identifiers(conn: psycopg.Connection, identifiers: Sequence[Identifier]) -> dict[Identifier, int]:
     """Identifier -> trial it belongs to (after merges), for the identifiers already known."""
     found = {}

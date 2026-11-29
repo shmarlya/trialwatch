@@ -51,10 +51,7 @@ def prompts_page(
     different text: the runs keep the one they sent)."""
     with db.connect_system() as conn:
         uses = overview.prompt_uses(conn)
-        used_texts = {}
-        for use in uses:
-            key = use.prompt_sha256.hex()
-            used_texts[key] = overview.run_prompt_text(conn, use.prompt_sha256)
+        used_texts = overview.run_prompt_texts(conn)
     current = []
     current_hashes = set()
     for name in prompts.prompt_names():

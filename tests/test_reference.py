@@ -117,8 +117,8 @@ def test_the_job_loads_what_is_missing_and_search_reads_places_again(app_conn, f
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "succeeded", job.last_error
     assert job.result["missing"] == [reference_db.GEONAMES, reference_db.MESH]
-    assert job.result["geonames"]["geocoded"] >= 1 and job.result["mesh"]["documents"] >= 1
-    assert reference_db.missing(app_conn) == []
+    assert job.result["geocoded"] >= 1 and job.result["documents"] >= 1
+    assert reference_db.missing(app_conn) == [] and reference_db.unfinished(app_conn) == []
     assert any(line.startswith("geocoded ") for line in line_texts(app_conn, job_id))
     after = public.get("/find", params={"q": "diabetes Paris"}).text
     assert shown(after, keys=(NEAR_PARIS,)) == {trial_near_paris}
@@ -142,6 +142,46 @@ def test_only_what_is_missing_is_loaded(app_conn, from_files, tmp_path):
     queue_reference(app_conn)
     assert worker.run(once=True) == 1
     assert geonames.calls == 0 and mesh.calls == 1
+
+
+def test_a_rebuild_left_half_done_is_finished_by_the_next_job(app_conn, from_files, tmp_path, trial_near_paris):
+    """MeSH loaded, and the worker stopped before every search document was built again: MeSH is there,
+    so nothing is missing, but the documents lack its concepts until a job builds them."""
+    geonames, mesh = from_files
+    folder = tmp_path / "already"
+    folder.mkdir()
+    geo_loading.load(app_conn, LOADED, write_files(folder))
+    geo_loading.geocode_missing(app_conn)
+    vocab_loading.load_mesh(app_conn, None, write_mesh(folder))
+    assert reference_db.missing(app_conn) == []
+    assert reference_db.unfinished(app_conn) == [reference_db.REINDEX]
+
+    job_id = queue_reference(app_conn)
+    assert job_id is not None
+    assert worker.run(once=True) == 1
+    job = jobs_db.job(app_conn, job_id)
+    assert job.status == "succeeded", job.last_error
+    assert job.result["documents"] >= 1 and "mesh" not in job.result
+    assert geonames.calls == 0 and mesh.calls == 0
+    assert reference_db.unfinished(app_conn) == []
+    assert queue_reference(app_conn) is None
+
+
+def test_sites_left_to_find_are_found_by_the_next_job(app_conn, from_files, tmp_path, trial_near_paris):
+    """GeoNames loaded, and the worker stopped before every site was looked for in it."""
+    geonames, mesh = from_files
+    folder = tmp_path / "already"
+    folder.mkdir()
+    geo_loading.load(app_conn, LOADED, write_files(folder))
+    assert reference_db.GEOCODING in reference_db.unfinished(app_conn)
+
+    job_id = queue_reference(app_conn)
+    assert worker.run(once=True) == 1
+    job = jobs_db.job(app_conn, job_id)
+    assert job.status == "succeeded", job.last_error
+    assert job.result["geocoded"] >= 1 and "geonames" not in job.result
+    assert geonames.calls == 0 and mesh.calls == 1
+    assert reference_db.to_do(app_conn) == []
 
 
 def test_a_download_that_fails_is_tried_again_later(app_conn, monkeypatch):

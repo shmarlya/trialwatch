@@ -204,7 +204,8 @@ condition's name means), which no source gives. Without them the site still runs
 "Paris" found 1 of the 991 trials recruiting near it). So when the worker starts and either is missing, it queues
 a job of kind `reference` (`jobs/reference.py`, ahead of TrialWatch's other jobs) that downloads and loads what is
 missing: GeoNames and then every site's point (`geo load`), MeSH and then every search document (`vocab load`). A
-download that fails is tried again later, like any job; a worker started again later queues another. Until it has
+download that fails is tried again later, like any job; a worker started again later queues another, and so does
+a load whose sites or search documents were left half done (a worker stopped mid-way): the job carries on with them. Until it has
 run, the web server says so in its log at start, staff see a warning on every page, and the search page tells the
 public that searching by place is not available. To load a newer release, run `geo load` or `vocab load` by hand.
 

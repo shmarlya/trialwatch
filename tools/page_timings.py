@@ -11,6 +11,7 @@ median time of `--repeat` views, the status, and the queries. A page slower than
 
 import argparse
 import os
+import secrets
 import statistics
 import sys
 import time
@@ -114,21 +115,36 @@ def main() -> int:
         print("set DATABASE_URL to the database to time pages against", file=sys.stderr)
         return 2
 
-    from fastapi.testclient import TestClient
-
     from trialwatch import db
     from trialwatch.auth import passwords, sessions
     from trialwatch.db import auth as auth_db
-    from trialwatch.db import core
-    from trialwatch.web import app as web
 
-    email, password = "page-timings@test.example", "page-timings-password"
+    # a new password each time, never one written down anywhere, and the user disabled again at the end: a
+    # database this ran against keeps no admin anyone could sign in as
+    email, password = "page-timings@test.example", secrets.token_urlsafe(32)
     with db.connect(actor="page-timings") as conn:
         if auth_db.user_by_email(conn, email) is None:
-            core.act_as(conn, "page-timings")
             auth_db.add_user(conn, email, passwords.hashed(password), "admin")
+        else:
+            auth_db.set_password_hash(conn, email, passwords.hashed(password))
+            auth_db.set_disabled(conn, email, False)
         token = sessions.sign_in(conn, email, password)
         ids = sample_ids(conn)
+    try:
+        return time_pages(args, ids, token)
+    finally:
+        with db.connect(actor="page-timings") as conn:
+            auth_db.drop_sessions_of(conn, email)
+            auth_db.set_disabled(conn, email, True)
+
+
+def time_pages(args: argparse.Namespace, ids: dict, token: str) -> int:
+    """Open every page, print the table (and write it to --out)."""
+    from fastapi.testclient import TestClient
+
+    from trialwatch.auth import sessions
+    from trialwatch.web import app as web
+
     count_queries()
 
     lines = [f"Pages timed {time.strftime('%Y-%m-%d %H:%M')}, median of {args.repeat}; ids: {ids}", ""]

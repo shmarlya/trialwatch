@@ -7,7 +7,7 @@ import re
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
 from trialwatch import db
@@ -29,6 +29,7 @@ from trialwatch.web.deps import (
     Requires,
     default_settings,
     or_none,
+    refresh_reports,
     running,
     short_error,
     staff_view,
@@ -183,6 +184,7 @@ def transfer_trial(
 @router.post("/trials/{trial_id}/sponsors")
 def add_sponsor(
     trial_id: int,
+    background: BackgroundTasks,
     name: Annotated[str, Form()],
     primary: Annotated[bool, Form()] = False,
     user: auth_db.User = Depends(Requires("trial.sponsor.edit")),
@@ -193,16 +195,22 @@ def add_sponsor(
         return with_error(f"/trials/{trial_id}", "a sponsor needs a name", "#sponsors")
     with db.connect(actor=user.email) as conn:
         core.add_trial_sponsor(conn, trial_id, core.Sponsor(name=cleaned, primary=primary), manual.SOURCE)
+    # the reports count a trial under its primary sponsors
+    background.add_task(refresh_reports)
     return see_other(f"/trials/{trial_id}#sponsors")
 
 
 @router.post("/trials/{trial_id}/sponsors/{organisation_id}/remove")
 def remove_sponsor(
-    trial_id: int, organisation_id: int, user: auth_db.User = Depends(Requires("trial.sponsor.edit"))
+    trial_id: int,
+    organisation_id: int,
+    background: BackgroundTasks,
+    user: auth_db.User = Depends(Requires("trial.sponsor.edit")),
 ) -> Response:
     """A person removes a sponsor from the trial: kept as removed, and a source listing it again won't bring it back."""
     with db.connect(actor=user.email) as conn:
         core.remove_trial_sponsor(conn, trial_id, organisation_id)
+    background.add_task(refresh_reports)
     return see_other(f"/trials/{trial_id}#sponsors")
 
 

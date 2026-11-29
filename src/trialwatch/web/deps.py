@@ -5,6 +5,7 @@ jobs/routes.py, auth/routes.py, web/home.py); web/app.py puts them together."""
 
 import json
 import hashlib
+import logging
 from pathlib import Path
 from urllib.parse import quote as url_quote
 from urllib.parse import urlparse, urlsplit
@@ -21,12 +22,15 @@ from trialwatch.db import auth as auth_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
 from trialwatch.db import reference as reference_db
+from trialwatch.db import reports as reports_db
 from trialwatch.geo import countries
 from trialwatch.llm import dollars
 
 # The names this machine answers to; TRIALWATCH_HOSTS adds others (comma-separated), e.g. when
 # `trialwatch web --host` serves it on a network
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "testserver")
+
+log = logging.getLogger("trialwatch.web")
 
 
 def auth_context(request: Request) -> dict:
@@ -251,6 +255,18 @@ def see_other(path: str) -> RedirectResponse:
 
 
 # --- small helpers for routes ----------------------------------------------------------------------
+
+
+def refresh_reports() -> None:
+    """A background task after a staff change the public reports count (a withdrawal, a sponsor added or
+    removed): they count it once worked out again, after the answer is sent. A refresh already running may
+    have begun before the change: this one waits for it and goes again, so the change is never left for
+    the worker (which may be busy with a long job). A failure leaves the change noted, for the worker."""
+    try:
+        with db.connect_system() as conn:
+            reports_db.refresh(conn, wait=True)
+    except Exception:
+        log.exception("the reports' counts could not be worked out again after a change on the site")
 
 
 def with_error(path: str, message: str, anchor: str = "") -> RedirectResponse:

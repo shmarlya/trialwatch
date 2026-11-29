@@ -11,16 +11,19 @@ from trialwatch.checks import prompts
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import checks as checks_db
 from trialwatch.db import overview
-from trialwatch.db import reports as reports_db
 from trialwatch.db import auth as auth_db
-from trialwatch.web.deps import TEMPLATES, Requires, default_settings, or_none, staff_view, with_error, see_other
+from trialwatch.web.deps import (
+    TEMPLATES,
+    Requires,
+    default_settings,
+    or_none,
+    refresh_reports,
+    see_other,
+    staff_view,
+    with_error,
+)
 
 router = APIRouter()
-
-
-def refresh_reports() -> None:
-    with db.connect_system() as conn:
-        reports_db.refresh(conn)
 
 
 @router.post("/trials/{trial_id}/judgements/{run_id}/withdraw")

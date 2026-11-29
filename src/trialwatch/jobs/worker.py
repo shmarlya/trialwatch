@@ -145,6 +145,9 @@ class Heartbeat:
                         jobs_db.heartbeat(conn, self.job_id, self.worker, progress.counted())
                         # the worker itself is alive too, while a long job runs
                         telemetry.heartbeat()
+                        # and the reports count what changed meanwhile (staff edits, the job's own
+                        # writes), not only once the job ends: it may run for hours
+                        refresh_reports(conn)
                 return
             except psycopg.Error as exc:  # the database went away: try again, the job may still finish
                 failures += 1
@@ -346,18 +349,21 @@ def housekeeping(queue: psycopg.Connection) -> None:
     resumed = jobs_db.resume_held(queue, cap_room(queue))
     if resumed:
         log.info("held jobs resumed: %s", resumed)
-    # what staff changed on the site (a withdrawal, a merge) reaches the reports within a minute
+    # what changed while no job ran (a merge, a check run from the command line) reaches the reports within
+    # a minute; while a job runs, its heartbeat does this
     refresh_reports(queue)
 
 
-def refresh_reports(queue: psycopg.Connection) -> None:
+def refresh_reports(conn: psycopg.Connection) -> None:
     """Work out again what the public reports count, if something they count changed (db/reports.py): after
-    each job, and in housekeeping. A failure leaves the change noted, for the next time."""
+    each job, in housekeeping, and with a running job's heartbeat. A failure leaves the change noted, for the
+    next time; only a lost connection is raised (the caller connects again). Any other error (out of memory,
+    a full disk, a deadlock: psycopg's OperationalError too) must not keep the worker from its jobs."""
     try:
-        if reports_db.stale(queue) and reports_db.refresh(queue):
+        if reports_db.stale(conn) and reports_db.refresh(conn):
             log.info("the reports' counts are worked out again")
     except psycopg.Error as exc:
-        if isinstance(exc, psycopg.OperationalError):
+        if conn.closed or conn.broken:
             raise
         log.warning("could not work out the reports' counts again (%s)", exc)
 

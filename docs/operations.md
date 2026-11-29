@@ -512,7 +512,8 @@ uv run --group docs mkdocs serve
   the page shows an error instead of holding a connection every page needs. Which statements take the time:
   `SELECT calls, round(mean_exec_time) AS ms, left(query, 120) FROM pg_stat_statements ORDER BY total_exec_time
   DESC LIMIT 20`. To time every page against a copy of the data (a restored backup, never production itself):
-  `DATABASE_URL=… uv run python tools/page_timings.py` (it adds a user to that database).
+  `DATABASE_URL=… uv run python tools/page_timings.py` (it signs in as an admin it adds to that database, with a
+  new random password each run, and disables again at the end).
 - **The reports' numbers lag behind.** They are kept (`checks.reported_trial*`) and worked out again after each
   job and within a minute of a change on the site; `checks.report_refresh` says when they last were and how
   long it took. A row in `checks.report_change` is a change still to count.

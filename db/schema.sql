@@ -116,6 +116,8 @@ CREATE FUNCTION checks.judgement_latest_on_finish() RETURNS trigger
 BEGIN
     INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
     SELECT j.trial_id, NEW.requirements, j.run_id FROM checks.judgement j WHERE j.run_id = NEW.id AND j.error IS NULL
+     -- by trial: two runs finishing at once take the trials' rows in the same order, never waiting on each other
+     ORDER BY j.trial_id
     ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
     RETURN NULL;
 END $$;

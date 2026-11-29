@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 
 import psycopg
+from psycopg import pq
 from psycopg.rows import class_row
 
 from trialwatch.db.core import LOCK_REPORTS, lock_key
@@ -77,21 +78,35 @@ def stale(conn: psycopg.Connection) -> bool:
     return conn.execute("SELECT EXISTS (SELECT FROM checks.report_change)").fetchone()[0]
 
 
-def refresh(conn: psycopg.Connection) -> bool:
-    """Work out again what the reports count, while pages go on reading the counts from before. False when
-    another session is doing it already (what changed meanwhile stays noted, for the next time)."""
-    with conn.transaction():
-        if not conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (lock_key(LOCK_REPORTS, 0),)).fetchone()[0]:
-            return False
-        # a page's connection gives up after a while (db.WEB_STATEMENT_TIMEOUT); this may take longer
-        conn.execute("SET LOCAL statement_timeout = 0")
-        started = time.monotonic()
-        # what was noted before now is in what is worked out below; what a session notes later stays
-        conn.execute("DELETE FROM checks.report_change")
-        for view in REPORTED:
-            conn.execute(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {view}")
-        took_ms = round(1000 * (time.monotonic() - started))
-        conn.execute("UPDATE checks.report_refresh SET at = clock_timestamp(), took_ms = %s", (took_ms,))
+def refresh(conn: psycopg.Connection, wait: bool = False) -> bool:
+    """Work out again what the reports count, while pages go on reading the counts from before. Another
+    session doing it already: with `wait`, do it again once that one is done (what it may have missed is
+    counted); else False (what changed meanwhile stays noted, for the next time)."""
+    key = lock_key(LOCK_REPORTS, 0)
+    # the lock is taken before the transaction starts, so its snapshot sees what the session before committed
+    if wait:
+        conn.execute("SELECT pg_advisory_lock(%s)", (key,))
+    elif not conn.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]:
+        return False
+    try:
+        # its own transaction (not one the caller has open, as a test's): one snapshot for all three views,
+        # so they agree with each other and with the changes deleted below
+        own = conn.info.transaction_status == pq.TransactionStatus.IDLE
+        with conn.transaction():
+            if own:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            # a page's connection gives up after a while (db.WEB_STATEMENT_TIMEOUT); this may take longer
+            conn.execute("SET LOCAL statement_timeout = 0")
+            started = time.monotonic()
+            # what was noted before the snapshot is in what is worked out below; what is noted later stays
+            conn.execute("DELETE FROM checks.report_change")
+            for view in REPORTED:
+                conn.execute(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {view}")
+            took_ms = round(1000 * (time.monotonic() - started))
+            conn.execute("UPDATE checks.report_refresh SET at = clock_timestamp(), took_ms = %s", (took_ms,))
+    finally:
+        if conn.info.transaction_status != pq.TransactionStatus.INERROR and not conn.closed:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (key,))
     return True
 
 
@@ -118,9 +133,9 @@ def sponsors(
             + _SPONSORS
             + """
                   GROUP BY o.id, o.name, o.country
-                  ORDER BY total DESC, o.name
+                  ORDER BY total DESC, o.name, o.id
                   OFFSET %(offset)s LIMIT %(limit)s) p
-            ORDER BY p.total DESC, p.name
+            ORDER BY p.total DESC, p.name, p.id
             """,
             {
                 "requirements": requirements,

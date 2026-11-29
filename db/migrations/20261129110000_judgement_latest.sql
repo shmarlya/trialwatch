@@ -16,6 +16,10 @@ CREATE INDEX judgement_latest_requirements_idx ON checks.judgement_latest (requi
 COMMENT ON TABLE checks.judgement_latest IS
     'each trial''s current judgement per requirement set (checks.judgement_current), kept by triggers';
 
+-- Nothing finishes a run or adds a judgement between the copy below and its triggers being in place (an old
+-- worker still running during a deploy): its judgements would be in neither, and nothing finds them again
+LOCK TABLE checks.run, checks.judgement IN SHARE ROW EXCLUSIVE MODE;
+
 INSERT INTO checks.judgement_latest (trial_id, requirements, run_id)
 SELECT DISTINCT ON (j.trial_id, r.requirements) j.trial_id, r.requirements, j.run_id
   FROM checks.judgement j JOIN checks.run r ON r.id = j.run_id
@@ -27,6 +31,8 @@ CREATE FUNCTION checks.judgement_latest_on_finish() RETURNS trigger LANGUAGE plp
 BEGIN
     INSERT INTO checks.judgement_latest AS l (trial_id, requirements, run_id)
     SELECT j.trial_id, NEW.requirements, j.run_id FROM checks.judgement j WHERE j.run_id = NEW.id AND j.error IS NULL
+     -- by trial: two runs finishing at once take the trials' rows in the same order, never waiting on each other
+     ORDER BY j.trial_id
     ON CONFLICT (trial_id, requirements) DO UPDATE SET run_id = excluded.run_id WHERE l.run_id < excluded.run_id;
     RETURN NULL;
 END $$;

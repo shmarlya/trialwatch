@@ -7,6 +7,10 @@ SET LOCAL trialwatch.actor = '1';
 -- finishes, a judgement is withdrawn, a source refresh changes a trial's sponsors or places, or trials or
 -- organisations are merged; db/reports.refresh works them out again then (jobs/worker.py).
 
+-- Nothing they count changes between their first working out below and the triggers that note changes
+LOCK TABLE checks.run, checks.judgement, core.trial, core.trial_location, core.trial_sponsor, core.organisation
+    IN SHARE ROW EXCLUSIVE MODE;
+
 -- Each checked trial's current published result under each requirement set: not merged, not withdrawn
 CREATE MATERIALIZED VIEW checks.reported_trial AS
 SELECT jc.trial_id, jc.requirements, jc.label

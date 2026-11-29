@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from trialwatch import db, telemetry
 from trialwatch.db import auth as auth_db
+from trialwatch.db import reference as reference_db
 from trialwatch.db import search as search_db
 from trialwatch.search import categories as search_categories
 from trialwatch.search import find as finding
@@ -51,8 +52,11 @@ def find(
     links = None
     urls = {}
     why = {}
+    places_missing = False
     with db.connect_system() as conn:
         if params.given():
+            # without GeoNames a place is read as a word (db/reference.py): the page says so
+            places_missing = reference_db.GEONAMES in reference_db.missing(conn)
             result = _counted_find(conn, params)
             links = finding.links(params, result)
             urls = result.urls
@@ -74,6 +78,7 @@ def find(
         "categories": search_categories.all_categories(),
         "describe": search_query.describe,
         "indexed": indexed,
+        "places_missing": places_missing,
     }
     response = TEMPLATES.TemplateResponse(request, "find.html", context)
     response.headers["Cache-Control"] = "no-store"

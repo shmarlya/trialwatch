@@ -10,7 +10,7 @@ import psycopg
 
 from trialwatch.checks import settings as check_settings
 from trialwatch.db import core
-from trialwatch.jobs import refresh, steps
+from trialwatch.jobs import reference, refresh, steps
 from trialwatch.jobs.retry import PermanentError
 from trialwatch.jobs.steps import Context, Outcome
 
@@ -38,6 +38,13 @@ TASKS = {
     # its sync and transfer are free: the refresh watches the cap itself, before its paid steps
     "refresh": Task(
         "Refresh: sync, transfer what changed, tag and check what changed", ATTEMPTS, False, refresh.run_refresh
+    ),
+    # queued by the worker when it starts and GeoNames or MeSH is missing (jobs/reference.py)
+    reference.KIND: Task(
+        "Load reference data for patient search (geo load, vocab load)",
+        ATTEMPTS,
+        False,
+        reference.run_reference,
     ),
 }
 # kind -> label, for pages

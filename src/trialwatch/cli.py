@@ -142,6 +142,8 @@ def worker(
     config.pdf_readers()
     config.pdf_memory_mb()
     config.stuck_minutes()
+    # a database without GeoNames or MeSH gets a job that loads them, ahead of the others
+    job_worker.queue_missing_reference()
     try:
         ran = job_worker.run(once=once)
     except KeyboardInterrupt:

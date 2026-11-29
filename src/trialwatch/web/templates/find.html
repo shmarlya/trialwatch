@@ -8,6 +8,7 @@
 
 {% if result %}
 {% set reading = result.reading %}
+{% if places_missing %}<div class="alert warn" role="status">Searching by place is not available at the moment: a place or country in your search is looked for as a word in the trials’ descriptions, not by where they recruit, so trials near you may be missing.</div>{% endif %}
 <div class="interpretation" role="status">
   <span class="small muted">Searching for</span>
   {% for part in describe(reading) %}<b>{{ part }}</b>{% if not loop.last %} · {% endif %}{% endfor %}

@@ -74,9 +74,9 @@ On a server, `docker compose --profile server up -d` also runs the site, Grafana
 
 To deploy: point the domain's DNS at the machine; copy `.env.example` to `.env` and set the passwords,
 `TRIALWATCH_DOMAIN`, `TRIALWATCH_ADMIN_EMAIL`/`_PASSWORD` (the first admin), `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318`
-and `GRAFANA_DB_PASSWORD`; then `docker compose pull && docker compose --profile server up -d`. Load the
-reference data once (`geo load`, `vocab load`), switch the refresh's schedule on at `/admin/jobs`, and set a
-spending cap at `/admin/spend`.
+and `GRAFANA_DB_PASSWORD`; then `docker compose pull && docker compose --profile server up -d`. The worker loads
+the reference data by itself when it starts (a job of kind `reference`, below); switch the refresh's schedule on at
+`/admin/jobs`, and set a spending cap at `/admin/spend`.
 
 To update: merge into `main`. The **Image** workflow runs on each push to `main` (not when only the docs site
 changed; by hand: Actions → Image → Run workflow, or `gh workflow run image.yml --ref main`). It runs the
@@ -198,7 +198,17 @@ site with `--no-worker`, or leave it: several workers are safe, each takes a dif
 uv run trialwatch worker
 ```
 
-Every kind of job (sync, transfer, check, annotate, refresh) is one entry in `src/trialwatch/jobs/tasks.py`: its
+**Reference data.** Patient search reads GeoNames (places, countries, where each site is) and MeSH (what a
+condition's name means), which no source gives. Without them the site still runs, but a search reads "Paris" and
+"France" as words in the trials' texts, not as where they recruit (production went without both in 2026-11:
+"Paris" found 1 of the 991 trials recruiting near it). So when the worker starts and either is missing, it queues
+a job of kind `reference` (`jobs/reference.py`, ahead of TrialWatch's other jobs) that downloads and loads what is
+missing: GeoNames and then every site's point (`geo load`), MeSH and then every search document (`vocab load`). A
+download that fails is tried again later, like any job; a worker started again later queues another. Until it has
+run, the web server says so in its log at start, staff see a warning on every page, and the search page tells the
+public that searching by place is not available. To load a newer release, run `geo load` or `vocab load` by hand.
+
+Every kind of job (sync, transfer, check, annotate, refresh, reference) is one entry in `src/trialwatch/jobs/tasks.py`: its
 label, how many attempts it gets, whether the spending cap holds it, how its params are checked when it is queued,
 and the step that runs it. The commands `source sync`, `source transfer`, `search annotate` and `check evidence`
 run the same steps here and now, without the queue. Jobs survive restarts. Every kind gets 2 attempts: a failed

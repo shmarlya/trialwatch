@@ -44,6 +44,7 @@ from trialwatch import config, db, telemetry
 from trialwatch.auth import accounts
 from trialwatch.auth import routes as auth_routes
 from trialwatch.checks import routes as checks_routes
+from trialwatch.db import reference as reference_db
 from trialwatch.gold import routes as gold_routes
 from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
@@ -57,13 +58,35 @@ from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page
 async def lifespan(application: FastAPI):
     """On start: open the database connection pool, and add the admin named by TRIALWATCH_ADMIN_EMAIL /
     _PASSWORD if they are not a user yet (trialwatch.auth.accounts); a half-set or invalid seed stops the
-    server with the reason. On stop: close the pool."""
+    server with the reason; say in the log when reference data patient search needs is missing (the
+    worker queues a job that loads it). On stop: close the pool."""
     db.open_pool()
     try:
         accounts.seed_from_environment(db.connect)
+        warn_missing_reference()
         yield
     finally:
         db.close_pool()
+
+
+# What search can't do without each reference dataset, and the command that loads it
+MISSING_MEANS = {reference_db.GEONAMES: "places, countries or distances", reference_db.MESH: "conditions' synonyms"}
+MISSING_COMMANDS = {reference_db.GEONAMES: "geo load", reference_db.MESH: "vocab load"}
+
+
+def warn_missing_reference() -> None:
+    """A warning in the log for each reference dataset missing (db/reference.py): search runs without
+    them, badly, and nothing else would say so."""
+    with db.connect_system() as conn:
+        missing = reference_db.missing(conn)
+    for name in missing:
+        log.warning(
+            "%s is not loaded: patient search can't read %s; the worker queues a job of kind reference that "
+            "loads it (or run trialwatch %s)",
+            name,
+            MISSING_MEANS[name],
+            MISSING_COMMANDS[name],
+        )
 
 
 # Methods that change something: only accepted from the interface's own pages

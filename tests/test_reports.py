@@ -135,9 +135,10 @@ def test_the_sponsor_list_comes_in_pages(app_conn, monkeypatch):
     monkeypatch.setattr(reports_db, "SPONSORS_SHOWN", 1)
     public = TestClient(web.app)
     assert "1 sponsor" in public.get("/reports/sponsors").text
-    # a page past the end lists none, and an absurd one still fits the database
-    assert "No checked trials yet." in public.get("/reports/sponsors", params={"page": 2}).text
-    assert public.get("/reports/sponsors", params={"page": 10**12}).status_code == 200
+    # a page past the end, however far, shows the last one
+    for page in (2, 10**12):
+        past = public.get("/reports/sponsors", params={"page": page})
+        assert past.status_code == 200 and "Acme" in past.text and "No checked trials yet." not in past.text
 
 
 def test_a_withdrawal_leaves_the_reports_at_once_and_the_worker_catches_any_other_change(app_conn):

@@ -72,7 +72,8 @@ CREATE TRIGGER judgement_latest_recompute AFTER UPDATE OF error OR DELETE ON che
 -- the trial reaches the tables' indexes, and a query that never reads `outdated` never works it out
 CREATE OR REPLACE VIEW checks.judgement_current AS
 SELECT j.run_id, j.trial_id, j.label, j.parts, j.trial_record_id, j.document_versions, j.served_by, j.duration_ms,
-       r.model, r.prompt, r.requirements, r.started_at,
+       -- the kept row's set (the run's, by construction): a filter on it reaches judgement_latest's indexes
+       r.model, r.prompt, cur.requirements, r.started_at,
        (EXISTS (SELECT FROM core.document_version v
                 JOIN core.trial_document l ON l.document_id = v.document_id AND l.trial_id = j.trial_id
                 WHERE v.id = ANY (j.document_versions) AND (v.replaced_at IS NOT NULL OR l.removed_at IS NOT NULL))

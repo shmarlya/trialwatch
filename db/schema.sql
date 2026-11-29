@@ -167,7 +167,9 @@ CREATE FUNCTION checks.note_report_change() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    INSERT INTO checks.report_change (on_table) VALUES (TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME);
+    INSERT INTO checks.report_change (on_table)
+    SELECT TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+     WHERE NOT EXISTS (SELECT FROM checks.report_change WHERE xact = pg_current_xact_id());
     RETURN NULL;
 END $$;
 
@@ -739,7 +741,7 @@ CREATE VIEW checks.judgement_current AS
     j.duration_ms,
     r.model,
     r.prompt,
-    r.requirements,
+    cur.requirements,
     r.started_at,
     ((EXISTS ( SELECT
            FROM (core.document_version v
@@ -778,7 +780,8 @@ CREATE VIEW checks.judgement_current AS
 CREATE TABLE checks.report_change (
     id bigint NOT NULL,
     at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    on_table text NOT NULL
+    on_table text NOT NULL,
+    xact xid8 DEFAULT pg_current_xact_id() NOT NULL
 );
 
 
@@ -2931,6 +2934,13 @@ CREATE INDEX judgement_latest_requirements_idx ON checks.judgement_latest USING 
 --
 
 CREATE INDEX judgement_trial_idx ON checks.judgement USING btree (trial_id, run_id DESC);
+
+
+--
+-- Name: report_change_xact_idx; Type: INDEX; Schema: checks; Owner: -
+--
+
+CREATE INDEX report_change_xact_idx ON checks.report_change USING btree (xact);
 
 
 --

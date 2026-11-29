@@ -20,17 +20,40 @@ from urllib.parse import quote
 import psycopg
 
 QUERIES = [0]
+# Statements a page doesn't ask for, sent while one of these runs: the pool checking and resetting a connection,
+# and db.connect saying who writes. Not counted, so the column is the page's own SQL.
+PLUMBING = [0]
 
 
 def count_queries() -> None:
-    """Count every statement psycopg sends (Connection.execute goes through Cursor.execute)."""
+    """Count every statement psycopg sends for a page (Connection.execute goes through Cursor.execute), but
+    those of borrowing a connection. Call it before the pool opens: it takes the reset and check then."""
+    from psycopg_pool import ConnectionPool
+
+    from trialwatch import db
+    from trialwatch.db import core
+
     execute = psycopg.Cursor.execute
 
     def counted(self, *args, **kwargs):
-        QUERIES[0] += 1
+        if not PLUMBING[0]:
+            QUERIES[0] += 1
         return execute(self, *args, **kwargs)
 
+    def uncounted(function):
+        def call(*args, **kwargs):
+            PLUMBING[0] += 1
+            try:
+                return function(*args, **kwargs)
+            finally:
+                PLUMBING[0] -= 1
+
+        return call
+
     psycopg.Cursor.execute = counted
+    db._reset_session = uncounted(db._reset_session)
+    core.act_as = uncounted(core.act_as)
+    ConnectionPool.check_connection = staticmethod(uncounted(ConnectionPool.check_connection))
 
 
 def one(conn: psycopg.Connection, sql: str):

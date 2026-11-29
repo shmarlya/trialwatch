@@ -45,8 +45,12 @@ CREATE INDEX reported_trial_sponsor_idx ON checks.reported_trial_sponsor (requir
 CREATE TABLE checks.report_change (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    on_table text NOT NULL
+    on_table text NOT NULL,
+    -- the transaction that noted it: one row per transaction is enough (a source transfer writes a trial's
+    -- places in a statement each, for every trial)
+    xact xid8 NOT NULL DEFAULT pg_current_xact_id()
 );
+CREATE INDEX report_change_xact_idx ON checks.report_change (xact);
 COMMENT ON TABLE checks.report_change IS 'changes the kept report counts have not been worked out again for yet';
 
 -- When they were last worked out, and how long it took (one row)
@@ -59,7 +63,9 @@ INSERT INTO checks.report_refresh DEFAULT VALUES;
 
 CREATE FUNCTION checks.note_report_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    INSERT INTO checks.report_change (on_table) VALUES (TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME);
+    INSERT INTO checks.report_change (on_table)
+    SELECT TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+     WHERE NOT EXISTS (SELECT FROM checks.report_change WHERE xact = pg_current_xact_id());
     RETURN NULL;
 END $$;
 -- a run's judgements count once it finishes; a judgement's result, error or withdrawal changes what counts

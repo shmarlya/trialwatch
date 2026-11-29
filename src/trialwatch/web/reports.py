@@ -16,8 +16,6 @@ from trialwatch.web.deps import TEMPLATES, default_settings, see_other
 router = APIRouter()
 # The trials a report lists; the checked trials page has them all
 TRIALS_SHOWN = 100
-# A page further than any list goes: its offset must still fit the database
-LAST_PAGE = 10_000
 
 
 @router.get("/reports")
@@ -86,14 +84,16 @@ def country_report(request: Request, country: str) -> HTMLResponse:
 def sponsors_report(request: Request, q: str = "", page: int = 1) -> HTMLResponse:
     requirements = default_settings().requirements
     q = q.replace("\x00", "").strip()
-    # an address someone typed may ask for any page: its offset must still fit the database
-    page = min(max(page, 1), LAST_PAGE)
     shown = reports_db.SPONSORS_SHOWN
     with db.connect_system() as conn:
         count = reports_db.sponsor_count(conn, requirements, search=q or None)
+        pages = max(1, -(-count // shown))
+        # an address someone typed (or kept from when there were more) may ask for any page: past the last,
+        # it shows the last
+        page = min(max(page, 1), pages)
         rows = reports_db.sponsors(conn, requirements, search=q or None, offset=(page - 1) * shown, limit=shown)
         total = reports_db.totals(conn, requirements)
-    context = {"rows": rows, "q": q, "total": total, "count": count, "page": page, "pages": max(1, -(-count // shown))}
+    context = {"rows": rows, "q": q, "total": total, "count": count, "page": page, "pages": pages}
     return TEMPLATES.TemplateResponse(request, "reports_sponsors.html", context)
 
 

@@ -137,6 +137,8 @@ To update: merge into `main`; the Image workflow pushes the new `latest`. Then *
 `latest`) when you want it live. To roll back, set
 `TRIALWATCH_TAG=sha-<commit>` and redeploy (a migration is not undone: roll back only to an image whose migrations
 the database already has). One-off commands: Coolify's terminal on the `web` container, e.g. `trialwatch geo load`.
+A database deployed before step 7 was in this list needs it once too, after the redeploy that restarts `db` with
+its new settings: until then the "A page is slow" query below finds no `pg_stat_statements`.
 
 ## Web interface
 

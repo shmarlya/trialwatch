@@ -45,6 +45,7 @@ from trialwatch.db import batches as batches_db
 from trialwatch.db import core
 from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
+from trialwatch.db import reports as reports_db
 from trialwatch.db.jobs import Job
 from trialwatch.jobs import PRIORITY_AUTOMATIC, currency, reference, steps, tasks
 from trialwatch.jobs.retry import PermanentError, backoff
@@ -345,6 +346,20 @@ def housekeeping(queue: psycopg.Connection) -> None:
     resumed = jobs_db.resume_held(queue, cap_room(queue))
     if resumed:
         log.info("held jobs resumed: %s", resumed)
+    # what staff changed on the site (a withdrawal, a merge) reaches the reports within a minute
+    refresh_reports(queue)
+
+
+def refresh_reports(queue: psycopg.Connection) -> None:
+    """Work out again what the public reports count, if something they count changed (db/reports.py): after
+    each job, and in housekeeping. A failure leaves the change noted, for the next time."""
+    try:
+        if reports_db.stale(queue) and reports_db.refresh(queue):
+            log.info("the reports' counts are worked out again")
+    except psycopg.Error as exc:
+        if isinstance(exc, psycopg.OperationalError):
+            raise
+        log.warning("could not work out the reports' counts again (%s)", exc)
 
 
 def cap_room(queue: psycopg.Connection) -> Decimal | None:
@@ -510,4 +525,5 @@ def _work(queue: psycopg.Connection, worker: str, once: bool, should_stop: Calla
         log.info("job %s (%s) attempt %s", job.id, job.kind, job.attempts)
         status = run_one(queue, job, worker)
         log.info("job %s: %s", job.id, status)
+        refresh_reports(queue)
         ran[0] += 1

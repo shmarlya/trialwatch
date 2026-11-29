@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import page_header, data_table, filter_bar, filter_text %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_text, pager %}
 {% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, RESULT_LEGEND %}
 {% block title %}Reports by sponsor · TrialWatch{% endblock %}
 {% block content %}
@@ -13,7 +13,9 @@
 {% call filter_bar("/reports/sponsors", active=q) %}
   {{ filter_text("q", q, "Search sponsors by name") }}
 {% endcall %}
-<p class="small muted">{{ "{:,}".format(rows | length) }} sponsor{% if rows | length != 1 %}s{% endif %}</p>
+{% set href = "/reports/sponsors?" ~ ({"q": q} | urlencode if q else "") ~ ("&" if q else "") %}
+{% if pages > 1 %}{{ pager(href, page, pages, count, noun="sponsor") }}{% else %}
+<p class="small muted">{{ "{:,}".format(count) }} sponsor{% if count != 1 %}s{% endif %}</p>{% endif %}
 {% set sponsor_legend = RESULT_LEGEND + [("Countries", "How many countries its checked trials run in."), ("Based in", "Where the sponsor is based, as the registry gives it.")] %}
 {% call data_table(class="stack", legend=sponsor_legend) %}
   <tr><th>Sponsor</th><th>Based in</th><th class="num">Countries</th>{{ result_headers() }}</tr>
@@ -28,4 +30,5 @@
   <tr><td colspan="9" class="muted">{% if q %}No sponsor matches.{% else %}No checked trials yet.{% endif %}</td></tr>
   {% endfor %}
 {% endcall %}
+{% if pages > 1 %}{{ pager(href, page, pages, count, noun="sponsor") }}{% endif %}
 {% endblock %}

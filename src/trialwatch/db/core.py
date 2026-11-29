@@ -62,6 +62,8 @@ LOCK_INGEST_RUN = 1
 LOCK_CHECK_RUN = 2
 LOCK_SOURCE = 3
 LOCK_TRIAL_IDENTITY = 4
+# working out again what the public reports count (db/reports.refresh)
+LOCK_REPORTS = 5
 
 
 def lock_key(kind: int, number: int) -> int:

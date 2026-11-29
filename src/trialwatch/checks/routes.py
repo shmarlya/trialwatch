@@ -3,7 +3,7 @@ requirement sets as they are now, and a moderator withdrawing a published judgem
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from trialwatch import db
@@ -11,16 +11,23 @@ from trialwatch.checks import prompts
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import checks as checks_db
 from trialwatch.db import overview
+from trialwatch.db import reports as reports_db
 from trialwatch.db import auth as auth_db
 from trialwatch.web.deps import TEMPLATES, Requires, default_settings, or_none, staff_view, with_error, see_other
 
 router = APIRouter()
 
 
+def refresh_reports() -> None:
+    with db.connect_system() as conn:
+        reports_db.refresh(conn)
+
+
 @router.post("/trials/{trial_id}/judgements/{run_id}/withdraw")
 def withdraw_judgement(
     trial_id: int,
     run_id: int,
+    background: BackgroundTasks,
     note: Annotated[str, Form()] = "",
     user: auth_db.User = Depends(Requires("judgement.withdraw")),
 ) -> Response:
@@ -30,7 +37,9 @@ def withdraw_judgement(
     if reason is None:
         return with_error(f"/trials/{trial_id}?run={run_id}", "say why it is withdrawn: the public sees the reason")
     with db.connect(actor=user.email) as conn:
-        checks_db.withdraw_judgement(conn, run_id, trial_id, reason)
+        if checks_db.withdraw_judgement(conn, run_id, trial_id, reason):
+            # the reports stop counting it once they are worked out again, after the answer is sent
+            background.add_task(refresh_reports)
     return see_other(f"/trials/{trial_id}?run={run_id}")
 
 

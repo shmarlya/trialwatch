@@ -4,11 +4,14 @@ each country's sponsors and each sponsor's countries (web/reports.py, db/reports
 import json
 import re
 
+from conftest import signed_in_client
 from fastapi.testclient import TestClient
 from test_home_charts import checked_trials
 
+from trialwatch.db import core
 from trialwatch.db import reports as reports_db
 from trialwatch.geo import countries
+from trialwatch.jobs import worker
 from trialwatch.web import app as web
 
 SET = "eu-ctr-results"
@@ -93,6 +96,7 @@ def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_do
         "UPDATE core.trial_location SET country = 'SPAIN' WHERE id = (SELECT min(id) FROM core.trial_location "
         "WHERE country = 'Spain')"
     )
+    reports_db.refresh(app_conn)
     rows = {row.name.lower(): row.total for row in overview.reported_by_country(app_conn, SET)}
     assert (rows["spain"], overview.published_trial_count(app_conn, SET, found)) == before
     assert len([name for name in rows if name == "spain"]) == 1
@@ -101,3 +105,48 @@ def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_do
     other = "Spain" if shown != "Spain" else "SPAIN"
     opened = TestClient(web.app).get(f"/reports/countries/{other}", follow_redirects=False)
     assert opened.status_code == 303 and opened.headers["location"] == f"/reports/countries/{shown}"
+
+
+def test_what_the_reports_count_is_worked_out_again_after_it_changes(app_conn):
+    checked_trials(app_conn)
+    assert not reports_db.stale(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    # a source gives one trial a site in France: noted, and counted once worked out again
+    trial_id = app_conn.execute("SELECT min(trial_id) FROM checks.reported_trial").fetchone()[0]
+    core.set_trial_locations(
+        app_conn, trial_id, "ctis", [core.Location("Spain"), core.Location("Belgium"), core.Location("France")]
+    )
+    assert reports_db.stale(app_conn)
+    assert reports_db.sponsors(app_conn, SET)[0].countries == acme.countries
+    assert reports_db.refresh(app_conn) and not reports_db.stale(app_conn)
+    assert reports_db.sponsors(app_conn, SET)[0].countries == acme.countries + 1
+    assert reports_db.totals(app_conn, SET, country="france").total == 1
+
+
+def test_the_sponsor_list_comes_in_pages(app_conn, monkeypatch):
+    checked_trials(app_conn)
+    assert reports_db.sponsor_count(app_conn, SET) == 1
+    assert reports_db.sponsors(app_conn, SET, offset=1, limit=1) == []
+    monkeypatch.setattr(reports_db, "SPONSORS_SHOWN", 1)
+    public = TestClient(web.app)
+    assert "1 sponsor" in public.get("/reports/sponsors").text
+    # a page past the end lists none, and an absurd one still fits the database
+    assert "No checked trials yet." in public.get("/reports/sponsors", params={"page": 2}).text
+    assert public.get("/reports/sponsors", params={"page": 10**12}).status_code == 200
+
+
+def test_a_withdrawal_leaves_the_reports_at_once_and_the_worker_catches_any_other_change(app_conn):
+    checked_trials(app_conn)
+    [acme] = reports_db.sponsors(app_conn, SET)
+    run_id, trial_id = app_conn.execute(
+        "SELECT run_id, trial_id FROM checks.judgement_current WHERE withdrawn_at IS NULL ORDER BY trial_id LIMIT 1"
+    ).fetchone()
+    moderator = signed_in_client(app_conn, "moderator")
+    moderator.post(f"/trials/{trial_id}/judgements/{run_id}/withdraw", data={"note": "a wrong quote"})
+    # worked out again after the answer was sent
+    assert reports_db.sponsors(app_conn, SET)[0].total == acme.total - 1 and not reports_db.stale(app_conn)
+    # a change made some other way (a merge on the site) is noted, and the worker's housekeeping counts it
+    app_conn.execute("UPDATE core.organisation SET merged_into = NULL WHERE id = %s", (acme.id,))
+    assert reports_db.stale(app_conn)
+    worker.refresh_reports(app_conn)
+    assert not reports_db.stale(app_conn)

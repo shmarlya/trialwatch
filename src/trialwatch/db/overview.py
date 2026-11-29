@@ -713,16 +713,13 @@ _RESULT_COUNTS = """count(*) FILTER (WHERE jc.label = 'full')::int AS full,
 
 
 def reported_by_country(conn: psycopg.Connection, requirements: str) -> list[ReportedRow]:
-    """Checked trials by result in each country they run in (a trial counts once per country), most first."""
+    """Checked trials by result in each country they run in (a trial counts once per country), most first: as
+    the reports keep them (db/reports.py)."""
     with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
-            "SELECT min(places.country) AS name, " + _RESULT_COUNTS + """
-            FROM core.trial t
-            JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
-            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country FROM core.trial_location l
-                          WHERE l.trial_id = t.id GROUP BY lower(l.country)) places ON true
-            WHERE t.merged_into IS NULL AND jc.withdrawn_at IS NULL
-            GROUP BY places.key
+            "SELECT min(jc.country) AS name, " + _RESULT_COUNTS + """
+            FROM checks.reported_trial_country jc WHERE jc.requirements = %(requirements)s
+            GROUP BY jc.key
             ORDER BY total DESC, name
             """,
             {"requirements": requirements},

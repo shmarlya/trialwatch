@@ -49,3 +49,12 @@ def test_the_migration_version_is_read_with_or_without_the_pool(database_url, on
     assert db.migration_version() is None
     db.close_pool()
     assert db.migration_version() is None
+
+
+def test_a_page_statement_that_runs_too_long_is_cancelled(one_connection_pool):
+    with db._pool.connection() as conn:
+        assert conn.execute("SHOW statement_timeout").fetchone()[0] == db.WEB_STATEMENT_TIMEOUT
+        # a request may lift it for its own work; the next request gets the limit back
+        conn.execute("SET statement_timeout = 0")
+    with db._pool.connection() as conn:
+        assert conn.execute("SHOW statement_timeout").fetchone()[0] == db.WEB_STATEMENT_TIMEOUT

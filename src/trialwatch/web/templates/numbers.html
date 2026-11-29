@@ -1,0 +1,35 @@
+{#- How many trials each page counts, per source and in all (db/numbers.py), so a person sees why the pages'
+    numbers differ. numbers: TrialNumbers, each source's then the total; here: the row of the page it is on
+    (trials, recruiting, with_results, checked); open: shown unfolded. Imported `with context`: the trials
+    page is linked only for those who may see it. -#}
+{% macro trial_numbers(numbers, here=none, open=false) %}
+{% set total = numbers[-1] %}
+{% set sources = numbers[:-1] %}
+<details class="panel table-legend trial-numbers"{% if open %} open{% endif %}>
+  <summary><span class="panel-title">Why the numbers differ</span>
+    <span class="small muted">{{ "{:,}".format(total.trials) }} trials followed · {{ "{:,}".format(total.recruiting) }} recruiting · {{ "{:,}".format(total.checked) }} checked</span></summary>
+  {% set rows = [
+    ("trials", "Trials we follow", "Every trial a source lists, whatever its status.", "/trials" if can("view") else none),
+    ("recruiting", "Recruiting now", "Looking for participants: the trials you can find a place in.", "/find"),
+    ("with_results", "With a results document", "Its registry holds a summary of results or a study report. Only these can be checked.", none),
+    ("checked", "Checked", "Its results documents were read and the result published.", "/checked"),
+  ] %}
+  <div class="table-wrap">
+  <table class="numbers-table">
+    <tr><th></th>{% for source in sources %}<th class="num">{{ source.name or "No source" }}</th>{% endfor %}{% if sources | length > 1 %}<th class="num">All sources</th>{% endif %}</tr>
+    {% for key, name, meaning, href in rows %}
+    <tr{% if key == here %} aria-current="true" class="here"{% endif %}>
+      <th scope="row">{% if href and key != here %}<a href="{{ href }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if key == here %} <span class="small muted">(this page)</span>{% endif %}
+        <br><span class="small muted">{{ meaning }}</span></th>
+      {% for source in sources %}<td class="num">{{ "{:,}".format(source[key]) }}</td>{% endfor %}
+      {% if sources | length > 1 %}<td class="num"><b>{{ "{:,}".format(total[key]) }}</b></td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  <p class="small muted">Most trials are still running, so their registry has no results yet; a trial that recruits now is
+    still running too, so it is rarely checked.{% if total.with_results > total.checked %}
+    {{ "{:,}".format(total.with_results - total.checked) }} trials with a results document are not checked yet: no
+    readable text in it, or their check is still to come.{% endif %}{% if sources | length > 1 %} A trial two sources hold counts once in all.{% endif %}</p>
+</details>
+{% endmacro %}

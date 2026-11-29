@@ -2,6 +2,7 @@
 {% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select, filter_date %}
 {% from "macros.html" import label %}
 {% from "legend.html" import result_legend %}
+{% from "numbers.html" import trial_numbers as numbers_card with context %}
 {% block title %}Trials · TrialWatch{% endblock %}
 {% block content %}
 <h1>Trials</h1>
@@ -10,6 +11,7 @@
 
 <p class="small muted" id="checked">Newest first. Every check is published as it finishes, whatever it found. Click a
   column's name to sort this page by it.</p>
+{{ numbers_card(trial_numbers, here="checked") }}
 {{ result_legend(statuses, open=false) }}
 {% call filter_bar("/checked", active=filtered) %}
   {{ filter_text("q", shown.q, "Search by identifier, title or sponsor") }}

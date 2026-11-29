@@ -142,7 +142,7 @@ def trial_concepts(conn: psycopg.Connection, trial_id: int) -> list[TrialConcept
 # --- finding trials ----------------------------------------------------------------------------
 
 # A trial no list now calls recruiting (or no longer lists at all) is not shown, whatever its document says
-_STILL_RECRUITING = """NOT EXISTS (
+STILL_RECRUITING = """NOT EXISTS (
     SELECT FROM core.trial_source ts JOIN core.source_listing l USING (source_id, source_key)
     WHERE ts.trial_id = d.trial_id AND (l.recruiting IS FALSE OR l.delisted_at IS NOT NULL))"""
 
@@ -150,7 +150,7 @@ _STILL_RECRUITING = """NOT EXISTS (
 def public_recruiting(conn: psycopg.Connection, trial_id: int) -> bool:
     """The trial recruits now (as search finds it): its page is public without a judgement (ADR-008)."""
     row = conn.execute(
-        f"SELECT EXISTS (SELECT FROM search.document d WHERE d.trial_id = %s AND d.recruiting AND {_STILL_RECRUITING})",
+        f"SELECT EXISTS (SELECT FROM search.document d WHERE d.trial_id = %s AND d.recruiting AND {STILL_RECRUITING})",
         (trial_id,),
     ).fetchone()
     return row[0]
@@ -216,7 +216,7 @@ class SearchHit:
 
 def _conditions(f: SearchFilter, params: dict) -> list[str]:
     """The WHERE conditions of the filter on search.document d (q.query is the tsquery)."""
-    conditions = ["d.recruiting", _STILL_RECRUITING]
+    conditions = ["d.recruiting", STILL_RECRUITING]
     if f.tsquery is not None:
         conditions.append("d.tsv @@ q.query")
     if f.country is not None:
@@ -590,15 +590,15 @@ def document_annotation(conn: psycopg.Connection, trial_id: int) -> Annotation |
 
 def recruiting_count(conn: psycopg.Connection) -> int:
     """How many trials search can find: recruiting now, and not since called otherwise by their list (as the
-    search itself keeps them, _STILL_RECRUITING)."""
-    row = conn.execute(f"SELECT count(*)::int FROM search.document d WHERE d.recruiting AND {_STILL_RECRUITING}").fetchone()
+    search itself keeps them, STILL_RECRUITING)."""
+    row = conn.execute(f"SELECT count(*)::int FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING}").fetchone()
     return row[0]
 
 
 def recruiting_trials(conn: psycopg.Connection) -> list[int]:
     """Every trial patient search shows as recruiting now, in trial order."""
     rows = conn.execute(
-        f"SELECT d.trial_id FROM search.document d WHERE d.recruiting AND {_STILL_RECRUITING} ORDER BY d.trial_id"
+        f"SELECT d.trial_id FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING} ORDER BY d.trial_id"
     ).fetchall()
     return [row[0] for row in rows]
 
@@ -609,7 +609,7 @@ def trials_to_annotate(conn: psycopg.Connection, prompt_sha256: bytes | None = N
     rows = conn.execute(
         f"""
         SELECT d.trial_id FROM search.document d
-        WHERE d.recruiting AND {_STILL_RECRUITING}
+        WHERE d.recruiting AND {STILL_RECRUITING}
           AND NOT EXISTS (SELECT FROM search.annotation a JOIN search.annotation_run r ON r.id = a.run_id
                           WHERE a.trial_id = d.trial_id AND a.profile_hash = d.profile_hash AND a.error IS NULL
                             AND (%(prompt)s::bytea IS NULL OR r.prompt_sha256 = %(prompt)s))

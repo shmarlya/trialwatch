@@ -1,5 +1,5 @@
 """Reading a search query (ADR-008): "diabetes Paris" -> condition words "diabetes", near Paris (France),
-within 50 km. Rules and a gazetteer, no model call: the same query always reads the same way, nothing
+within 200 km. Rules and a gazetteer, no model call: the same query always reads the same way, nothing
 leaves the server, and the page shows how it was read so a person can correct it.
 
 In this order, each step taking the words it uses out of the query:
@@ -554,7 +554,7 @@ def terms(interpretation: Interpretation) -> list[Term]:
 
 
 def describe(interpretation: Interpretation) -> list[str]:
-    """How the query was read, part by part, for the page ("diabetes", "near Paris, France", "within 50 km")."""
+    """How the query was read, part by part, for the page ("diabetes", "near Paris, France", "within 200 km")."""
     parts = []
     if interpretation.condition_words:
         parts.append(" ".join(interpretation.condition_words))

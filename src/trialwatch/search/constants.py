@@ -39,8 +39,9 @@ FILTER_PHASES = ("1", "2", "3", "4")
 # the page: the whole country
 RADII = (10, 25, 50, 100, 200)
 DISTANCES = RADII + (0,)
-# A place named with no distance
-DEFAULT_RADIUS_KM = 50
+# A place named with no distance: the largest distance offered, so a search finds every trial it can near
+# the place, nearest first; the page offers the shorter ones with their counts
+DEFAULT_RADIUS_KM = RADII[-1]
 
 # Lexemes a search document holds besides words, each one token the text parser never splits: a MeSH
 # concept (zmeshd003924), a category (zcatcancer), a MedDRA code (zmeddra10012601)

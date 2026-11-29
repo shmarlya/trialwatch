@@ -25,9 +25,9 @@ def read(text, conn):
 def test_a_condition_and_a_city(loaded):
     reading = read("diabetes Paris", loaded)
     assert reading.condition_words == ["diabetes"]
-    assert (reading.place.name, reading.place.country_code, reading.radius_km) == ("Paris", "FR", 50)
+    assert (reading.place.name, reading.place.country_code, reading.radius_km) == ("Paris", "FR", 200)
     assert reading.concepts == [("D003919", "Diabetes Insipidus"), ("D003920", "Diabetes Mellitus")]
-    assert query.describe(reading) == ["diabetes", "near Paris, France", "within 50 km"]
+    assert query.describe(reading) == ["diabetes", "near Paris, France", "within 200 km"]
     assert query.tsquery_text(reading) == "(((diabete:*))) | zmeshd003919 | zmeshd003920"
 
 

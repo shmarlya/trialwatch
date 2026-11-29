@@ -57,7 +57,7 @@ flowchart LR
   children, older people, women, men, healthy volunteers, a country, a postcode and a place (from the end of the
   query; a small place only after "near", "à", "bei"…), and read the rest as the condition
   (`src/trialwatch/search/query.py`, `lexicon.json`, `categories.json`). The page shows the reading ("diabetes ·
-  near Paris, France · within 50 km") with a form to change it, other readings as links, counts at each distance,
+  near Paris, France · within 200 km") with a form to change it, other readings as links, counts at each distance,
   and "did you mean" when a word is in no recruiting trial.
 - **Why each result is there.** Every card says why the search found the trial, asked of the database for the
   page's hits only, the way the search matched them (`src/trialwatch/search/why.py`): each condition word and the

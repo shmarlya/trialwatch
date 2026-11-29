@@ -85,6 +85,24 @@ services:
     restart: unless-stopped
     mem_limit: 768m
     cpus: 1.0
+    # Postgres's defaults are for a far smaller machine: a quarter of the memory for its cache, room for a
+    # page's sorts in memory (each of up to ~15 connections may take that much per sort), and SSD costs.
+    # pg_stat_statements records which statements take the time (after `CREATE EXTENSION pg_stat_statements`
+    # once: docs/operations.md).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=pg_stat_statements
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-trialwatch}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}

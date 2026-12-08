@@ -177,3 +177,17 @@ def test_a_trial_waiting_on_a_batch_is_no_failed_span(traced_app, conn):
     assert spans[0].status.status_code != StatusCode.ERROR
     assert spans[0].attributes["trialwatch.check.waiting"] is True
     assert not spans[0].events
+
+
+def test_requests_are_timed_by_route_pattern_never_by_address(traced_app, app_conn):
+    client = TestClient(traced_app, raise_server_exceptions=False)
+    assert client.get("/find", params={"q": SECRET}).status_code == 200
+    assert client.get("/trials/999999999").status_code in (302, 303, 401, 404)
+    assert client.get("/no-such-page").status_code == 404
+    client.get("/healthz")
+    routes = set()
+    for point in metric_points("trialwatch.http.duration"):
+        routes.add(point.attributes["route"])
+        assert SECRET not in str(dict(point.attributes))
+    assert {"/find", "/trials/{trial_id}", "unmatched"} <= routes
+    assert "/healthz" not in routes

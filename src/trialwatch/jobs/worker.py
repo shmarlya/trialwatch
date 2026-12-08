@@ -38,12 +38,13 @@ import anthropic
 import psycopg
 from opentelemetry.trace import StatusCode
 
-from trialwatch import config, db, llm, progress, telemetry
+from trialwatch import alerts, config, db, llm, progress, telemetry
 from trialwatch.auth import sessions
 from trialwatch.db import auth as auth_db
 from trialwatch.db import batches as batches_db
 from trialwatch.db import core
 from trialwatch.db import costs as costs_db
+from trialwatch.db import health as health_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import reports as reports_db
 from trialwatch.db.jobs import Job
@@ -58,6 +59,11 @@ HOUSEKEEPING = timedelta(minutes=1)
 # How often it forgets what is kept for a while only, and how long: ended jobs' progress lines
 PURGE = timedelta(days=1)
 JOB_LINES_KEPT = timedelta(days=90)
+# What TrialWatch records about itself (telemetry.py): each minute's numbers, and its warnings and errors
+METRIC_POINTS_KEPT = timedelta(days=90)
+LOG_EVENTS_KEPT = timedelta(days=30)
+# How often it asks the health checks and emails the admins about those that turned bad (alerts.py)
+ALERTS = timedelta(minutes=5)
 # How long it sleeps when nothing is queued
 IDLE = 5.0
 LONGEST_ERROR = 4000
@@ -335,6 +341,9 @@ def purge(queue: psycopg.Connection) -> None:
     auth_db.drop_expired_sessions(queue, sessions.now() - sessions.IDLE)
     if forgotten:
         log.info("forgot %s progress lines of jobs ended %s days ago", forgotten, JOB_LINES_KEPT.days)
+    points, log_events = health_db.forget(queue, METRIC_POINTS_KEPT, LOG_EVENTS_KEPT)
+    if points or log_events:
+        log.info("forgot %s metric points and %s logged warnings and errors", points, log_events)
 
 
 def housekeeping(queue: psycopg.Connection) -> None:
@@ -366,6 +375,17 @@ def refresh_reports(conn: psycopg.Connection) -> None:
         if conn.closed or conn.broken:
             raise
         log.warning("could not work out the reports' counts again (%s)", exc)
+
+
+def watch_health(queue: psycopg.Connection, watch: alerts.Watch) -> None:
+    """Email the admins about the health checks that turned bad (alerts.py). Like refresh_reports, only a
+    lost connection is raised: a failing check must not keep the worker from its jobs."""
+    try:
+        alerts.look(queue, watch, datetime.now(UTC), alerts.site_address())
+    except psycopg.Error as exc:
+        if queue.closed or queue.broken:
+            raise
+        log.warning("could not ask the health checks (%s)", exc)
 
 
 def cap_room(queue: psycopg.Connection) -> Decimal | None:
@@ -511,6 +531,8 @@ def _work(queue: psycopg.Connection, worker: str, once: bool, should_stop: Calla
     """The worker's loop on one queue connection: housekeeping, then the next job, until stopped."""
     last_housekeeping = None
     last_purge = None
+    last_alerts = None
+    watch = alerts.Watch()
     while True:
         if should_stop is not None and should_stop():
             return
@@ -522,6 +544,9 @@ def _work(queue: psycopg.Connection, worker: str, once: bool, should_stop: Calla
         if last_purge is None or now - last_purge >= PURGE.total_seconds():
             purge(queue)
             last_purge = now
+        if last_alerts is None or now - last_alerts >= ALERTS.total_seconds():
+            watch_health(queue, watch)
+            last_alerts = now
         job = jobs_db.claim_next(queue, worker)
         if job is None:
             if once:

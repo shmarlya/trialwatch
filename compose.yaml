@@ -19,6 +19,10 @@ x-trialwatch: &trialwatch
     TRIALWATCH_GOLD_DIR: /app/data/gold
     # Where traces, metrics and logs go (telemetry.py): on a server http://lgtm:4318 (in .env); empty: nowhere
     OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    # Who the worker emails when a health check turns bad, and through which server (docs/operations.md)
+    TRIALWATCH_ALERT_EMAIL: ${TRIALWATCH_ALERT_EMAIL:-}
+    TRIALWATCH_SMTP_URL: ${TRIALWATCH_SMTP_URL:-}
+    TRIALWATCH_ALERT_FROM: ${TRIALWATCH_ALERT_FROM:-}
   volumes:
     # Research files and gold datasets, read-only: data/bruckner/ and data/gold/ are in git
     - ./data:/app/data:ro

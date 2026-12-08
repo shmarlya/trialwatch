@@ -1,6 +1,7 @@
 # TrialWatch on Coolify: the database, the web interface and the worker, nothing else. Coolify already does
-# the rest: its proxy holds the certificate and sends plain HTTP to web, it shows each container's memory
-# and CPU, and it backs the database up (the db service's Backups tab, to S3). Every service runs a
+# the rest: its proxy holds the certificate and sends plain HTTP to web, it shows each container's memory,
+# CPU and log, and it backs the database up (the db service's Backups tab, to S3). TrialWatch watches itself
+# in its own database: admins see /admin/health, and the worker emails alerts (TRIALWATCH_ALERT_EMAIL). Every service runs a
 # published image, so nothing of the repository is needed on the server, and each has a memory and CPU
 # limit, so none can take the server down with it. compose.yaml is the larger stack for a server of our
 # own (Caddy, Grafana, backups to a volume), built from the checkout.
@@ -72,6 +73,12 @@ services:
       # a job that has not moved for this long makes the worker exit; restart: unless-stopped starts
       # a fresh one and the job resumes (src/trialwatch/jobs/worker.py)
       TRIALWATCH_STUCK_MINUTES: ${TRIALWATCH_STUCK_MINUTES:-45}
+      # Email the admins when a health check turns bad (/admin/health, docs/operations.md "Alerts by email");
+      # empty: no email. TRIALWATCH_HOSTS names the site in the email's links.
+      TRIALWATCH_ALERT_EMAIL: ${TRIALWATCH_ALERT_EMAIL:-}
+      TRIALWATCH_SMTP_URL: ${TRIALWATCH_SMTP_URL:-}
+      TRIALWATCH_ALERT_FROM: ${TRIALWATCH_ALERT_FROM:-}
+      TRIALWATCH_HOSTS: ${TRIALWATCH_DOMAIN:?}
     healthcheck:
       # touched every loop and every 30 s while a job runs: older than 2 minutes means stuck
       test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/trialwatch-worker.alive') > 120)"]

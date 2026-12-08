@@ -3189,6 +3189,13 @@ CREATE INDEX metric_point_name_at_idx ON core.metric_point USING btree (name, at
 
 
 --
+-- Name: metric_point_service_at_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX metric_point_service_at_idx ON core.metric_point USING btree (service, at);
+
+
+--
 -- Name: organisation_identifier_organisation_idx; Type: INDEX; Schema: core; Owner: -
 --
 

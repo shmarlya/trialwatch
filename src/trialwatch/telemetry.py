@@ -293,6 +293,14 @@ class LogEventsWaiting(logging.Handler):
         self.setFormatter(logging.Formatter())
 
     def emit(self, record: logging.LogRecord) -> None:
+        # like logging's own handlers: a line that can't be formatted (wrong arguments) never raises into
+        # the code that logged it
+        try:
+            self.waiting.append(self.event_of(record))
+        except Exception:
+            self.handleError(record)
+
+    def event_of(self, record: logging.LogRecord):
         from trialwatch.db import health as health_db
 
         exception = None
@@ -311,7 +319,7 @@ class LogEventsWaiting(logging.Handler):
             exception=exception,
             trace_id=trace_id,
         )
-        self.waiting.append(event)
+        return event
 
     def take(self) -> list:
         """The lines waiting, oldest first; they no longer wait."""
@@ -414,6 +422,7 @@ class DatabaseExporter(MetricExporter):
 # --- sending it to Grafana -----------------------------------------------------------------------
 
 _set_up = False
+_meter_provider = None
 # Set by `trialwatch web` for the app uvicorn imports: record in the database (the tests import it without)
 RECORD_IN_DATABASE = "TRIALWATCH_RECORD_IN_DATABASE"
 
@@ -459,9 +468,17 @@ def setup(service: str, span_exporter=None, metric_reader=None, log_exporter=Non
             metric_reader = PeriodicExportingMetricReader(OTLPMetricExporter())
         readers.append(metric_reader)
         _send_traces_and_logs(resource, span_exporter, log_exporter)
-    metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=readers))
+    global _meter_provider
+    _meter_provider = MeterProvider(resource=resource, metric_readers=readers)
+    metrics.set_meter_provider(_meter_provider)
     _set_up = True
     return True
+
+
+def flush() -> None:
+    """Write now what the process recorded since the last minute (before it ends itself with os._exit)."""
+    if _meter_provider is not None:
+        _meter_provider.force_flush(timeout_millis=10_000)
 
 
 def _send_traces_and_logs(resource, span_exporter, log_exporter) -> None:

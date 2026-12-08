@@ -147,6 +147,9 @@ def worker(
     config.stuck_minutes()
     # a database without GeoNames or MeSH gets a job that loads them, ahead of the others
     job_worker.queue_missing_reference()
+    # emails the admins about health checks that turn bad (alerts.py), every 5 minutes, jobs running or not
+    if not once:
+        job_worker.HealthWatch().start()
     try:
         ran = job_worker.run(once=once)
     except KeyboardInterrupt:

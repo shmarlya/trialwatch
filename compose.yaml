@@ -23,6 +23,8 @@ x-trialwatch: &trialwatch
     TRIALWATCH_ALERT_EMAIL: ${TRIALWATCH_ALERT_EMAIL:-}
     TRIALWATCH_SMTP_URL: ${TRIALWATCH_SMTP_URL:-}
     TRIALWATCH_ALERT_FROM: ${TRIALWATCH_ALERT_FROM:-}
+    # The site's name, for the alerts' links (the web service also refuses requests for any other name)
+    TRIALWATCH_HOSTS: ${TRIALWATCH_DOMAIN:-localhost}
   volumes:
     # Research files and gold datasets, read-only: data/bruckner/ and data/gold/ are in git
     - ./data:/app/data:ro

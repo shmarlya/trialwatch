@@ -75,6 +75,8 @@ def send(email: EmailMessage, url: str, recipients: list[str], sender: str | Non
     password = unquote(parts.password) if parts.password else None
     if sender is None:
         sender = user
+    if sender is None:
+        raise ValueError("no sender: set TRIALWATCH_ALERT_FROM, or a user name in TRIALWATCH_SMTP_URL")
     email["From"] = sender
     email["To"] = ", ".join(recipients)
     context = ssl.create_default_context()
@@ -84,10 +86,11 @@ def send(email: EmailMessage, url: str, recipients: list[str], sender: str | Non
     elif parts.scheme == "smtp":
         port = parts.port if parts.port else 587
         server = smtplib.SMTP(parts.hostname, port, timeout=SMTP_TIMEOUT_SECONDS)
-        server.starttls(context=context)
     else:
         raise ValueError(f"TRIALWATCH_SMTP_URL must start with smtps:// or smtp://, not {parts.scheme}://")
     with server:
+        if parts.scheme == "smtp":
+            server.starttls(context=context)
         if user is not None:
             server.login(user, password)
         server.send_message(email)
@@ -97,6 +100,7 @@ def look(conn: psycopg.Connection, watch: Watch, now: datetime, site: str) -> li
     """Ask the checks; log a warning for each that turned bad and email them, when email is set up.
     Returns those that turned bad. Failing to send is logged: it must not stop the worker."""
     found = health.checks(conn, now)
+    jobs_before = watch.jobs_needing_attention
     turned_bad = newly_bad(watch, found, jobs_db.needing_attention(conn))
     if not turned_bad:
         return turned_bad
@@ -109,8 +113,17 @@ def look(conn: psycopg.Connection, watch: Watch, now: datetime, site: str) -> li
     try:
         send(message(turned_bad, site), url, recipients, config.alert_sender())
     except (OSError, smtplib.SMTPException, ValueError) as exc:
-        log.warning("could not email the alert to %s (%s)", ", ".join(recipients), exc)
+        log.warning("could not email the alert to %s (%s): trying again at the next look", ", ".join(recipients), exc)
+        forget_sent(watch, turned_bad, jobs_before)
     return turned_bad
+
+
+def forget_sent(watch: Watch, unsent: list[health.Check], jobs_before: int) -> None:
+    """The watch as if these checks were not seen bad yet: their email could not be sent, so the next
+    look sends it."""
+    for check in unsent:
+        watch.bad.discard(check.key)
+    watch.jobs_needing_attention = jobs_before
 
 
 def site_address() -> str:

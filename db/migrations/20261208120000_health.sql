@@ -23,6 +23,8 @@ CREATE TABLE core.metric_point (
     buckets    bigint[]
 );
 CREATE INDEX metric_point_name_at_idx ON core.metric_point (name, at);
+-- when each process last wrote (/admin/health)
+CREATE INDEX metric_point_service_at_idx ON core.metric_point (service, at);
 COMMENT ON TABLE core.metric_point IS 'each minute''s counters, histograms and gauges of the web server and '
     'the worker (telemetry.py), for /admin/health; kept 90 days';
 

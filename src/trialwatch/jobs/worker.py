@@ -99,7 +99,9 @@ def job_connection(job: Job) -> Iterator[psycopg.Connection]:
 
 def stop_stuck_worker() -> None:
     """What the watchdog does with a stuck job: end this process at once (a stuck thread can't be
-    stopped from outside); the container's restart policy starts a new worker."""
+    stopped from outside); the container's restart policy starts a new worker. What it recorded first,
+    the error saying why included, goes to the database (os._exit skips the exporter's own last write)."""
+    telemetry.flush()
     os._exit(1)
 
 
@@ -377,15 +379,37 @@ def refresh_reports(conn: psycopg.Connection) -> None:
         log.warning("could not work out the reports' counts again (%s)", exc)
 
 
-def watch_health(queue: psycopg.Connection, watch: alerts.Watch) -> None:
-    """Email the admins about the health checks that turned bad (alerts.py). Like refresh_reports, only a
-    lost connection is raised: a failing check must not keep the worker from its jobs."""
+def watch_health(watch: alerts.Watch) -> None:
+    """Email the admins about the health checks that turned bad (alerts.py), on a connection of its own.
+    Nothing here may stop the worker: any error is logged, and the next look tries again."""
     try:
-        alerts.look(queue, watch, datetime.now(UTC), alerts.site_address())
-    except psycopg.Error as exc:
-        if queue.closed or queue.broken:
-            raise
-        log.warning("could not ask the health checks (%s)", exc)
+        with db.connect_system() as conn:
+            alerts.look(conn, watch, datetime.now(UTC), alerts.site_address())
+    except Exception:
+        log.warning("could not ask the health checks", exc_info=True)
+
+
+class HealthWatch:
+    """Asks the health checks every ALERTS in a thread of its own (`trialwatch worker` starts it), so they
+    are asked while a job of several hours runs too, and remembers which were bad across the main loop's
+    reconnections: one email per check until it was good in between."""
+
+    def __init__(self, every: timedelta = ALERTS) -> None:
+        self.every = every
+        self.watch = alerts.Watch()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="health-watch", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            watch_health(self.watch)
+            self._stop.wait(self.every.total_seconds())
 
 
 def cap_room(queue: psycopg.Connection) -> Decimal | None:
@@ -531,8 +555,6 @@ def _work(queue: psycopg.Connection, worker: str, once: bool, should_stop: Calla
     """The worker's loop on one queue connection: housekeeping, then the next job, until stopped."""
     last_housekeeping = None
     last_purge = None
-    last_alerts = None
-    watch = alerts.Watch()
     while True:
         if should_stop is not None and should_stop():
             return
@@ -544,9 +566,6 @@ def _work(queue: psycopg.Connection, worker: str, once: bool, should_stop: Calla
         if last_purge is None or now - last_purge >= PURGE.total_seconds():
             purge(queue)
             last_purge = now
-        if last_alerts is None or now - last_alerts >= ALERTS.total_seconds():
-            watch_health(queue, watch)
-            last_alerts = now
         job = jobs_db.claim_next(queue, worker)
         if job is None:
             if once:

@@ -9,7 +9,7 @@ can say: a stopped worker sends nothing (Coolify tells when its container stops)
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -43,12 +43,15 @@ class Check:
 
 
 def worker_alive(conn: psycopg.Connection, now: datetime) -> Check:
-    """The worker writes its heartbeat with each minute's numbers."""
+    """The worker writes its heartbeat gauge with each minute's numbers. Its value, not when it was written,
+    says when the worker last beat: the thread that writes it goes on writing an old value every minute
+    after the worker's loop and its job's heartbeat stopped."""
     last = health_db.last_value(conn, "trialwatch.worker.heartbeat")
     title = "The worker is alive"
     if last is None:
         return Check("worker", title, False, "it has never written its numbers here", "/admin/jobs")
-    silent = now - last[0]
+    beat = datetime.fromtimestamp(last[1], UTC)
+    silent = now - beat
     if silent > WORKER_SILENT:
         return Check("worker", title, False, f"last heard from {_ago(silent)} ago", "/admin/jobs")
     return Check("worker", title, True, f"last heard from {_ago(silent)} ago", "/admin/jobs")

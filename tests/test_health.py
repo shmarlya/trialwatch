@@ -11,6 +11,7 @@ from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 
 from trialwatch import alerts, health, telemetry
 from trialwatch.db import health as health_db
+from trialwatch.jobs import worker
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 # The page reads the last 24 hours before now
@@ -104,7 +105,13 @@ def test_the_checks_say_what_is_wrong(conn):
     found = {check.key: check for check in health.checks(conn, NOW)}
     # no heartbeat was ever written in the test database's past ... until one is
     assert not found["worker"].ok and "never" in found["worker"].detail
-    health_db.write_points(conn, [point("trialwatch.worker.heartbeat", NOW - timedelta(minutes=1), {}, 1.0)])
+    # written a minute ago, but its value says the worker last beat an hour ago: a hung worker whose exporter
+    # still writes
+    hung = (NOW - timedelta(hours=1)).timestamp()
+    health_db.write_points(conn, [point("trialwatch.worker.heartbeat", NOW - timedelta(minutes=1), {}, hung)])
+    assert not health.worker_alive(conn, NOW).ok
+    beat = (NOW - timedelta(minutes=1)).timestamp()
+    health_db.write_points(conn, [point("trialwatch.worker.heartbeat", NOW, {}, beat)])
     health_db.write_points(
         conn,
         [
@@ -244,3 +251,65 @@ def test_the_worker_forgets_old_numbers_and_log_lines(conn):
     points, log_events = health_db.forget(conn, timedelta(days=90), timedelta(days=30))
     assert points >= 1 and log_events >= 1
     assert health_db.totals(conn, "test.old", NOW - timedelta(days=365), "") == [health_db.Total("", 1.0, 0)]
+
+
+def test_an_alert_that_could_not_be_sent_is_sent_at_the_next_look(app_conn, monkeypatch):
+    attempts = []
+
+    def send(email, url, recipients, sender):
+        attempts.append(email)
+        if len(attempts) == 1:
+            raise OSError("mail server down")
+
+    monkeypatch.setattr(alerts, "send", send)
+    monkeypatch.setenv("TRIALWATCH_ALERT_EMAIL", "admin@test.example")
+    monkeypatch.setenv("TRIALWATCH_SMTP_URL", "smtps://alerts%40test.example:secret@mail.test.example")
+    health_db.write_points(
+        app_conn,
+        [
+            point(
+                "trialwatch.http.duration",
+                NOW - timedelta(minutes=1),
+                {"route": "/", "status_class": "5xx"},
+                1.0,
+                5,
+                buckets_with(0, 5),
+            ),
+        ],
+    )
+    watch = alerts.Watch()
+    alerts.look(app_conn, watch, NOW, "")
+    alerts.look(app_conn, watch, NOW, "")
+    alerts.look(app_conn, watch, NOW, "")
+    assert len(attempts) == 2
+
+
+def test_alerts_need_a_sender():
+    email = alerts.message([health.Check("spend", "Spend", False, "a lot", "/admin/spend")], "")
+    try:
+        alerts.send(email, "smtp://relay.test.example:25", ["admin@test.example"], None)
+    except ValueError as exc:
+        assert "TRIALWATCH_ALERT_FROM" in str(exc)
+    else:
+        raise AssertionError("sent without a sender")
+
+
+def test_a_failing_check_never_stops_the_worker(monkeypatch, caplog):
+    def fails(*args, **kwargs):
+        raise ValueError("no adapter 'gone'")
+
+    monkeypatch.setattr(alerts, "look", fails)
+    worker.watch_health(alerts.Watch())
+    assert "could not ask the health checks" in caplog.text
+
+
+def test_a_log_line_with_wrong_arguments_does_not_raise_where_it_was_logged(monkeypatch):
+    monkeypatch.setattr(logging, "raiseExceptions", False)
+    log_events = telemetry.LogEventsWaiting("trialwatch-test")
+    logger = logging.getLogger("trialwatch.test_health.bad_args")
+    logger.addHandler(log_events)
+    try:
+        logger.warning("job %s lost %s", 1)
+    finally:
+        logger.removeHandler(log_events)
+    assert len(log_events.waiting) == 0

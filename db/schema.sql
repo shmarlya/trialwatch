@@ -1452,6 +1452,81 @@ ALTER TABLE core.organisation ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: log_event; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.log_event (
+    id bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    service text NOT NULL,
+    level text NOT NULL,
+    logger text NOT NULL,
+    message text NOT NULL,
+    exception text,
+    trace_id text
+);
+
+
+--
+-- Name: TABLE log_event; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.log_event IS 'warnings and errors of the web server and the worker, for /admin/health; kept 30 days';
+
+
+--
+-- Name: log_event_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.log_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.log_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: metric_point; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.metric_point (
+    id bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    service text NOT NULL,
+    name text NOT NULL,
+    attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    value double precision NOT NULL,
+    count bigint,
+    bounds double precision[],
+    buckets bigint[]
+);
+
+
+--
+-- Name: TABLE metric_point; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.metric_point IS 'each minute''s counters, histograms and gauges of the web server and the worker (telemetry.py), for /admin/health; kept 90 days';
+
+
+--
+-- Name: metric_point_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.metric_point ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.metric_point_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: organisation_identifier; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -2598,6 +2673,22 @@ ALTER TABLE ONLY core.llm_call
 
 
 --
+-- Name: log_event log_event_pkey; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.log_event
+    ADD CONSTRAINT log_event_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: metric_point metric_point_pkey; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.metric_point
+    ADD CONSTRAINT metric_point_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: organisation_identifier organisation_identifier_pkey; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -3081,6 +3172,27 @@ CREATE INDEX llm_call_job_idx ON core.llm_call USING btree (job_id);
 --
 
 CREATE INDEX llm_call_run_idx ON core.llm_call USING btree (check_run_id, trial_id);
+
+
+--
+-- Name: log_event_at_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX log_event_at_idx ON core.log_event USING btree (at);
+
+
+--
+-- Name: metric_point_name_at_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX metric_point_name_at_idx ON core.metric_point USING btree (name, at);
+
+
+--
+-- Name: metric_point_service_at_idx; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX metric_point_service_at_idx ON core.metric_point USING btree (service, at);
 
 
 --
@@ -4433,4 +4545,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261129100000'),
     ('20261129110000'),
     ('20261129120000'),
-    ('20261129130000');
+    ('20261129130000'),
+    ('20261208120000');

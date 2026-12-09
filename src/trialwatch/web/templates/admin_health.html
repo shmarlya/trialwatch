@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "components.html" import badge, data_table, tabs, card, stat, page_header %}
+{% from "macros.html" import when %}
+{% block title %}Health · TrialWatch{% endblock %}
+{% block content %}
+{{ page_header("Health", "What TrialWatch records about itself, every minute, in its own database: kept 90 days, warnings and errors 30.") }}
+
+<p class="small">On a server of our own (compose.yaml), <a href="{{ grafana }}/">Grafana</a> also has each request's trace, every log line and dashboards over 90 days.</p>
+
+{% if bad %}<div class="alert warn" role="status">{{ bad | length }} of {{ checks | length }} checks need a look.</div>{% endif %}
+
+<h2>Checks</h2>
+{% call data_table(sortable=false, label="Health checks", legend=[
+  ("Checks", "Asked again on each visit. The worker asks them every 5 minutes and emails TRIALWATCH_ALERT_EMAIL when one turns bad (all but the worker's own: when it stops, Coolify says so)."),
+]) %}
+  <tr><th>Check</th><th>Answer</th><th>Why</th></tr>
+  {% for check in checks %}
+  <tr><td><a href="{{ check.link }}">{{ check.title }}</a></td>
+      <td>{% if check.ok %}{{ badge("yes", "full") }}{% else %}{{ badge("no", "not-full") }}{% endif %}</td>
+      <td class="small">{{ check.detail }}</td></tr>
+  {% endfor %}
+{% endcall %}
+
+{% set window_tabs = [] %}{% for name in windows %}{% set _ = window_tabs.append(("/admin/health?window=" ~ name, "Last " ~ name)) %}{% endfor %}
+{{ tabs(window_tabs, "/admin/health?window=" ~ window) }}
+
+<div class="grid">
+  {% call card("Web server") %}
+    {{ stat("Requests", "{:,}".format(requests.count) if requests else "0") }}
+    {{ stat("Server errors", "{:,}".format(requests.failed) if requests else "0") }}
+    {{ stat("Mean time", seconds(requests.mean) if requests else "–") }}
+    {{ stat("Last wrote its numbers", when(web_last) if web_last else "never") }}
+  {% endcall %}
+  {% call card("Worker") %}
+    {% set attempts = namespace(count=0, failed=0) %}{% for job in jobs %}{% set attempts.count = attempts.count + job.count %}{% set attempts.failed = attempts.failed + job.failed %}{% endfor %}
+    {{ stat("Job attempts", "{:,}".format(attempts.count)) }}
+    {{ stat("Failed", "{:,}".format(attempts.failed)) }}
+    {{ stat("Last wrote its numbers", when(worker_last) if worker_last else "never") }}
+  {% endcall %}
+  {% call card("Model calls") %}
+    {% for row in model_calls %}{{ stat(row.key, "{:,.0f}".format(row.value)) }}{% else %}<p class="muted small">None.</p>{% endfor %}
+    {% for row in model_costs %}{{ stat("Cost, " ~ row.key, dollars(row.value)) }}{% endfor %}
+  {% endcall %}
+  {% call card("Records fetched from sources") %}
+    {% for row in fetches %}{{ stat(row.key, "{:,.0f}".format(row.value)) }}{% else %}<p class="muted small">None.</p>{% endfor %}
+  {% endcall %}
+</div>
+
+<h2 id="requests">Requests by route</h2>
+{% if routes %}
+{% call data_table(label="Requests by route", legend=[
+  ("Route", "The page's pattern, never its address: a search's address can be about someone's health."),
+  ("95th percentile", "At most this: 95 of 100 requests took no longer."),
+]) %}
+  <tr><th>Route</th><th class="num">Requests</th><th class="num">Server errors</th><th class="num">Mean</th><th class="num">95th percentile</th></tr>
+  {% for row in routes %}
+  <tr><td><code>{{ row.key }}</code></td><td class="num">{{ "{:,}".format(row.count) }}</td>
+      <td class="num">{{ "{:,}".format(row.failed) }}</td><td class="num" data-sort="{{ row.mean }}">{{ seconds(row.mean) }}</td>
+      <td class="num" data-sort="{{ row.p95 if row.p95 is not none else 0 }}">{{ seconds(row.p95) }}</td></tr>
+  {% endfor %}
+{% endcall %}
+{% else %}<p class="muted">No request recorded in this window.</p>{% endif %}
+
+<h2>Patient searches</h2>
+{% if searches %}
+{% call data_table(label="Searches by outcome") %}
+  <tr><th>Outcome</th><th class="num">Searches</th><th class="num">Mean</th><th class="num">95th percentile</th></tr>
+  {% for row in searches %}
+  <tr><td>{{ row.key }}</td><td class="num">{{ "{:,}".format(row.count) }}</td><td class="num">{{ seconds(row.mean) }}</td><td class="num">{{ seconds(row.p95) }}</td></tr>
+  {% endfor %}
+{% endcall %}
+{% else %}<p class="muted">No search in this window.</p>{% endif %}
+
+<h2>Job attempts</h2>
+{% if jobs %}
+{% call data_table(label="Job attempts by kind") %}
+  <tr><th>Kind</th><th class="num">Attempts</th><th class="num">Failed</th><th class="num">Mean</th><th class="num">95th percentile</th></tr>
+  {% for row in jobs %}
+  <tr><td>{{ row.key }}</td><td class="num">{{ "{:,}".format(row.count) }}</td><td class="num">{{ "{:,}".format(row.failed) }}</td>
+      <td class="num">{{ seconds(row.mean) }}</td><td class="num">{{ seconds(row.p95) }}</td></tr>
+  {% endfor %}
+{% endcall %}
+{% else %}<p class="muted">No job attempt ended in this window. <a href="/admin/jobs">Jobs</a></p>{% endif %}
+
+<h2 id="log">Warnings and errors</h2>
+<p class="small">{{ "{:,}".format(log_counts.get("ERROR", 0)) }} errors and {{ "{:,}".format(log_counts.get("WARNING", 0)) }} warnings in this window.
+  The full log, every level, is the container's (Coolify: the service's Logs; compose: <code>docker compose logs</code>).</p>
+{{ tabs([
+  ("/admin/health?window=" ~ window ~ "#log", "Both"),
+  ("/admin/health?window=" ~ window ~ "&level=ERROR#log", "Errors"),
+  ("/admin/health?window=" ~ window ~ "&level=WARNING#log", "Warnings"),
+], "/admin/health?window=" ~ window ~ ("&level=" ~ level if level else "") ~ "#log") }}
+{% if log_lines %}
+{% call data_table(sortable=false, label="Warnings and errors", legend=[
+  ("Message", "An error page's reference is in its message: search the page for it."),
+]) %}
+  <tr><th>When</th><th>Level</th><th>Where</th><th>Message</th></tr>
+  {% for line in log_lines %}
+  <tr><td class="small">{{ when(line.at) }}</td>
+      <td>{% if line.level == "WARNING" %}{{ badge("warning", "undecided") }}{% else %}{{ badge(line.level | lower, "error") }}{% endif %}</td>
+      <td class="small">{{ line.service | replace("trialwatch-", "") }} · {{ line.logger }}</td>
+      <td class="small">{{ line.message }}{% if line.exception %}<details><summary>traceback</summary><pre>{{ line.exception }}</pre></details>{% endif %}</td></tr>
+  {% endfor %}
+{% endcall %}
+{% else %}<p class="muted">Nothing logged in this window.</p>{% endif %}
+{% endblock %}

@@ -5,6 +5,7 @@ first, so outside compose it uses the same database and API key as the web inter
 
 import dataclasses
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -115,6 +116,8 @@ def web(
     if with_worker:
         child = start_worker()
         typer.echo(f"worker started (pid {child.pid}); it stops with the web server")
+    # what it measures goes into the database, for /admin/health (read where uvicorn imports the app)
+    os.environ[telemetry.RECORD_IN_DATABASE] = "1"
     try:
         # JSON lines; searches are private (ADR-008): access log lines leave out query strings
         uvicorn.run("trialwatch.web.app:app", host=host, port=port, reload=reload, log_config=telemetry.log_config())
@@ -136,14 +139,17 @@ def worker(
     from trialwatch.jobs import worker as job_worker
 
     logging.config.dictConfig(telemetry.log_config())
-    # to Grafana when OTEL_EXPORTER_OTLP_ENDPOINT is set (compose)
-    telemetry.setup("trialwatch-worker")
+    # into the database for /admin/health, and to Grafana when OTEL_EXPORTER_OTLP_ENDPOINT is set (compose.yaml)
+    telemetry.setup("trialwatch-worker", record_in_database=True)
     # a mistyped setting stops the worker here, not each transfer that reaches a PDF
     config.pdf_readers()
     config.pdf_memory_mb()
     config.stuck_minutes()
     # a database without GeoNames or MeSH gets a job that loads them, ahead of the others
     job_worker.queue_missing_reference()
+    # emails the admins about health checks that turn bad (alerts.py), every 5 minutes, jobs running or not
+    if not once:
+        job_worker.HealthWatch().start()
     try:
         ran = job_worker.run(once=once)
     except KeyboardInterrupt:

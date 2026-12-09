@@ -409,8 +409,8 @@ SECRET_PATTERNS = (
 )
 
 
-def secrets_in(text: str) -> list[str]:
-    """The kinds of secret the text holds (never the secret itself)."""
+def exposed_kinds(text: str) -> list[str]:
+    """The kinds of secret the text exposes, by name ("an Anthropic API key"): never the value itself."""
     kinds = []
     for kind, pattern in SECRET_PATTERNS:
         if pattern.search(text):
@@ -447,7 +447,7 @@ class PytestRun:
     failed: list[str]
 
 
-PYTEST_SUMMARY = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in [\d.]+s", re.MULTILINE)
+PYTEST_SUMMARY = re.compile(r"^=*\s*(\d+ \w+(?:, \d+ \w+)*) in [\d.]+s", re.MULTILINE)
 PYTEST_FAILED = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.MULTILINE)
 
 

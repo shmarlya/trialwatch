@@ -178,11 +178,11 @@ def post_tool(event: dict) -> None:
     block_reasons = []
     notes = []
     output = response_text(event)
-    secrets = rules.secrets_in(output)
+    exposed = rules.exposed_kinds(output)
     target = target_of(event)
-    if secrets:
+    if exposed:
         reason = (
-            f"The output of this {tool} call holds {', '.join(secrets)}. Do not repeat it, write it to a file, "
+            f"The output of this {tool} call holds {', '.join(exposed)}. Do not repeat it, write it to a file, "
             "a commit, a log or a message, and do not run the call again."
         )
         block_reasons.append(reason)

@@ -159,11 +159,11 @@ def test_fetches():
 # --- tool output -------------------------------------------------------------------------------
 
 
-def test_secrets_in_output():
-    assert rules.secrets_in("key: sk-ant-api03-" + "a" * 40) == ["an Anthropic API key"]
-    assert rules.secrets_in("postgresql://u:p4ss@prod.example.com/db") == ["a database password"]
-    assert rules.secrets_in("postgresql://trialwatch:trialwatch@localhost:5432/trialwatch") == []
-    assert rules.secrets_in("nothing to see") == []
+def test_secrets_exposed_in_output():
+    assert rules.exposed_kinds("key: sk-ant-api03-" + "a" * 40) == ["an Anthropic API key"]
+    assert rules.exposed_kinds("postgresql://u:p4ss@prod.example.com/db") == ["a database password"]
+    assert rules.exposed_kinds("postgresql://trialwatch:trialwatch@localhost:5432/trialwatch") == []
+    assert rules.exposed_kinds("nothing to see") == []
 
 
 def test_pytest_outcome():

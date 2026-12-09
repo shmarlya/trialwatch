@@ -435,8 +435,9 @@ def exporting() -> bool:
     return bool(os.environ.get(ENDPOINT))
 
 
-def setup(service: str, span_exporter=None, metric_reader=None, log_exporter=None,
-          record_in_database: bool = False) -> bool:
+def setup(
+    service: str, span_exporter=None, metric_reader=None, log_exporter=None, record_in_database: bool = False
+) -> bool:
     """Once per process: record what it measures. With record_in_database, every minute into its own
     database (DatabaseExporter). When OTEL_EXPORTER_OTLP_ENDPOINT is set, also send traces, metrics and
     logs there (OTLP over HTTP), each span redacted first, and trace database queries (without their

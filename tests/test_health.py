@@ -308,6 +308,8 @@ def test_a_log_line_with_wrong_arguments_does_not_raise_where_it_was_logged(monk
     log_events = telemetry.LogEventsWaiting("trialwatch-test")
     logger = logging.getLogger("trialwatch.test_health.bad_args")
     logger.addHandler(log_events)
+    # pytest's own log capture raises on a line that can't be formatted: keep the line from reaching it
+    monkeypatch.setattr(logger, "propagate", False)
     try:
         logger.warning("job %s lost %s", 1)
     finally:

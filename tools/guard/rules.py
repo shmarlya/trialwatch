@@ -401,7 +401,7 @@ def fetch_decision(url: str) -> Decision | None:
 
 # --- tool output -------------------------------------------------------------------------------
 
-SECRET_PATTERNS = (
+LEAK_PATTERNS = (
     ("an Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
     ("a GitHub token", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}")),
     ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -412,7 +412,7 @@ SECRET_PATTERNS = (
 def exposed_kinds(text: str) -> list[str]:
     """The kinds of secret the text exposes, by name ("an Anthropic API key"): never the value itself."""
     kinds = []
-    for kind, pattern in SECRET_PATTERNS:
+    for kind, pattern in LEAK_PATTERNS:
         if pattern.search(text):
             kinds.append(kind)
     for match in DATABASE_URL.finditer(text):

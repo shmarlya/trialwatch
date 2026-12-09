@@ -10,3 +10,6 @@ data/*
 # Gold datasets (ADR-003): versioned, locked in data/gold/versions.lock
 !data/gold/
 .env
+# What the agent guard keeps per session (tools/guard/hook.py): state and the tool-call log
+.claude/state/
+.claude/logs/

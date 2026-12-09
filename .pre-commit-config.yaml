@@ -16,3 +16,9 @@ repos:
         entry: uv run --locked ruff format --force-exclude
         types_or: [python, pyi]
         require_serial: true
+      - id: guard
+        name: guard (tools/guard/rules.py)
+        language: system
+        entry: python3 tools/guard/check.py
+        types_or: [python, pyi]
+        require_serial: true

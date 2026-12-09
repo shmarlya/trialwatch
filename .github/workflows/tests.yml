@@ -32,6 +32,10 @@ jobs:
       - name: Format
         run: uv run --locked ruff format --check
 
+      # The agent guardrails' file rules (CLAUDE.md), the same ones the hooks and pre-commit run
+      - name: Guard
+        run: python3 tools/guard/check.py --all
+
   pytest:
     runs-on: ubuntu-latest
     services:

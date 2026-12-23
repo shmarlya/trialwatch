@@ -712,7 +712,7 @@ def test_staff_see_jobs_spend_and_costs_and_the_public_does_not(app_conn, fake_w
     progress = admin_client.get(f"/jobs/{done}/progress").json()
     assert progress["status"] == "succeeded" and progress["cost"] == "$0.0001"
     spend = admin_client.get("/admin/spend")
-    assert spend.status_code == 200 and "$0.0001" in spend.text and "/grafana/d/trialwatch-spend" in spend.text
+    assert spend.status_code == 200 and "$0.0001" in spend.text and "/admin/health" in spend.text
     capped = admin_client.post("/admin/spend/cap", data={"cap": "$25"}, follow_redirects=False)
     assert capped.status_code == 303 and costs_db.monthly_cap(app_conn) == Decimal("25")
     bad = admin_client.post("/admin/spend/cap", data={"cap": "lots"}, follow_redirects=False)

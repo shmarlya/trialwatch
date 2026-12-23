@@ -113,7 +113,7 @@ nothing to do). Every service has a memory and CPU limit (web 512 MB and one CPU
 memory fits in 1,400 MB of its 2 GB (`TRIALWATCH_PDF_READERS`, `TRIALWATCH_PDF_MEMORY_MB`, set in Coolify's
 Environment Variables), see [page text](sources-and-gold.md)),
 so the stack needs about 3.3 GB and at least two CPUs beside Coolify's own (on one CPU, Docker refuses the
-worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafana here: compose.yaml has it, for a server of our own.
+worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafana here (compose.yaml has it, for a server of our own): admins watch it at [Health](#health), and the worker emails alerts.
 
 1. Have an image: the **Image** workflow pushes one on each merge into `main` (or run it by hand on `main`).
 2. In Coolify: **New resource → Docker Compose Empty**, and paste `compose.coolify.yaml`.
@@ -284,14 +284,21 @@ runs. Everything it does, and what TrialWatch publishes by itself, is recorded a
 | `batching.py` | a run's rounds of Message Batches, shared by checks and tagging (ADR-009) |
 | `telemetry.py` | what TrialWatch records about itself for admins: traces, metrics, JSON logs, redaction ([below](#what-trialwatch-records-about-itself)) |
 | `db/__init__.py` | connections: the web server's pool, everyone else's own |
-| `db/overview.py`, `db/auth.py`, `db/jobs.py`, `db/costs.py` | their SQL |
+| `db/overview.py`, `db/auth.py`, `db/jobs.py`, `db/costs.py`, `db/health.py` | their SQL |
 
 ## What TrialWatch records about itself
 
-For admins, in Grafana (OpenTelemetry, `src/trialwatch/telemetry.py`). The web server and the worker send traces,
-metrics and logs to `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP over HTTP) when it is set; without it nothing is sent and
-recording costs next to nothing (the tests, the command line). Either way their logs are JSON lines on stderr
-(time, level, logger, message, and the trace they were written in).
+For admins, through OpenTelemetry (`src/trialwatch/telemetry.py`), in two places:
+
+- **Its own database, always** (`trialwatch web` and `trialwatch worker`): every minute each process writes what its
+  counters and histograms counted in that minute (`core.metric_point`) and the warnings and errors it logged
+  (`core.log_event`). [Health](#health) reads them. This needs no other service, so it is how a Coolify server is
+  watched.
+- **Grafana, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set** (compose.yaml's `lgtm`, OTLP over HTTP): traces, metrics and
+  every log line ([Grafana](#grafana)).
+
+Without either (the tests, the command line) recording costs next to nothing. Either way their logs are JSON lines on
+stderr (time, level, logger, message, and the trace they were written in), which Coolify shows as the service's Logs.
 
 - **Traces**: every request (not `/healthz`, `/readyz`), with its database queries (SQL without parameters) and
   outgoing HTTP calls; and the work: `jobs.run` (one job attempt; the job's page shows its trace id), `ingest.trial`
@@ -300,8 +307,10 @@ recording costs next to nothing (the tests, the command line). Either way their 
 - **Metrics**: `trialwatch.llm.calls`, `.tokens`, `.cost`, `.duration` (by model, operation, outcome);
   `trialwatch.search.requests`, `.duration` (by outcome: hits, empty, error); `trialwatch.source.fetches` (by
   source, outcome: ok, not_found, error); `trialwatch.jobs.finished`, `.duration` (by kind, status); and
-  `trialwatch.worker.heartbeat` (when the worker last said it is alive). The queue, spend and judgements are read
-  from Postgres, not counted twice.
+  `trialwatch.worker.heartbeat` (when the worker last said it is alive); `trialwatch.http.duration` (each request
+  the web server answered, by route pattern such as `/trials/{trial_id}`, method and status class; not `/healthz`,
+  `/readyz`). Durations have buckets in seconds (5 ms to 2 h). The queue, spend and judgements are read from
+  Postgres, not counted twice.
 - **Privacy** (ADR-008): what someone searched for is recorded nowhere. Every span is redacted before it leaves the
   process: no query string (`url.query`, `url.full`, `http.target`, `http.url`) and no visitor's address
   (`net.peer.ip`, `client.address`, …), and on `/find` an error keeps its type only, not its message or traceback;
@@ -317,6 +326,42 @@ recording costs next to nothing (the tests, the command line). Either way their 
 - **The database going away**: connections give up connecting after 10 s and notice a database that vanished
   within about 90 s (TCP keepalives); a job's statements stop after 15 minutes. The worker connects again with a
   growing pause; the job in hand fails its attempt and is tried again later, the trial it was on left failed.
+
+## Health
+
+Admins open **Health** in the menu (`/admin/health`, action `ops.view`). It reads only TrialWatch's own database, so it
+works on Coolify, where there is no Grafana (it took the server down: Grafana, Prometheus, Tempo and Loki in one
+container, with no memory limit).
+
+- **Checks**, asked on each visit (`src/trialwatch/health.py`): the worker is alive (it wrote its heartbeat in the
+  last 5 minutes); no job failed or is held; no queued job has waited over an hour; spend is under 80% of the cap;
+  under 1% of requests failed with a server error in the last 10 minutes; no error was logged in the last hour; every
+  source with a list was synced in the last 8 days.
+- **Over the last hour, day, week or 30 days**: requests by route (count, server errors, mean, 95th percentile: at
+  most the bound of the bucket it falls in), patient searches by outcome, job attempts by kind, model calls and their
+  cost, records fetched from sources.
+- **Warnings and errors**, newest first, with their traceback. An error page's reference is in its log line's
+  message. Every other line (info, the access log) is in the container's log only.
+- **Kept**: metric points 90 days, warnings and errors 30 (the worker forgets older ones daily).
+
+### Alerts by email
+
+Every 5 minutes the worker asks the same checks (`src/trialwatch/alerts.py`). Each one that turns bad is logged as a
+warning and, when email is set up, emailed once; it is emailed again only after it was good in between, and "no job
+needs attention" each time more jobs fail or are held. The worker's own check is not emailed: a stopped worker sends
+nothing. Coolify's notifications (**Notifications** → Email, Discord, Telegram …; "container status changes") say
+when a container stops or restarts, and `/admin/health` says when the worker was last heard from.
+
+Set in Coolify's Environment Variables (or `.env`), for the worker:
+
+| Variable | What |
+| --- | --- |
+| `TRIALWATCH_ALERT_EMAIL` | who gets the alerts, comma-separated |
+| `TRIALWATCH_SMTP_URL` | the mail server: `smtps://user:password@host:465` (TLS) or `smtp://user:password@host:587` (STARTTLS); a `@` in the user name is `%40` |
+| `TRIALWATCH_ALERT_FROM` | the sender (default: the user name) |
+| `TRIALWATCH_HOSTS` | the site's name, for the links in the email (the web service has it already) |
+
+Without the first two nothing is sent; the page and the log still say it.
 
 ## Grafana
 
@@ -444,6 +489,7 @@ erDiagram
 | `core.llm_batch`, `core.llm_batch_item` | each Message Batch a run sent (ADR-009): Anthropic's id, operation, job, run, round, status, estimated cost, Anthropic's counts, when sent, ended and collected; and its requests: custom id (the sha256 of the request), trial, call number, model, and the call it was recorded as |
 | `core.app_setting` | settings an admin changes (audited): `spend.monthly_cap_usd` |
 | `core.backup` | each nightly backup: file, size in bytes, when ([backups](#backups)) |
+| `core.metric_point`, `core.log_event` | what the web server and the worker record about themselves each minute: counters, histograms and gauges (kept 90 days), warnings and errors (30 days), for [Health](#health) |
 | `report.*` | views Grafana reads as `grafana_ro`: jobs, llm_calls, spend, spend_cap, check_runs, judgements, ingest_runs, sources, backups |
 | `public.schema_migrations` | dbmate's own table: which migrations are applied |
 
@@ -519,8 +565,9 @@ uv run --group docs mkdocs serve
 - **The reports' numbers lag behind.** They are kept (`checks.reported_trial*`) and worked out again after each
   job and within a minute of a change on the site; `checks.report_refresh` says when they last were and how
   long it took. A row in `checks.report_change` is a change still to count.
-- **Someone reports an error page.** Its reference is the request's trace id: Grafana's Explore, Tempo, finds the
-  trace, and Loki the log line (`unhandled error, reference …`).
+- **Someone reports an error page.** Its reference is in the log line `unhandled error, reference …`: on
+  `/admin/health`, under Warnings and errors (search the page for it), with its traceback. With Grafana it is also the
+  request's trace id: Explore, Tempo, finds the trace, and Loki the log line.
 - **An alert fired.** Its description says where to look; the dashboards of the same name show what led up to it.
 - **The worker stopped.** `docker compose ps worker`, `docker compose logs worker`; `docker compose up -d worker`.
   A job it was running goes back to the queue once its heartbeat lapses.

@@ -28,7 +28,7 @@
   </div>
 </div>
 
-{% if can("ops.view") %}<p class="small">Details over time: <a href="{{ grafana }}/d/trialwatch-spend">Grafana Spend dashboard</a>.</p>{% endif %}
+{% if can("ops.view") %}<p class="small">Model calls and their cost over a day, a week or a month: <a href="/admin/health">Health</a>.</p>{% endif %}
 
 <h2>Costliest check runs</h2>
 {% if costliest %}

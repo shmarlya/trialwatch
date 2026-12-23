@@ -38,12 +38,13 @@ import anthropic
 import psycopg
 from opentelemetry.trace import StatusCode
 
-from trialwatch import config, db, llm, progress, telemetry
+from trialwatch import alerts, config, db, llm, progress, telemetry
 from trialwatch.auth import sessions
 from trialwatch.db import auth as auth_db
 from trialwatch.db import batches as batches_db
 from trialwatch.db import core
 from trialwatch.db import costs as costs_db
+from trialwatch.db import health as health_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import reports as reports_db
 from trialwatch.db.jobs import Job
@@ -58,6 +59,11 @@ HOUSEKEEPING = timedelta(minutes=1)
 # How often it forgets what is kept for a while only, and how long: ended jobs' progress lines
 PURGE = timedelta(days=1)
 JOB_LINES_KEPT = timedelta(days=90)
+# What TrialWatch records about itself (telemetry.py): each minute's numbers, and its warnings and errors
+METRIC_POINTS_KEPT = timedelta(days=90)
+LOG_EVENTS_KEPT = timedelta(days=30)
+# How often it asks the health checks and emails the admins about those that turned bad (alerts.py)
+ALERTS = timedelta(minutes=5)
 # How long it sleeps when nothing is queued
 IDLE = 5.0
 LONGEST_ERROR = 4000
@@ -93,7 +99,9 @@ def job_connection(job: Job) -> Iterator[psycopg.Connection]:
 
 def stop_stuck_worker() -> None:
     """What the watchdog does with a stuck job: end this process at once (a stuck thread can't be
-    stopped from outside); the container's restart policy starts a new worker."""
+    stopped from outside); the container's restart policy starts a new worker. What it recorded first,
+    the error saying why included, goes to the database (os._exit skips the exporter's own last write)."""
+    telemetry.flush()
     os._exit(1)
 
 
@@ -335,6 +343,9 @@ def purge(queue: psycopg.Connection) -> None:
     auth_db.drop_expired_sessions(queue, sessions.now() - sessions.IDLE)
     if forgotten:
         log.info("forgot %s progress lines of jobs ended %s days ago", forgotten, JOB_LINES_KEPT.days)
+    points, log_events = health_db.forget(queue, METRIC_POINTS_KEPT, LOG_EVENTS_KEPT)
+    if points or log_events:
+        log.info("forgot %s metric points and %s logged warnings and errors", points, log_events)
 
 
 def housekeeping(queue: psycopg.Connection) -> None:
@@ -366,6 +377,39 @@ def refresh_reports(conn: psycopg.Connection) -> None:
         if conn.closed or conn.broken:
             raise
         log.warning("could not work out the reports' counts again (%s)", exc)
+
+
+def watch_health(watch: alerts.Watch) -> None:
+    """Email the admins about the health checks that turned bad (alerts.py), on a connection of its own.
+    Nothing here may stop the worker: any error is logged, and the next look tries again."""
+    try:
+        with db.connect_system() as conn:
+            alerts.look(conn, watch, datetime.now(UTC), alerts.site_address())
+    except Exception:
+        log.warning("could not ask the health checks", exc_info=True)
+
+
+class HealthWatch:
+    """Asks the health checks every ALERTS in a thread of its own (`trialwatch worker` starts it), so they
+    are asked while a job of several hours runs too, and remembers which were bad across the main loop's
+    reconnections: one email per check until it was good in between."""
+
+    def __init__(self, every: timedelta = ALERTS) -> None:
+        self.every = every
+        self.watch = alerts.Watch()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="health-watch", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            watch_health(self.watch)
+            self._stop.wait(self.every.total_seconds())
 
 
 def cap_room(queue: psycopg.Connection) -> Decimal | None:

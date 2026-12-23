@@ -26,6 +26,7 @@ page elsewhere can't submit a form to it).
 
 import logging
 import secrets
+import time
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -50,7 +51,7 @@ from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
 from trialwatch.sources import routes as sources_routes
 from trialwatch.trials import routes as trials_routes
-from trialwatch.web import home, reports
+from trialwatch.web import health_page, home, reports
 from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page, see_other
 
 
@@ -135,6 +136,37 @@ async def only_this_machine_and_own_pages(request: Request, call_next):
     # rightly treats as another site, so sign-in and every form would be refused.
     response.headers["Referrer-Policy"] = "strict-origin"
     return response
+
+
+def status_class(status_code: int) -> str:
+    return f"{status_code // 100}xx"
+
+
+def route_of(request: Request) -> str:
+    """The route that answered, as its pattern (/trials/{trial_id}): never the address itself, which can
+    hold what someone searched for. Static files are one route; a request no route took is "unmatched"."""
+    route = request.scope.get("route")
+    if route is not None and hasattr(route, "path"):
+        return route.path
+    if request.url.path.startswith("/static/"):
+        return "/static"
+    return "unmatched"
+
+
+async def timed(request: Request, call_next):
+    """How long each request took, by route, method and status class (/admin/health). Not the health checks
+    Docker and the proxy make every few seconds."""
+    if request.url.path in ("/healthz", "/readyz"):
+        return await call_next(request)
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        attributes = {"route": route_of(request), "method": request.method, "status_class": status_class(status_code)}
+        telemetry.http_duration.record(time.perf_counter() - started, attributes)
 
 
 def sign_in_needed(request: Request, exc: SignInNeeded) -> Response:
@@ -242,16 +274,21 @@ PARTS = (
     sources_routes,
     jobs_routes,
     auth_routes,
+    health_page,
 )
 
 
 def create_app() -> FastAPI:
     """The web interface: its pages, the checks every request passes, its error pages and health; traced
     when OpenTelemetry is set up (telemetry.py)."""
-    application = FastAPI(title="TrialWatch", lifespan=lifespan)
+    # FastAPI's own request metric (http.server.request.duration) would count each request a second time
+    # beside trialwatch.http.duration (timed, below) and the instrumentation's metric Grafana reads
+    application = FastAPI(title="TrialWatch", lifespan=lifespan, telemetry={"metrics": False})
     # The brand and UI components: static/brand.css (tokens), static/components.css, the logo and favicon
     application.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     application.middleware("http")(only_this_machine_and_own_pages)
+    # added last, so it runs first: it times the refusals too
+    application.middleware("http")(timed)
     application.add_exception_handler(SignInNeeded, sign_in_needed)
     application.add_exception_handler(StarletteHTTPException, http_error)
     application.add_exception_handler(Exception, server_error)
@@ -262,6 +299,7 @@ def create_app() -> FastAPI:
     return application
 
 
-# Sent to Grafana when OTEL_EXPORTER_OTLP_ENDPOINT is set (compose); otherwise nothing is recorded
-telemetry.setup("trialwatch-web")
+# Recorded in the database when `trialwatch web` started it, and sent to Grafana when
+# OTEL_EXPORTER_OTLP_ENDPOINT is set (compose.yaml); otherwise nothing is recorded
+telemetry.setup("trialwatch-web", record_in_database=telemetry.recording_in_database())
 app = create_app()

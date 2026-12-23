@@ -19,6 +19,8 @@ The settings (each read by a function below):
   which languages (trialwatch.trials.ocr)
 - TRIALWATCH_STUCK_MINUTES: how long a job may go without moving before the worker restarts
   (trialwatch.jobs.worker)
+- TRIALWATCH_ALERT_EMAIL / TRIALWATCH_SMTP_URL / TRIALWATCH_ALERT_FROM: who the worker emails when a health
+  check turns bad, through which mail server, and as whom (trialwatch.alerts)
 """
 
 import os
@@ -181,6 +183,33 @@ def _positive_int(name: str, default: int) -> int:
     if value < 1:
         raise ValueError(f"{name} must be 1 or more, not {configured}")
     return value
+
+
+def alert_recipients() -> list[str]:
+    """Who gets the alerts: TRIALWATCH_ALERT_EMAIL, comma-separated; none: no email is sent."""
+    recipients = []
+    for part in os.environ.get("TRIALWATCH_ALERT_EMAIL", "").split(","):
+        address = part.strip()
+        if address:
+            recipients.append(address)
+    return recipients
+
+
+def smtp_url() -> str | None:
+    """The mail server alerts go through: TRIALWATCH_SMTP_URL, smtps://user:password@host:465 (TLS) or
+    smtp://user:password@host:587 (STARTTLS); None when unset."""
+    configured = os.environ.get("TRIALWATCH_SMTP_URL", "").strip()
+    if not configured:
+        return None
+    return configured
+
+
+def alert_sender() -> str | None:
+    """Whom alerts come from: TRIALWATCH_ALERT_FROM; None: the mail server's user name."""
+    configured = os.environ.get("TRIALWATCH_ALERT_FROM", "").strip()
+    if not configured:
+        return None
+    return configured
 
 
 def gold_dir() -> Path:

@@ -330,9 +330,25 @@ def test_a_quote_too_short_to_prove_anything_is_not_evidence(conn):
     short = good_but([answer("participants", quote="24", page=2), answer("endpoint:11", quote="0", page=3)])
     summary = ev.run(conn, FakeClient(short), [trial], default_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
-    assert trace["participants"]["rule"] == "quote not on the cited page"
-    assert trace["endpoint:11"]["rule"] == "quote not on the cited page"
+    assert trace["participants"]["rule"] == "quote too short to prove anything"
+    assert trace["endpoint:11"]["rule"] == "quote too short to prove anything"
     assert summary.verified == 1
+
+
+def test_numbers_alone_are_evidence_only_when_the_page_ties_them_to_the_endpoint(conn):
+    title = ENDPOINTS[0]["endPoint"]
+    table = f"End point title\n{title}\nMeasure Type: Number\n72.8\n74.2\n"
+    trial = seed(conn, pages_with(readable([table])))
+    page_no = len(PAGES) + 1
+    numbers = good_but([answer("endpoint:11", quote="72.8\n74.2", page=page_no),
+                        answer("endpoint:12", quote="74.2", page=page_no)])
+    summary = ev.run(conn, FakeClient(numbers), [trial], default_settings(), PROMPT)
+    trace = rules_trace(conn, summary.run_id)
+    assert trace["endpoint:11"]["value"] is True
+    assert trace["endpoint:11"]["rule"] == "verified numeric result"
+    # the same table is not the other endpoint's
+    assert trace["endpoint:12"]["value"] is None
+    assert trace["endpoint:12"]["rule"] == "numbers alone, not tied to this endpoint on the page"
 
 
 def test_not_found_in_retrieved_pages_is_asked_again_with_every_page(conn):

@@ -37,7 +37,8 @@ from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
 from trialwatch.checks.retrieval import pages_to_send_first, search, search_query_for
 from trialwatch.checks.settings import Settings
-from trialwatch.checks.verify import has_readable_text, read_enough, some_page_readable, verify
+from trialwatch.checks.verify import (has_readable_text, numbers_tied_to_item, read_enough, some_page_readable,
+                                      verify, why_not_verified)
 from trialwatch.db import batches as batches_db
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core
@@ -80,6 +81,8 @@ class Evidence:
     whole: bool
     # the page the model cited, when the quote was found on a page near it instead (`page`)
     cited_page_no: int | None = None
+    # why the quote of a found answer was not accepted (checks/verify.py), when it was not
+    rejected: str | None = None
 
 
 @dataclass
@@ -209,9 +212,12 @@ def text_or_empty(value: str | None) -> str:
 NEARBY_PAGES = 2
 
 
-def evidence_from_answer(key: str, answer: dict, whole: bool, pages_by_ref: dict[tuple, Page]) -> Evidence:
+def evidence_from_answer(key: str, answer: dict, whole: bool, pages_by_ref: dict[tuple, Page],
+                         items: dict[str, str | None] | None = None) -> Evidence:
     """One model answer as Evidence, with its quote checked against the page it cites, or else the
-    nearest page of the same document within NEARBY_PAGES that has it (the evidence then names that page)."""
+    nearest page of the same document within NEARBY_PAGES that has it (the evidence then names that page).
+    Numbers quoted alone count only on the cited page, tied to the registered item asked about: `items` has
+    the item of each of the trial's questions, by key."""
     found = found_value(answer.get("found"))
     quote = text_or_empty(answer.get("quote"))
     note = text_or_empty(answer.get("note"))
@@ -229,7 +235,13 @@ def evidence_from_answer(key: str, answer: dict, whole: bool, pages_by_ref: dict
                 nearby = pages_by_ref.get((document, page_no))
                 if verify(quote, nearby):
                     return Evidence(key, found, kind, quote, nearby, note, True, whole, cited_page_no=cited)
-    return Evidence(key, found, kind, quote, page, note, False, whole)
+        if items is not None:
+            other_items = [text for other, text in items.items() if other != key and text]
+            page_before = pages_by_ref.get((document, cited - 1))
+            if numbers_tied_to_item(quote, page, page_before, items.get(key), other_items):
+                return Evidence(key, found, kind, quote, page, note, True, whole)
+    rejected = why_not_verified(quote, page)
+    return Evidence(key, found, kind, quote, page, note, False, whole, rejected=rejected)
 
 
 @dataclass(frozen=True)
@@ -476,7 +488,7 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
         _finish_failed(conn, run_id, trial_id, result, trace, started)
         return result
     answers, first, widened_keys = asked
-    evidence = _verify(answers, inputs.pages, trace)
+    evidence = _verify(questions, answers, inputs.pages, trace)
     judged, rules_trace = _judge(requirement_set, questions, evidence, result, trace)
     if confirm and _confirms(conn, trial_id, requirement_set, questions, evidence, widened_keys, judged, result):
         checks_db.confirm(conn, run_id, trial_id, result.confirmed)
@@ -572,16 +584,18 @@ def _ask(conn: psycopg.Connection, client: MessagesClient, settings: Settings, p
                           inputs.readable, result, trace)
 
 
-def _verify(answers: dict, pages: list[Page], trace: tracing.Trace) -> dict[str, Evidence]:
+def _verify(questions: list[Question], answers: dict, pages: list[Page], trace: tracing.Trace
+            ) -> dict[str, Evidence]:
     """Each answer as evidence, its quote checked against the page it cites."""
     pages_by_ref = {}
     for page in pages:
         pages_by_ref[(page.doc, page.page_no)] = page
+    items = {question.key: question.item_text for question in questions}
     evidence: dict[str, Evidence] = {}
     for key, answer_and_whole in answers.items():
         answer = answer_and_whole[0]
         whole = answer_and_whole[1]
-        evidence[key] = evidence_from_answer(key, answer, whole, pages_by_ref)
+        evidence[key] = evidence_from_answer(key, answer, whole, pages_by_ref, items)
     trace.add("verification", tracing.verification_data(evidence))
     return evidence
 

@@ -81,3 +81,51 @@ def test_a_quote_of_a_table_cell_broken_across_lines_verifies():
     assert not verify.occurs_as_words_ignoring_spaces("12participants", "in total 112 participants")
     # without its spaces, a quote must still be long enough to prove something
     assert not verify.verify("1 2 3 4 5 6", a_page("123456 and more"))
+
+
+ITEM = "Percentage of participants with ≥1 nonserious AE"
+TABLE = "Percentage of Participants with ≥1 Nonserious AE\nNumber analysed\n2409\n1202\n(Not Applicable)\n72.8\n74.2\n"
+
+
+def test_numbers_alone_count_when_the_page_ties_them_to_the_item():
+    """Trial 82: the result cell of a table is 9 characters, too short for verify()."""
+    page = a_page(TABLE)
+    assert not verify.verify("72.8\n74.2", page)
+    assert verify.numbers_tied_to_item("72.8\n74.2", page, None, ITEM, [])
+    # the table's title may be on the page before
+    assert verify.numbers_tied_to_item("91.8", a_page("Number 91.8"), a_page(ITEM), ITEM, [])
+    # a question about no registered item (the participant count) has nothing to tie numbers to
+    assert not verify.numbers_tied_to_item("72.8\n74.2", page, None, None, [])
+    assert not verify.numbers_tied_to_item("72.8\n74.2", None, page, ITEM, [])
+
+
+def test_numbers_alone_must_occur_once_and_below_the_items_words():
+    assert not verify.numbers_tied_to_item("72.8", a_page(TABLE + "72.8"), None, ITEM, [])
+    # below the numbers is the next endpoint's title
+    assert not verify.numbers_tied_to_item("91.8", a_page(f"Number 91.8 {ITEM}"), None, ITEM, [])
+    assert not verify.numbers_tied_to_item("72.8 74.2", a_page(TABLE), None, "Overall survival at month twelve", [])
+
+
+def test_numbers_alone_are_not_counted_for_an_item_when_another_fits_the_table_better():
+    page = a_page("Total gastrointestinal transit time 72.8")
+    assert not verify.numbers_tied_to_item(
+        "72.8", page, None, "Colorectal transit time", ["Total gastrointestinal transit time"]
+    )
+    assert verify.numbers_tied_to_item(
+        "72.8", page, None, "Total gastrointestinal transit time", ["Colorectal transit time"]
+    )
+
+
+def test_numbers_alone_must_be_whole_numbers_with_enough_digits():
+    for quote in ("0", "12", "NA 72.8"):
+        assert not verify.numbers_tied_to_item(quote, a_page(f"{ITEM} {quote}"), None, ITEM, []), quote
+    for quote, on_page in (("728", "728.5"), ("728", "1.728"), ("3.65", "-3.65"), ("728", "1728")):
+        assert not verify.numbers_tied_to_item(quote, a_page(f"{ITEM} {on_page}"), None, ITEM, []), on_page
+
+
+def test_a_rejected_quote_says_why():
+    page = a_page(TABLE)
+    assert verify.why_not_verified("mean change 3.6", page) == verify.NOT_ON_PAGE
+    assert verify.why_not_verified("99.9", page) == verify.NOT_ON_PAGE
+    assert verify.why_not_verified("NA", page) == verify.TOO_SHORT
+    assert verify.why_not_verified("72.8 74.2", page) == verify.NUMBERS_NOT_TIED

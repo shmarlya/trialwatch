@@ -95,9 +95,14 @@ flowchart TB
   (`checks/verify.py`). Spacing inside words and numbers is ignored too (a table cell's text comes out of the PDF
   broken across lines), as long as the quote starts and ends on the page's word edges. A quote found not on the
   cited page but up to 2 pages from it in the same document counts, and the evidence names the page it is on (the
-  verification trace keeps the cited one as `cited_page`). A page counts as read only if its text holds at least 200 letters: on a scanned
-  page "not found" can't mean "not reported". OCR reads what the text layer lacks
-  ([Sources](sources-and-gold.md#trials-identity-and-documents)):
+  verification trace keeps the cited one as `cited_page`).
+  A shorter quote counts only when it is numbers alone with at least 3 digits (the result cell of a table,
+  "72.8 74.2") for a registered endpoint: the numbers must occur exactly once on the cited page, as whole
+  numbers, with at least half of the endpoint's words (of 4 letters or more) above them on that page or the one
+  before, and no other endpoint of the trial fitting that text better. A quote that is not accepted says why:
+  it is not on the page, too short, or numbers not tied to the endpoint.
+  A page counts as read only if its text holds at least 200 letters: on a scanned page "not found"
+  can't mean "not reported". OCR reads what the text layer lacks ([Sources](sources-and-gold.md#trials-identity-and-documents)):
   - a picture page (a scan, a results table saved as an image, a chart) is read whole;
   - a garbled text layer (a shifted font, control characters) is read whole, instead of the layer;
   - the table or chart images on a page with text are read, and added after its text.

@@ -425,7 +425,7 @@ def settle_question(requirement_set: RequirementSet, question: Question, item: A
         # "I don't know" is an answer of its own: for a person, never read as "not reported"
         return settle(trace, key, None, "the model doesn't know")
     if item.found:
-        return settle(trace, key, None, "quote not on the cited page")
+        return settle(trace, key, None, item.rejected)
     # "not found" only means "not reported" if the model read every page (else a retrieval miss)
     if item.whole:
         return settle(trace, key, False, "not found in the whole document")

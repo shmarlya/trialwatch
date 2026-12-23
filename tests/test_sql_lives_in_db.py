@@ -1,22 +1,26 @@
 """All SQL lives in trialwatch.db (one module per schema); the rest of the code calls its functions."""
 
-import re
+import importlib
+import sys
 from pathlib import Path
 
 SRC = Path(__file__).parent.parent / "src" / "trialwatch"
-# Running SQL, or SQL text itself: a statement keyword at the start of a string. COPY only in capitals:
-# in lower case it is a plain word too (e.g. the warning about a file copy, "copy <uuid>")
-SQL = re.compile(r"\.execute\(|\.executemany\(|\.copy\(|\.cursor\(|[\"'](?:\s*)(?:(?i:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE)|COPY)\s")
+ROOT = SRC.parent.parent
+GUARD = ROOT / "tools" / "guard"
+
+# The rule lives in the agent guard (tools/guard/rules.py), so hooks, pre-commit and CI share one regex
+if str(GUARD) not in sys.path:
+    sys.path.insert(0, str(GUARD))
+rules = importlib.import_module("rules")
+SQL = rules.SQL
 
 
 def test_no_sql_outside_the_db_package():
     found = []
     for path in SRC.rglob("*.py"):
-        if "db" in path.relative_to(SRC).parts[:1]:
-            continue
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
-            if SQL.search(line):
-                found.append(f"{path.relative_to(SRC)}:{number}: {line.strip()}")
+        relative = path.relative_to(ROOT).as_posix()
+        for finding in rules.sql_outside_db(relative, path.read_text()):
+            found.append(finding.message)
     assert not found, "SQL outside trialwatch/db/:\n" + "\n".join(found)
 
 

@@ -221,7 +221,7 @@
       "key": "B3",
       "part": "B3",
       "question": "How many participants started and how many finished the trial, or each of its periods?",
-      "guidance": "Use partial_result when there are several groups and the numbers are given only for all of them together.",
+      "guidance": "Use partial_result when there are several treatment groups and the numbers are given only for all of them together.",
       "search": ["started", "completed", "disposition", "flow", "period", "discontinued", "arm"],
       "rule": "numeric_result"
     },
@@ -229,7 +229,7 @@
       "key": "C1",
       "part": "C1",
       "question": "How old were the participants, in numbers, in each group?",
-      "guidance": "A mean, a median, a range or numbers by age group. Not the ages the entry criteria allow. Use partial_result when there are several groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
+      "guidance": "A mean, a median, a range or numbers by age group. Not the ages the entry criteria allow. Use partial_result when there are several treatment groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
       "search": ["age", "years", "mean", "median", "baseline", "demographic"],
       "rule": "numeric_result"
     },
@@ -237,7 +237,7 @@
       "key": "C2",
       "part": "C2",
       "question": "How many women and how many men were in each group?",
-      "guidance": "Numbers or percentages. Use partial_result when there are several groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
+      "guidance": "Numbers or percentages. Use partial_result when there are several treatment groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
       "search": ["gender", "sex", "female", "male", "women", "men", "baseline"],
       "rule": "numeric_result"
     },
@@ -322,7 +322,7 @@
       "key": "E3",
       "part": "E3",
       "question": "How many people had serious side effects (serious adverse events)?",
-      "guidance": "A statement that there were none counts as numeric_result. Use partial_result when there are several groups and the numbers are given only for all of them together.",
+      "guidance": "A statement that there were none counts as numeric_result. Use partial_result when there are several treatment groups and the numbers are given only for all of them together.",
       "search": ["serious", "adverse", "events", "SAE", "SAEs"],
       "rule": "numeric_result"
     },
@@ -330,7 +330,7 @@
       "key": "E4",
       "part": "E4",
       "question": "How many people had other, not serious side effects?",
-      "guidance": "Also the number of people with any side effect, or with each kind of side effect. A statement that there were none counts as numeric_result. Use partial_result when there are several groups and the numbers are given only for all of them together.",
+      "guidance": "Also the number of people with any side effect, or with each kind of side effect. A statement that there were none counts as numeric_result. Use partial_result when there are several treatment groups and the numbers are given only for all of them together.",
       "search": ["non-serious", "adverse", "events", "treatment-emergent", "TEAE", "common"],
       "rule": "numeric_result"
     },
@@ -346,7 +346,7 @@
       "key": "F2",
       "part": "F2",
       "question": "Does the document list interruptions and restarts of the trial, or say that there were none?",
-      "guidance": "A stated \"no\", \"none\" or \"not applicable\" for this counts.",
+      "guidance": "A stated \"no\", \"none\" or \"not applicable\" for this counts. The early end of the whole trial is no interruption: then answer no.",
       "search": ["interruption", "interruptions", "restart", "halt", "temporary", "suspended", "hold"],
       "rule": "statement_present"
     },

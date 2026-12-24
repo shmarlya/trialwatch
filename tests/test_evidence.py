@@ -402,6 +402,9 @@ def test_dates_and_labels_are_not_participant_counts():
     assert requirements.participant_numbers("Part 2 enrolled 168 participants aged >18 years") == [168]
     assert requirements.participant_numbers("2014 patients were randomised") == [2014]
     assert requirements.participant_numbers("0 participants were enrolled in 2024") == [0]
+    # a study's number is its name, unless the words before it count who was included
+    assert requirements.participant_numbers("Participants in study 301") == []
+    assert requirements.participant_numbers("Patients included in study 50") == [50]
 
 
 def test_only_numbers_tied_to_people_are_counts():

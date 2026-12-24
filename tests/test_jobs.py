@@ -961,6 +961,9 @@ def test_a_check_and_a_refresh_name_their_failed_trials_to_look_at_and_redo(app_
     assert [(i.label, len(i.problems)) for i in items] == [
         ("2025-000001-01-00", 2), ("2025-000002-01-00", 1), ("annotate", 1)]
     assert items[0].redo["step"] == "transfer" and items[2].redo is None
+    refresh = SimpleNamespace(kind="refresh", params={}, failures={f"items, {name}": "RateLimitError: busy"})
+    [item] = failures.failed_items(app_conn, refresh)
+    assert item.redo == {"step": "evidence", "trial_ids": str(trial), "config": "annex-iv"}
     transfer = SimpleNamespace(kind="transfer", params={"source": "ctis"}, failures={
         "2025-000001-01-00/record": "down", "2025-000002-01-00/record": "down", "run": "interrupted"})
     assert failures.redo_all(transfer, failures.failed_items(app_conn, transfer))["key_text"] == (
@@ -1095,12 +1098,57 @@ def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_co
     # tried again: the same refresh (its `since` kept), its check job still waiting on its batch
     ctx = steps.Context(lambda line: None)
     ctx.job = job
-    params = {"trial_ids": [1, 2], "since": job.result["since"]}
+    params = {"trial_ids": [1, 2], "since": job.result["since"], "config": "default"}
     again = refresh.queue_step(ctx, app_conn, "check", params, 2)
     assert again.broken is None and again.result["queued_job"] == check_job
 
     other = refresh.queue_step(ctx, app_conn, "check", {**params, "since": "2000-01-01T00:00:00+00:00"}, 2)
     assert other.broken is not None and "earlier refresh" in other.broken
+
+
+def test_the_refresh_asks_for_the_24_items_once_a_monthly_limit_is_set(app_conn, fake_world, monkeypatch):
+    fake, model = fake_world
+    without = refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    job = jobs_db.job(app_conn, without)
+    assert job.result["items"] == {"trials": 0, "skipped": "no monthly spending limit"}
+    assert checked_trials(model) == 2
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    assert check_job.result["currency"]["items_asked"] is False
+    assert any("items: not asked" in line for line in line_texts(app_conn, check_job.id))
+
+    costs_db.set_monthly_cap(app_conn, Decimal("25"))
+    refresh_id = refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    job = jobs_db.job(app_conn, refresh_id)
+    assert job.status == "succeeded", job.last_error
+    items_job = jobs_db.job(app_conn, job.result["items"]["queued_job"])
+    assert items_job.id != job.result["check"]["queued_job"] and items_job.params["config"] == "annex-iv"
+    assert items_job.status == "succeeded" and items_job.automatic, items_job.last_error
+    # the default check was answered from its records; the 24 items are asked of both trials
+    asked = app_conn.execute("SELECT requirements, count(*) FROM checks.judgement_current GROUP BY 1 ORDER BY 1")
+    assert asked.fetchall() == [("annex-iv", 2), ("eu-ctr-results", 2)]
+    # whichever job ends last, the report is about both
+    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
+    last = items_job
+    if check_job.finished_at > items_job.finished_at:
+        last = check_job
+    report = last.result["currency"]
+    assert report["items_asked"] is True and report["items"]["not_current"] == 0 and report["check"]["not_current"] == 0
+
+    # the next one asks nothing again
+    before = checked_trials(model)
+    refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    assert checked_trials(model) == before
+
+
+def test_the_24_items_stop_at_the_monthly_limit(app_conn, fake_world, monkeypatch):
+    fake, model = fake_world
+    costs_db.set_monthly_cap(app_conn, Decimal("0"))
+    refresh_job(app_conn)
+    work(app_conn, monkeypatch)
+    assert checked_trials(model) == 0
 
 
 def test_the_currency_report_is_written_once_by_the_refreshs_last_job_to_end(app_conn):

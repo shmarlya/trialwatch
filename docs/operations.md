@@ -259,6 +259,10 @@ running. The first is `weekly-refresh`, every Monday at 03:00 UTC by default (da
 syncs every switched-on source's list, transfers every trial a source lists (its record fetched again; a document
 downloaded when its version is new or missing), OCRs every file not looked at yet, tags with AI every recruiting
 trial, then checks every trial ready for a check with the default setup and today's code (`src/trialwatch/jobs/refresh.py`).
+Last it asks every ready trial for the 24 items of Annex IV (its `items` step, setup `annex-iv`), a job of its own.
+That step runs only while an admin has set a monthly cap at `/admin/spend`: without one the refresh's page says it
+was skipped. The first time it asks about every trial (an estimated $10 to $15 for all of them); after that only
+new and changed ones cost anything.
 A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
 nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and
 published. Nothing is left out for an earlier result: no "stuck" trials, no failures left to a person, no "nothing

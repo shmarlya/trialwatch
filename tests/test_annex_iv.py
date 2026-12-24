@@ -82,7 +82,7 @@ def test_the_set_has_the_24_items_and_every_one_has_a_question_and_a_title():
     assert asked_about == set(ITEMS)
     for part in ANNEX.parts.values():
         assert part["title"].endswith("?")
-    for rule in ANNEX.labels[:2]:
+    for rule in ANNEX.labels[1:3]:
         assert list(rule.true + rule.false) == ITEMS
 
 
@@ -169,7 +169,40 @@ def test_an_item_of_one_question_can_be_left_out_and_keeps_why():
     evidence["C1"] = _evidence("C1", kind="not_conducted", quote="Nobody took part")
     judged, trace = requirements.judge(ANNEX, questions, evidence)
     assert judged["parts"]["C1"] == "not applicable"
-    assert trace["C1"] == {"value": None, "rule": "verified not_conducted: left out"}
+    assert trace["C1"] == {"value": None, "rule": "verified not_conducted: left out", "answer": "not applicable"}
+
+
+def test_a_trial_in_which_nobody_took_part_gets_its_own_label():
+    # 2022-500339-35-01: closed before anyone was included; most items make no sense for it
+    nobody = _evidence("B1:recruited", quote="nombre de personnes analysées : 0")
+    judged = judged_with(WITH_SECONDARY, {"B1:recruited": nobody, "F4": not_found("F4")})
+    assert judged["label"] == "nobody took part" and judged["parts"]["F4"] == "missing"
+    # a count above zero, or a zero that is not on its page, is no such trial
+    some = _evidence("B1:recruited", quote="0 participants in arm A, 12 participants in arm B")
+    assert judged_with(WITH_SECONDARY, {"B1:recruited": some})["label"] == "complete"
+    unverified = _evidence("B1:recruited", quote="0 participants", verified=False)
+    assert judged_with(WITH_SECONDARY, {"B1:recruited": unverified})["label"] == "undecided"
+
+
+def test_each_question_says_what_it_came_to():
+    questions = requirements.questions_for(ANNEX, WITH_SECONDARY)
+    evidence = everything_reported(questions)
+    evidence["A5:analysis_date"] = not_found("A5:analysis_date")
+    evidence["B2"] = not_found("B2")
+    evidence["C2"] = _evidence("C2", kind="partial_result", quote="12 women, 12 men")
+    _judged, trace = requirements.judge(ANNEX, questions, evidence)
+    answers = [trace[key]["answer"] for key in ("A5:stage", "A5:analysis_date", "B2", "C2")]
+    assert answers == ["reported", "missing", "not applicable", "partly reported"]
+    assert "answer" not in trace["A5"]
+
+
+def test_a_label_for_a_zero_count_needs_a_question_that_counts_people(tmp_path, monkeypatch):
+    monkeypatch.setattr(requirements, "files", FolderOf(tmp_path))
+    broken = json.loads(ANNEX.text)
+    broken["labels"][0]["when_zero"] = "A2"
+    write_set(tmp_path, "annex-iv", broken)
+    with pytest.raises(ValueError, match="needs a count_stated requirement"):
+        requirements.load("annex-iv")
 
 
 def test_a_set_with_item_answers_has_no_inferences(tmp_path, monkeypatch):

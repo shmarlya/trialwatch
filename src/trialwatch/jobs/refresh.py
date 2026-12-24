@@ -13,13 +13,15 @@ each the same step a job of its own kind runs (jobs/steps.py):
    the model was already asked, exactly, is answered from its recorded call (llm.RecordedAnswers), so a
    trial whose evidence and questions did not change costs nothing; a judgement that comes out the same
    is confirmed (checks.confirmation) instead of saved again, a different one is saved and published.
+6. ask for the 24 items of Annex IV, the same way, in every trial with a results summary; only when a
+   monthly spending limit is set (/admin/spend).
 
 Nothing is skipped because of an earlier result: no "left to a person", no "stuck", no waiting for OCR,
 no "nothing changed". What stays out, and why, is in the currency report the check job writes when it
 ends (jobs/currency.py): every trial not current, by reason.
 
-Steps 4 and 5 call a paid model only for what changed. When their setup sends calls in Message Batches
-(ADR-009), the refresh queues a tagging job and a check job (every trial, `reuse`), which wait on their
+Steps 4 to 6 call a paid model only for what changed. When their setup sends calls in Message Batches
+(ADR-009), the refresh queues a tagging job and two check jobs (every trial, `reuse`), which wait on their
 batches while the worker goes on; one still open from an earlier refresh fails this step, loudly (it
 should never be: batches end within 24 hours). The monthly spending cap is not ignored: when it is reached,
 the job that reaches it stops at once (it is not held until the cap allows), and what it did not reach is
@@ -38,6 +40,7 @@ import psycopg
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
 from trialwatch.db import core
+from trialwatch.db import costs as costs_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.jobs import PRIORITY_AUTOMATIC
 from trialwatch.jobs import currency, steps
@@ -124,13 +127,22 @@ def _check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
     return outcome
 
 
+def _check_items(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
+    """The 24 items of Annex IV: the check step with its own setup. The first time it asks about every
+    trial, which is worth a limit: without a monthly one, it asks nothing."""
+    if costs_db.monthly_cap(conn) is None:
+        ctx.add("no monthly spending limit is set (/admin/spend): the 24 items are not asked for")
+        return Outcome({"trials": 0, "skipped": "no monthly spending limit"})
+    return _check(ctx, conn, {**params, "config": check_settings.ITEMS})
+
+
 def queue_step(ctx: Context, conn: psycopg.Connection, kind: str, params: dict, count: int) -> Outcome:
     """A paid step whose calls go in batches, queued as a job of its own (automatic, held by the cap
     like the refresh): it waits on its batches without keeping the worker. None is queued while one of
-    that kind is still open: what it does not cover waits for the next refresh."""
+    that kind and setup is still open: what it does not cover waits for the next refresh."""
     if count == 0:
         return Outcome({"trials": 0})
-    open_job = jobs_db.open_automatic_job(conn, kind)
+    open_job = jobs_db.open_automatic_job(conn, kind, params.get("config"))
     if open_job is not None:
         # this refresh's own, queued by an earlier attempt: it goes on, nothing is queued twice
         if jobs_db.job(conn, open_job).params.get("since") == params.get("since"):
@@ -232,6 +244,9 @@ def run_refresh(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome
     if ctx.should_stop():
         return _ended(result, failed, left)
     _run(ctx, conn, "check", _check, {"config": config_name, "since": since}, result, failed, left)
+    if ctx.should_stop():
+        return _ended(result, failed, left)
+    _run(ctx, conn, "items", _check_items, {"since": since}, result, failed, left)
     # with no tagging or check job of it left open (all ran here, or they ended already), the report is here
     currency.write_if_last(ctx, conn, {"since": since, "config": config_name}, result)
     return _ended(result, failed, left)

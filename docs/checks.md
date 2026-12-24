@@ -74,13 +74,16 @@ flowchart TB
 - **The 24 items of Annex IV.** `requirement_sets/annex-iv.json` (setup `annex-iv`) asks a results summary for
   each of the 24 items that Annex IV of the Clinical Trials Regulation lists. Each item is a part, so the set has
   `item_answers`: a part is `reported`, `partly reported` (something the item asks for is missing, not all of
-  it), `missing`, `not applicable` or `undecided`, and the trial is `complete`, `incomplete` or `undecided`. An
-  item that asks for several facts has a question for each. A question about something a trial may not have (a
+  it), `missing`, `not applicable` or `undecided`, and the trial is `complete`, `incomplete` or `undecided`. A
+  trial in which nobody took part has a label of its own, `nobody took part`: most items make no sense for it, so
+  the report counts it apart (`when_zero` in the set's labels: a verified quote gives zero as the number of people
+  recruited, and no other count). An item that asks for several facts has a question for each. A question about something a trial may not have (a
   period before the assignment to a group, other baseline characteristics, background treatment) is `optional`:
   nothing found in the whole document is not applicable. The secondary endpoints are asked about one by one, and
   only when the trial registered some (`only_with`). Annex IV says little about what each item needs, so the
   questions are our reading of it; no reviewer's answers exist for most of them. It is tried out with the short
-  evaluation (`docs/sources-and-gold.md`) and no job runs it yet.
+  evaluation (`docs/sources-and-gold.md`). The refresh asks for the items only while a monthly cap is set
+  (`docs/operations.md`). The answers are on each trial's page and in the report `/reports/items`.
 - **System prompt.** `src/trialwatch/checks/prompts/evidence.md`. It names no registry, document type or
   regulation; the trial, its documents and the questions are given per call from data, each fenced in tags. Text
   in a PDF that looks like one of those tags (`<page`, `</document`) has its `<` replaced, so a document can't end

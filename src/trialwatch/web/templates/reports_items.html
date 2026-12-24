@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "components.html" import page_header, data_table, filter_bar, filter_select, pager %}
+{% from "macros.html" import label %}
+{% from "reports_macros.html" import report_tabs, share, bar %}
+{% block title %}The 24 items{% if country %} in {{ country }}{% endif %} · Reports · TrialWatch{% endblock %}
+{% macro address(item=none, country=none, result=none) -%}
+/reports/items?{{ {"country": country or "", "result": result or "", "item": item or ""} | urlencode }}
+{%- endmacro %}
+{% block content %}
+{{ page_header("The 24 items" ~ (" in " ~ country if country else ""), "EU law (Annex IV of Regulation 536/2014) lists 24 items that every summary of trial results must contain. This is how many summaries contain them all, and what the others lack.") }}
+{{ report_tabs("/reports/items") }}
+<div class="row end report-nav">
+  {% if country %}<a class="small" href="/reports/items">← every country</a>{% endif %}
+  {% call filter_bar("/reports/items", button="Show country") %}
+    {{ filter_select("country", country_names, country or "", any="Every country", label="Country") }}
+  {% endcall %}
+</div>
+
+<div class="grid glance report-summary">
+  <section class="panel"><h3 class="panel-title">Summaries checked</h3><p class="figure">{{ "{:,}".format(total.total) }}</p>
+    <p class="small muted">{% if country %}of trials running in {{ country }}{% else %}of trials in the EU register{% endif %}{% if total.nobody %}. In {{ "{:,}".format(total.nobody) }} more, nobody took part: they count in no percentage{% endif %}</p></section>
+  <section class="panel"><h3 class="panel-title">Contain all items</h3><p class="figure">{{ share(total) }}</p>
+    {{ bar(total) }}</section>
+  <section class="panel"><h3 class="panel-title">By result</h3>
+    <div class="stat"><span>{{ label("complete") }}</span><b>{{ "{:,}".format(total.full) }}</b></div>
+    <div class="stat"><span>{{ label("incomplete") }}</span><b>{{ "{:,}".format(total.not_full) }}</b></div>
+    <div class="stat"><span>{{ label("undecided") }}</span><b>{{ "{:,}".format(total.undecided) }}</b></div>
+  </section>
+</div>
+
+<h2 id="items">Which items are missing most often</h2>
+<p class="small muted">Annex IV says little about what each item needs, so this is TrialWatch's reading of it, checked by an AI
+  that must quote the page. Choose an item to see the trials that lack it.</p>
+{% call data_table(class="stack", legend=[
+  ("Lacking", "The share of summaries without the item or with only a part of it. Undecided ones and those the item doesn't apply to are left out."),
+  ("Partly", "Something the item asks for is there, but not all of it."),
+  ("Doesn't apply", "The trial can't have it, for example the results of secondary end points when none were registered."),
+  ("Undecided", "The check could not settle it. It never counts as missing."),
+]) %}
+  <tr><th>Item</th><th>What it asks</th><th class="num">Lacking</th><th class="num">Missing</th><th class="num">Partly</th><th class="num">Reported</th><th class="num">Doesn't apply</th><th class="num">Undecided</th></tr>
+  {% for row in counts %}
+  <tr{% if row.code == item %} class="current"{% endif %}>
+    <td data-label="Item"><a href="{{ address(row.code, country) }}#trials">{{ row.code }}</a></td>
+    <td data-label="What it asks">{{ titles.get(row.code, row.code) }}</td>
+    <td class="num" data-label="Lacking" data-sort="{{ '%.4f' | format(row.lacking) if row.lacking is not none else '' }}">{% if row.lacking is not none %}<b>{{ "%.0f" | format(row.lacking) }}%</b>{% else %}—{% endif %}</td>
+    <td class="num" data-label="Missing">{{ "{:,}".format(row.missing) }}</td>
+    <td class="num" data-label="Partly">{{ "{:,}".format(row.partly) }}</td>
+    <td class="num" data-label="Reported">{{ "{:,}".format(row.reported) }}</td>
+    <td class="num" data-label="Doesn't apply">{{ "{:,}".format(row.not_applicable) }}</td>
+    <td class="num" data-label="Undecided">{{ "{:,}".format(row.undecided) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No summary has been checked for the 24 items yet.</td></tr>
+  {% endfor %}
+{% endcall %}
+
+{% if not country and countries %}
+<h2 id="countries">By country</h2>
+<p class="small muted">The countries of the EU and the EEA, where this law applies. A trial counts in every country it runs in.
+  Choose a country to see what its national regulator could ask for.</p>
+{% call data_table(class="stack") %}
+  <tr><th>Country</th><th class="num">Checked</th><th class="num">Complete</th><th class="num">Incomplete</th><th class="num">Undecided</th><th class="num">% complete</th></tr>
+  {% for row in countries %}
+  <tr>
+    <td data-label="Country"><a href="{{ address(none, row.name) }}">{{ row.name }}</a></td>
+    <td class="num" data-label="Checked">{{ "{:,}".format(row.total) }}</td>
+    <td class="num" data-label="Complete">{{ row.full }}</td>
+    <td class="num" data-label="Incomplete">{{ row.not_full }}</td>
+    <td class="num" data-label="Undecided">{{ row.undecided }}</td>
+    <td class="num" data-label="% complete">{{ share(row) }}</td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% endif %}
+
+<h2 id="trials">What each trial lacks</h2>
+{% call filter_bar("/reports/items", active=item or result) %}
+  {% if country %}<input type="hidden" name="country" value="{{ country }}">{% endif %}
+  {{ filter_select("item", item_options, item or "", any="whatever they lack", label="Lacking item") }}
+  {{ filter_select("result", results, result or "", any="any result", label="Result") }}
+{% endcall %}
+{{ pager(address(item, country, result) ~ "&", page, pages, count, anchor="#trials") }}
+{% call data_table(class="stack") %}
+  <tr><th>Trial</th><th>Title</th><th>Result</th><th>Missing</th><th>Partly reported</th></tr>
+  {% for line in lines %}
+  <tr>
+    <td data-label="Trial" class="nowrap"><a href="/trials/{{ line.trial.id }}#items">{{ line.trial.name }}</a></td>
+    <td class="small" data-label="Title">{{ (line.trial.title or "")[:140] }}{% if line.trial.title and line.trial.title | length > 140 %}…{% endif %}
+      {% if line.trial.sponsor %}<br><span class="muted">{{ line.trial.sponsor }}</span>{% endif %}</td>
+    <td data-label="Result">{{ label(line.trial.label) }}</td>
+    <td class="small" data-label="Missing">{% for code in line.missing %}<span title="{{ titles.get(code, code) }}">{{ code }}</span>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+    <td class="small" data-label="Partly reported">{% for code in line.partly %}<span title="{{ titles.get(code, code) }}">{{ code }}</span>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">No trials match.</td></tr>
+  {% endfor %}
+{% endcall %}
+{% endblock %}

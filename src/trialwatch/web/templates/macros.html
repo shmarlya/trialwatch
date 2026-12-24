@@ -1,7 +1,7 @@
 {% macro label(value) -%}
   {%- if value is none -%}<span class="badge none">—</span>
-  {%- elif value == "full" -%}<span class="badge full">full</span>
-  {%- elif value == "not full" -%}<span class="badge not-full">not full</span>
+  {%- elif value in ("full", "complete") -%}<span class="badge full">{{ value }}</span>
+  {%- elif value in ("not full", "incomplete") -%}<span class="badge not-full">{{ value }}</span>
   {%- elif value == "undecided" -%}<span class="badge undecided">undecided</span>
   {%- else -%}<span class="badge error">{{ value }}</span>
   {%- endif -%}
@@ -9,6 +9,7 @@
 
 {% macro part(value) -%}
   {%- if value is none -%}<span class="muted">?</span>
+  {%- elif value is string -%}{{ value }}
   {%- elif value -%}yes
   {%- else -%}no
   {%- endif -%}

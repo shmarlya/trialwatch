@@ -45,7 +45,8 @@ RECORD = {
             "clinicalTrialIdentifiers": {"publicTitle": "A study", "secondaryIdentifyingNumbers": {
                 "nctNumber": {"number": "NCT09999911"}, "whoUniversalTrialNumber": {"number": "U9999-9999-9911"}}},
             "trialInformation": {"endPoint": {"primaryEndPoints": [
-                {"id": 7, "number": 1, "endPoint": "Change in  PVR\\nat 12 weeks"}]}},
+                {"id": 7, "number": 1, "endPoint": "Change in  PVR\\nat 12 weeks"}],
+                "secondaryEndPoints": [{"id": 8, "number": 1, "endPoint": "Six-minute walk distance"}]}},
         },
     }},
 }
@@ -210,6 +211,7 @@ def test_reads_identifiers_and_registered_information():
     # only EMA organisation ids (ORG-…) are identifiers; a location key is not
     assert (university.name, university.primary, university.identifiers) == ("Example  University", False, ())
     assert registered["primary_endpoints"] == [{"id": 7, "number": 1, "text": "Change in  PVR\\nat 12 weeks"}]
+    assert registered["secondary_endpoints"] == [{"id": 8, "number": 1, "text": "Six-minute walk distance"}]
 
 
 def test_reads_every_identifier_ctis_gives_and_skips_what_is_not_one(conn):

@@ -27,8 +27,9 @@ from pathlib import Path
 
 import psycopg
 
-from trialwatch.checks.requirements import meaning_of
+from trialwatch.checks.requirements import REPORTED, meaning_of
 from trialwatch.db import checks as checks_db
+from trialwatch.db import core
 from trialwatch.gold import compare
 from trialwatch.gold.datasets import Dataset, Item
 
@@ -409,6 +410,36 @@ def _spread(values: list, shown) -> str:
         return shown(values[0])
     each = ", ".join(shown(value) for value in values)
     return f"{shown(_median(values))} (runs: {each})"
+
+
+def unscored_markdown(conn: psycopg.Connection, run_id: int, summary: str) -> str:
+    """A run whose requirements the gold dataset has no labels for, as Markdown: what each part came to,
+    counted over the trials, and each trial's label with the parts that are not simply reported."""
+    judgements = checks_db.judgements(conn, run_id)
+    names = core.trial_names(conn, list(judgements))
+    counts: dict[str, dict[str, int]] = {}
+    rows = []
+    for trial_id, judgement in judgements.items():
+        others = []
+        for part, answer in judgement.parts.items():
+            said = str(answer)
+            if part not in counts:
+                counts[part] = {}
+            if said not in counts[part]:
+                counts[part][said] = 0
+            counts[part][said] += 1
+            if answer != REPORTED:
+                others.append(f"{part} {said}")
+        outcome = judgement.label
+        if judgement.error is not None:
+            outcome = f"failed: {judgement.error}"
+        rows.append(f"| {names[trial_id]} | {outcome} | {', '.join(others)} |")
+    lines = [f"## Run {run_id}, without labels", "", summary, "", "| Part | Answers |", "|---|---|"]
+    for part, by_answer in counts.items():
+        answers = [f"{answer} {count}" for answer, count in sorted(by_answer.items())]
+        lines.append(f"| {part} | {', '.join(answers)} |")
+    lines += ["", "| Trial | Label | Parts not reported |", "|---|---|---|", *sorted(rows)]
+    return "\n".join(lines)
 
 
 def report_markdown(title: str, results: RunResult | list[RunResult], gates: Gates,

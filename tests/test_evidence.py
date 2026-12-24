@@ -330,9 +330,25 @@ def test_a_quote_too_short_to_prove_anything_is_not_evidence(conn):
     short = good_but([answer("participants", quote="24", page=2), answer("endpoint:11", quote="0", page=3)])
     summary = ev.run(conn, FakeClient(short), [trial], default_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
-    assert trace["participants"]["rule"] == "quote not on the cited page"
-    assert trace["endpoint:11"]["rule"] == "quote not on the cited page"
+    assert trace["participants"]["rule"] == "quote too short to prove anything"
+    assert trace["endpoint:11"]["rule"] == "quote too short to prove anything"
     assert summary.verified == 1
+
+
+def test_numbers_alone_are_evidence_only_when_the_page_ties_them_to_the_endpoint(conn):
+    title = ENDPOINTS[0]["endPoint"]
+    table = f"End point title\n{title}\nMeasure Type: Number\n72.8\n74.2\n"
+    trial = seed(conn, pages_with(readable([table])))
+    page_no = len(PAGES) + 1
+    numbers = good_but([answer("endpoint:11", quote="72.8\n74.2", page=page_no),
+                        answer("endpoint:12", quote="74.2", page=page_no)])
+    summary = ev.run(conn, FakeClient(numbers), [trial], default_settings(), PROMPT)
+    trace = rules_trace(conn, summary.run_id)
+    assert trace["endpoint:11"]["value"] is True
+    assert trace["endpoint:11"]["rule"] == "verified numeric result"
+    # the same table is not the other endpoint's
+    assert trace["endpoint:12"]["value"] is None
+    assert trace["endpoint:12"]["rule"] == "too short, and not tied to this endpoint on the page"
 
 
 def test_not_found_in_retrieved_pages_is_asked_again_with_every_page(conn):
@@ -385,7 +401,7 @@ def test_dates_and_labels_are_not_participant_counts():
     assert requirements.participant_numbers("see Table 2 and Week 12, visit 03/04/2023") == []
     assert requirements.participant_numbers("Part 2 enrolled 168 participants aged >18 years") == [168]
     assert requirements.participant_numbers("2014 patients were randomised") == [2014]
-    assert not requirements.some_number_above_zero("0 participants were enrolled in 2024")
+    assert requirements.participant_numbers("0 participants were enrolled in 2024") == [0]
 
 
 def test_only_numbers_tied_to_people_are_counts():
@@ -400,7 +416,6 @@ def test_only_numbers_tied_to_people_are_counts():
     assert requirements.participant_numbers("(n = 12)") == [12]
     assert requirements.participant_numbers("Number of subjects enrolled: 168") == [168]
     assert requirements.participant_numbers("Mean age 54.2 (SD 9.1); 3 sites") == []
-    assert not requirements.some_number_above_zero("EudraCT 2015-001234-56: 0 subjects")
 
 
 def test_counts_as_results_tables_give_them_and_in_words():
@@ -449,6 +464,32 @@ def test_counts_as_results_tables_give_them_and_in_words():
     assert requirements.participant_numbers("Patients randomised 1.5 times") == []
     assert requirements.participant_numbers("one of the patients died") == []
     assert requirements.participant_numbers("NCT01234567 and protocol ABC-123 enrolled no one") == []
+
+
+def test_a_number_counts_when_the_page_names_the_people_next_to_it():
+    """Undecided trials of the live site (December 2026) whose quote gives the number without the people."""
+    near = "population of trial subjects number of subjects enrolled per country"
+    assert requirements.numbers_next_to_people("Belgium: 36", f"{near} belgium: 36") == [36]
+    assert requirements.numbers_next_to_people("Poland 75 Japan 29 Hungary 9", near) == [75, 29, 9]
+    assert requirements.numbers_next_to_people("Therefore, 903 received the study treatment.", near) == [903]
+    assert requirements.numbers_next_to_people("Dans l'état membre concerné : 57", "nombre de participants") == [57]
+    assert requirements.numbers_next_to_people("Japan China Total 32 (39.5%) 36 (44.4%) 81", near) == [32, 36, 81]
+    # nobody is named near the number
+    assert requirements.numbers_next_to_people("Belgium: 36", "sites per country belgium: 36") == []
+    # never counts, whoever is named near them
+    for quote in ("Mean age 54", "aged 18 to 65", "54.2 (9.1)", "45%", "12 March 2024", "Table 2", "ABC-123", "50 mg"):
+        assert requirements.numbers_next_to_people(quote, near) == [], quote
+
+
+def test_a_count_without_its_people_is_reported_when_the_page_names_them(conn):
+    page = "Population of trial subjects\nNumber of subjects enrolled per country\nBelgium: 36"
+    trial = seed(conn, pages_with(readable([page])))
+    page_no = len(PAGES) + 1
+    client = FakeClient(good_but([answer("participants", quote="Belgium: 36", page=page_no)]))
+    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    trace = rules_trace(conn, summary.run_id)
+    assert trace["participants"]["value"] is True
+    assert trace["participants"]["rule"] == "verified quote with a count"
 
 
 def test_an_inferred_part_keeps_its_questions_own_trace():
@@ -522,22 +563,22 @@ def test_a_requirement_set_the_rules_would_misread_is_refused(tmp_path, monkeypa
         requirements.load("unknown-count")
     unknown_kind = json.loads(SET.text)
     unknown_kind["name"] = "unknown-kind"
-    unknown_kind["open_kinds"] = ["not_conductd"]
+    unknown_kind["left_out_kinds"] = ["not_conductd"]
     write_set(tmp_path, "unknown-kind", unknown_kind)
-    with pytest.raises(ValueError, match="open_kinds names an unknown kind 'not_conductd'"):
+    with pytest.raises(ValueError, match="left_out_kinds names an unknown kind 'not_conductd'"):
         requirements.load("unknown-kind")
     both = json.loads(SET.text)
     both["name"] = "both"
-    both["open_kinds"] = ["not_analysed"]
+    both["left_out_kinds"] = ["not_analysed"]
     write_set(tmp_path, "both", both)
-    with pytest.raises(ValueError, match="not_analysed can't mean both not reported and open"):
+    with pytest.raises(ValueError, match="not_analysed can't mean both not reported and left out"):
         requirements.load("both")
-    reported_and_open = json.loads(SET.text)
-    reported_and_open["name"] = "reported-and-open"
-    reported_and_open["open_kinds"] = ["partial_result"]
-    write_set(tmp_path, "reported-and-open", reported_and_open)
-    with pytest.raises(ValueError, match="partial_result can't mean both reported and open"):
-        requirements.load("reported-and-open")
+    reported_and_left_out = json.loads(SET.text)
+    reported_and_left_out["name"] = "reported-and-left-out"
+    reported_and_left_out["left_out_kinds"] = ["partial_result"]
+    write_set(tmp_path, "reported-and-left-out", reported_and_left_out)
+    with pytest.raises(ValueError, match="partial_result can't mean both reported and left out"):
+        requirements.load("reported-and-left-out")
 
 
 def test_a_quote_on_a_page_next_to_the_cited_one_verifies_and_names_that_page():
@@ -556,18 +597,29 @@ def test_a_quote_on_a_page_next_to_the_cited_one_verifies_and_names_that_page():
     assert not too_far.verified and too_far.page is None
 
 
-def test_a_result_that_could_not_exist_is_left_to_a_person():
-    """A stage of the trial that never enrolled anyone has no result to report: neither an accusation nor
-    clearing the trial."""
-    assert SET.open_kinds == {"not_conducted"}
+def test_a_result_that_could_not_exist_is_left_out():
+    """A stage of the trial that never enrolled anyone has no result to report: its endpoint counts neither
+    for nor against the trial, so the others decide."""
+    assert SET.left_out_kinds == {"not_conducted"}
     questions = requirements.questions_for(SET, REGISTERED)
     evidence = {"participants": _evidence("participants", quote="24 participants"),
                 "cancelled": _evidence("cancelled", found=False, verified=False),
                 "endpoint:11": _evidence("endpoint:11", quote="52.1 hours"),
                 "endpoint:12": _evidence("endpoint:12", kind="not_conducted", quote="No subjects entered Part B")}
     judged, trace = requirements.judge(SET, questions, evidence)
+    assert judged["parts"]["outcomes"] is True and judged["label"] == "full"
+    assert trace["endpoint:12"] == {"value": None, "rule": "verified not_conducted: left out"}
+
+    # the other endpoint's missing result still counts
+    evidence["endpoint:11"] = _evidence("endpoint:11", kind="not_analysed", quote="was not analysed")
+    judged, trace = requirements.judge(SET, questions, evidence)
+    assert judged["parts"]["outcomes"] is False and judged["label"] == "not full"
+
+    # no endpoint left: nothing to clear the trial with
+    evidence["endpoint:11"] = _evidence("endpoint:11", kind="not_conducted", quote="No subjects entered Part A")
+    judged, trace = requirements.judge(SET, questions, evidence)
     assert judged["parts"]["outcomes"] is None and judged["label"] == "undecided"
-    assert trace["endpoint:12"] == {"value": None, "rule": "verified not_conducted: left for a person"}
+    assert trace["outcomes"] == {"value": None, "rule": "every requirement left out"}
 
 
 def test_a_partial_result_counts_as_reported():
@@ -586,7 +638,7 @@ def test_a_partial_result_counts_as_reported():
              "cancelled": {"found": "no", "kind": "other"},
              "endpoint:11": {"found": "yes", "kind": "not_conducted"},
              "endpoint:12": {"found": "yes", "kind": "partial_result"}}
-    retry = ev.questions_to_widen(questions, first, False, SET.not_reported_kinds | SET.open_kinds)
+    retry = ev.questions_to_widen(questions, first, False, SET.not_reported_kinds | SET.left_out_kinds)
     assert [question.key for question in retry] == ["cancelled", "endpoint:11"]
 
 
@@ -1150,15 +1202,15 @@ def test_a_check_again_with_nothing_changed_asks_nothing_and_confirms_its_judgem
 
 
 def test_other_rules_judge_the_recorded_answers_again_without_asking_the_model(conn):
-    """A change in how answers are judged (here: not_analysed left open instead of "not reported") gives
+    """A change in how answers are judged (here: not_analysed left out instead of "not reported") gives
     a new judgement from the same answers, at no cost."""
     trial = seed(conn)
     ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
-    open_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
-                                     open_kinds=SET.open_kinds | {"not_analysed"})
+    other_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
+                                      left_out_kinds=SET.left_out_kinds | {"not_analysed"})
     again = FakeClient()
-    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=open_rules, reuse=True)
-    assert again.requests == [] and rejudged.labels == {"undecided": 1} and rejudged.confirmed == 0
+    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=other_rules, reuse=True)
+    assert again.requests == [] and rejudged.labels == {"full": 1} and rejudged.confirmed == 0
     assert judgement_rows(conn, trial) == 2
 
 

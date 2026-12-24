@@ -1,0 +1,19 @@
+{
+  "description": "The 24 items of Annex IV: results summaries read whole, every item and every registered end point asked",
+  "model": "claude-haiku-5-5",
+  "effort": "high",
+  "method": "text",
+  "prompt": "evidence",
+  "requirements": "annex-iv",
+  "max_tokens": 32000,
+  "fallbacks": true,
+  "whole_pages": 150,
+  "top_k": 4,
+  "max_text_chars": 1600000,
+  "unreadable_pages_allowed": 1,
+  "widen_top_k": 20,
+  "widen_max_chars": 400000,
+  "second_try_pages": 30,
+  "mode": "batch",
+  "document_weights": []
+}

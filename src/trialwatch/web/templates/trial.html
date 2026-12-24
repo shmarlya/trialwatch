@@ -145,7 +145,7 @@
         <td class="small">
           {% if q.found %}
             {% if q.kind %}<code>{{ q.kind }}</code>{% endif %}
-            {% if q.verified %}<span class="badge full">verified</span>{% else %}<span class="badge not-full">not on the page</span>{% endif %}
+            {% if q.verified %}<span class="badge full">verified</span>{% else %}<span class="badge not-full">quote not accepted</span>{% endif %}
             {% if q.quote %}<br>“{{ q.quote }}”{% endif %}
             {% if q.file_sha256 %}<br><a href="/files/{{ q.file_sha256.hex() }}?page={{ q.page_no }}&quote={{ q.quote | urlencode }}#p{{ q.page_no }}">{% if files[q.file_sha256.hex()] %}{{ files[q.file_sha256.hex()].title or "document" }}, {% endif %}page {{ q.page_no }} →</a>{% endif %}
           {% elif q.found is not none %}<span class="muted">not found</span>{% elif q.evidence_id is not none %}<span class="badge undecided">the model doesn't know</span>{% else %}<span class="muted">no answer</span>{% endif %}
@@ -246,6 +246,8 @@
               <pre class="json">{{ call.answer_text or "(no text)" }}</pre></details>
           {% elif step.name == "widening" %}
             <p class="small">{{ step.data.skipped }}: {{ step.data.questions | join(", ") }}</p>
+          {% elif step.name == "second_try" %}
+            <p class="small">Still undecided from the page text, so asked once more with {{ step.data.pages | length }} page{% if step.data.pages | length != 1 %}s{% endif %} of the PDF, which the model sees as pictures too: {{ step.data.questions | join(", ") }}</p>
           {% elif step.name == "verification" %}
             {% call data_table(class="inner") %}
               <tr><th>Question</th><th>Quote</th><th>Cited</th><th>Verified</th></tr>
@@ -253,7 +255,7 @@
               <tr><td class="small">{{ item.key }}</td>
                   <td class="small">{% if item.found %}“{{ item.quote }}” <code>{{ item.kind }}</code>{% elif item.found is none %}<span class="badge undecided">the model doesn't know</span>{% else %}<span class="muted">not found{% if item.whole_document %} in the whole document{% else %} in the pages shown{% endif %}</span>{% endif %}</td>
                   <td class="small">{% if item.cited %}<a href="/files/{{ item.cited.file }}?page={{ item.cited.page }}&quote={{ item.quote | urlencode }}#p{{ item.cited.page }}">d{{ item.cited.doc }}p{{ item.cited.page }}</a>{% else %}—{% endif %}</td>
-                  <td>{% if item.found %}{% if item.verified %}<span class="badge full">yes</span>{% else %}<span class="badge not-full">no</span>{% endif %}{% endif %}</td></tr>
+                  <td>{% if item.found %}{% if item.verified %}<span class="badge full">yes</span>{% else %}<span class="badge not-full">no</span>{% if item.rejected %}<br><span class="small muted">{{ item.rejected }}</span>{% endif %}{% endif %}{% endif %}</td></tr>
               {% endfor %}
             {% endcall %}
           {% elif step.name == "rules" %}

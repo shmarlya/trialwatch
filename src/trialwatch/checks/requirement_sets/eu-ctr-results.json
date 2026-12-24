@@ -5,7 +5,7 @@
   "document_kinds": ["results-summary", "study-report", "publication"],
   "not_reported_kinds": ["narrative_only", "chart_only", "redacted", "not_analysed"],
   "reported_kinds": ["partial_result"],
-  "open_kinds": ["not_conducted"],
+  "left_out_kinds": ["not_conducted"],
   "requirements": [
     {
       "key": "participants",

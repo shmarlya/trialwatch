@@ -227,8 +227,8 @@ setup, a bad API key) fails the job at once.
 batch it is **waiting** (not an attempt; its page says which batch, how many requests are answered so far, and when
 it is asked about next). Every minute the worker's housekeeping asks Anthropic about the batches that are due (every 2
 minutes for the first half hour, then every 10) and queues each job whose batch has ended; it goes on from the
-answers and may send a second batch (widening), or finish. A batch not ended 25 hours after it was sent is cancelled
-at Anthropic (its unanswered requests come back canceled, and are sent again). A job whose batch can't be found with
+answers and may send another batch (widening, the second try), or finish. A batch not ended 25 hours after it was
+sent is cancelled at Anthropic (its unanswered requests come back canceled, and are sent again). A job whose batch can't be found with
 the API key fails at once; one that can't be reached for two days fails. Cancelling a waiting job cancels its batch
 at Anthropic; cancelling one queued or held between rounds lets it run once more: either way the answers it got are
 recorded (they are billed) and the job ends cancelled. TrialWatch's own batched job that reaches the cap stops (it is not held): its run ends and what it

@@ -113,9 +113,10 @@ def identifiers(payload: dict) -> list[Identifier]:
     return found
 
 
-def _primary_endpoints(payload: dict) -> list[dict]:
+def _endpoints(payload: dict, listed_as: str) -> list[dict]:
+    """The trial's registered endpoints in one of CTIS's two lists: "primaryEndPoints" or "secondaryEndPoints"."""
     endpoints = _get(payload, "authorizedApplication", "authorizedPartI", "trialDetails", "trialInformation",
-                     "endPoint", "primaryEndPoints")
+                     "endPoint", listed_as)
     found = []
     if not isinstance(endpoints, list):
         return found
@@ -653,7 +654,8 @@ def registered(payload: dict) -> dict:
         "start_date": _text(payload.get("startDateEU")),
         "end_date": _text(payload.get("endDateEU")),
         "estimated_global_end_date": _text(_get(duration, "estimatedGlobalEndDate")),
-        "primary_endpoints": _primary_endpoints(payload),
+        "primary_endpoints": _endpoints(payload, "primaryEndPoints"),
+        "secondary_endpoints": _endpoints(payload, "secondaryEndPoints"),
     }
 
 

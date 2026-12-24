@@ -5,7 +5,8 @@ the direct run would, with a llm.BatchReplay in place of the client: a trial who
 answers in the run's batches is judged and saved as usual; a trial whose next call has no answer yet
 waits, and its request goes into the round's batch. The run then waits (its job too, jobs/worker.py)
 until Anthropic has answered that batch, and the next round starts. A text check whose first answers
-leave questions open asks again with every page in the next round, so a run takes one round, or two.
+leave questions open asks again with every page in the next round, and what stays undecided once more with the
+PDF pages (checks/second_try.py), so a run takes one to three rounds.
 
 Every answer is recorded in core.llm_call when its batch is collected, once (it is billed, whatever
 becomes of its trial), and later rounds read it from there: a trial that uses it brings that row up to

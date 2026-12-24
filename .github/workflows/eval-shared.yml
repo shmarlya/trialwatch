@@ -32,6 +32,10 @@ on:
         description: "How many times the check runs on the same evidence"
         type: number
         default: 1
+      unscored:
+        description: "Only run the check and count its answers: for a setup whose questions have no labels"
+        type: boolean
+        default: false
       timeout:
         type: number
         default: 120
@@ -93,6 +97,12 @@ jobs:
           # the CLI checks it against the lock's sha256 too
           echo "SNAPSHOT=snapshot.tar.gz" >> "$GITHUB_ENV"
 
+      # as in the image (Dockerfile): the live site reads pictures with OCR, so the evaluation does too
+      - name: OCR
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng
+
       - name: Evaluate
         env:
           TITLE: ${{ inputs.title }}
@@ -101,10 +111,12 @@ jobs:
           CONFIG: ${{ inputs.config }}
           GATES: ${{ inputs.gates }}
           REPEAT: ${{ inputs.repeat }}
+          UNSCORED: ${{ inputs.unscored }}
         run: |
           args=(--dataset "$DATASET" --config "$CONFIG" --title "$TITLE" --report gold-eval.md --snapshot "$SNAPSHOT"
                 --gates "$GATES" --repeat "$REPEAT" --write-baseline gold-eval-baseline.json)
           if [ -n "$SAMPLE" ]; then args+=(--sample "$SAMPLE"); fi
+          if [ "$UNSCORED" = "true" ]; then args+=(--unscored); fi
           status=0
           uv run --locked trialwatch gold eval "${args[@]}" || status=$?
           if [ -f gold-eval.md ]; then cat gold-eval.md >> "$GITHUB_STEP_SUMMARY"; fi

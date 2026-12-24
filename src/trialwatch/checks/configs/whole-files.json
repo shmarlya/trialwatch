@@ -13,6 +13,7 @@
   "unreadable_pages_allowed": 1,
   "widen_top_k": 20,
   "widen_max_chars": 400000,
+  "second_try_pages": 0,
   "mode": "batch",
   "document_weights": []
 }

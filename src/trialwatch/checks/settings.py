@@ -44,6 +44,7 @@ FIELDS = {
     "unreadable_pages_allowed": int,
     "widen_top_k": int,
     "widen_max_chars": int,
+    "second_try_pages": int,
     "mode": str,
     "document_weights": list,
 }
@@ -99,6 +100,9 @@ class Settings:
     # counts; "not found" there still isn't the whole document
     widen_top_k: int
     widen_max_chars: int
+    # text method: what stays undecided is asked once more with at most this many PDF pages, which the model
+    # sees as pictures too (checks/second_try.py); 0: no second try
+    second_try_pages: int = 0
     # batch | direct: see MODES
     mode: str = "batch"
     # text method: how much the pages of each document count in retrieval, by its kind and title (the
@@ -118,7 +122,8 @@ class Settings:
         return {"config": self.config, "method": self.method, "max_tokens": self.max_tokens,
                 "fallbacks": self.fallbacks, "whole_pages": self.whole_pages, "top_k": self.top_k,
                 "max_text_chars": self.max_text_chars, "unreadable_pages_allowed": self.unreadable_pages_allowed,
-                "widen_top_k": self.widen_top_k, "widen_max_chars": self.widen_max_chars, "mode": self.mode,
+                "widen_top_k": self.widen_top_k, "widen_max_chars": self.widen_max_chars,
+                "second_try_pages": self.second_try_pages, "mode": self.mode,
                 "document_weights": [_weight_data(rule) for rule in self.document_weights]}
 
     def summary(self) -> str:
@@ -207,7 +212,7 @@ def _problems(name: str, data: object) -> list[str]:
     for field in ("max_tokens", "top_k", "max_text_chars", "widen_top_k", "widen_max_chars"):
         if data[field] < 1:
             problems.append(f"{field} must be 1 or more")
-    for field in ("whole_pages", "unreadable_pages_allowed"):
+    for field in ("whole_pages", "unreadable_pages_allowed", "second_try_pages"):
         if data[field] < 0:
             problems.append(f"{field} must be 0 or more")
     problems.extend(_weight_problems(data["document_weights"]))
@@ -232,7 +237,7 @@ def load(name: str) -> Settings:
         max_tokens=data["max_tokens"], fallbacks=data["fallbacks"], whole_pages=data["whole_pages"],
         top_k=data["top_k"], max_text_chars=data["max_text_chars"],
         unreadable_pages_allowed=data["unreadable_pages_allowed"], widen_top_k=data["widen_top_k"],
-        widen_max_chars=data["widen_max_chars"], mode=data["mode"],
+        widen_max_chars=data["widen_max_chars"], second_try_pages=data["second_try_pages"], mode=data["mode"],
         document_weights=_weights(data["document_weights"]),
     )
 

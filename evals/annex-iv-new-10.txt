@@ -1,0 +1,12 @@
+# Ten items of bruckner/2026-03-16 to test the 24 questions of Annex IV on trials the questions were not written on (setup
+# annex-iv, no labels): drawn at random (seed 20261224) from the 195 with a results summary, without those of annex-iv-10.txt
+2023-509134-19-00
+2023-504975-25-00
+2023-505969-80-00
+2023-506004-93-00
+2023-504112-15-00
+2023-506189-29-00
+2023-509651-14-00
+2024-511538-11-00
+2023-504534-21-00
+2023-504978-38-00

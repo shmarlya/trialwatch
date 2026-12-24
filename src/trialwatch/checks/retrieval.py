@@ -11,6 +11,7 @@ neighbours are sent; a question the retrieved pages can't settle is asked again 
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import psycopg
@@ -122,8 +123,6 @@ def snippet(text: str, terms: list[str], width: int = 160) -> str:
     return joined
 
 
-
-
 def search_query_for(question: Question) -> str:
     """Words to search the pages with: the requirement's search hints, plus the text of the registered
     item it is about (e.g. the endpoint as registered); the question itself when there are neither."""
@@ -135,6 +134,20 @@ def search_query_for(question: Question) -> str:
     if not words:
         return question.text
     return " ".join(words)
+
+
+def in_turns(pages_by_question: list[list[Page]]) -> Iterator[Page]:
+    """Each page once: the first of every question, then the second of every question, and so on."""
+    seen = set()
+    longest = max((len(pages) for pages in pages_by_question), default=0)
+    for rank in range(longest):
+        for pages in pages_by_question:
+            if rank >= len(pages):
+                continue
+            page = pages[rank]
+            if (page.file, page.page_no) not in seen:
+                seen.add((page.file, page.page_no))
+                yield page
 
 
 def pages_to_send_first(pages: list[Page], per_question: dict[str, list[Page]]) -> list[Page]:

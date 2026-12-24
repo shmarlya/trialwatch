@@ -13,6 +13,7 @@ STEP_TITLES = {
     "retrieval": "Retrieval: what the model is shown",
     "call": "Model call",
     "widening": "Widening",
+    "second_try": "Second try, with the PDF pages",
     "verification": "Quote verification",
     "rules": "Rules",
     "error": "Stopped",
@@ -60,9 +61,12 @@ def call_view(data: dict) -> CallView:
             for block in content:
                 if block.get("type") == "document":
                     source = block.get("source") or {}
+                    pages = ""
+                    if source.get("pages"):
+                        pages = f" · its pages {', '.join(str(page_no) for page_no in source['pages'])}"
                     pieces.append(
                         f"[attached file] {block.get('title')} · sha256 {str(source.get('sha256', ''))[:12]} · "
-                        f"{source.get('bytes', '?')} bytes"
+                        f"{source.get('bytes', '?')} bytes{pages}"
                     )
                 elif block.get("type") == "text":
                     pieces.append(block.get("text", ""))

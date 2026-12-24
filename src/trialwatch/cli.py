@@ -958,6 +958,10 @@ def gold_eval(
         bool, typer.Option("--batch", help="Send the check's calls in Message Batches: half price, but answered "
                            "within 24 hours (waited for here); CI runs directly")
     ] = False,
+    unscored: Annotated[
+        bool, typer.Option("--unscored", help="Only run the check and count its answers, without the labels: for a "
+                           "setup whose requirements the dataset doesn't answer")
+    ] = False,
 ) -> None:
     """Our whole workflow on a gold dataset's labelled items: transfer their evidence from CTIS, run the
     evidence check (it calls the model), score the run against the labels, and fail (exit 1) when a
@@ -975,8 +979,9 @@ def gold_eval(
         except KeyError as exc:
             raise typer.BadParameter(str(exc), param_hint="--sample") from exc
     requirement_set = requirement_sets.load(settings.requirements)
-    if requirement_set.name != chosen.requirements:
-        raise typer.BadParameter(f"{config} checks {requirement_set.name}, but {chosen.ref} answers {chosen.requirements}")
+    if requirement_set.name != chosen.requirements and not unscored:
+        raise typer.BadParameter(f"{config} checks {requirement_set.name}, but {chosen.ref} answers "
+                                 f"{chosen.requirements} (--unscored runs it without the labels)")
     with db.connect_system() as conn:
         gold = _gold_keys(conn, chosen)
     typer.echo(f"{chosen.ref}: {len(gold.keys)} labelled trials · {settings.summary()}")
@@ -1013,6 +1018,7 @@ def gold_eval(
             if key in found:
                 trial_ids.append(found[key])
         results = []
+        unscored_runs = []
         for number in range(1, repeat + 1):
             if repeat > 1:
                 typer.echo(f"check {number} of {repeat}")
@@ -1026,10 +1032,19 @@ def gold_eval(
             typer.echo(f"{len(trial_ids) - len(summary.skipped)} of {len(gold.keys)} trials ready for the check")
             if summary.run_id is None:
                 raise typer.Exit(1)
+            if unscored:
+                unscored_runs.append(gold_evaluate.unscored_markdown(conn, summary.run_id, summary.summary()))
+                continue
             results.append(gold_evaluate.RunResult(
                 gold_compare.compare_run(conn, summary.run_id, chosen),
                 f"evidence: {evidence_from}\n{summary.summary()}",
                 gold_evaluate.retrieval_measures(conn, summary.run_id)))
+    if unscored:
+        text = "\n\n".join([f"# {title}", f"evidence: {evidence_from}", *unscored_runs])
+        typer.echo(text)
+        if report is not None:
+            report.write_text(text + "\n")
+        return
     try:
         loaded_gates = gold_evaluate.load_gates(gates)
     except ValueError as exc:

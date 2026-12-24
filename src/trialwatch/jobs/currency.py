@@ -8,6 +8,7 @@ documents and today's code, and why, step by step. A trial is current when, sinc
   config.ocr_max_pages() pages are never looked at, by design;
 - check: it has a judgement made or confirmed by a run that started since, not outdated; a trial whose
   evidence is not ready says why (trials/readiness.py);
+- items: the same for the 24 items of Annex IV, when the refresh asks for them (a monthly limit is set);
 - tags: a recruiting trial has tags for its current profile.
 
 The refresh's last job to end writes it (its result's `currency`, and its lines): the refresh itself when
@@ -23,10 +24,11 @@ from trialwatch import config
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
 from trialwatch.db import core
+from trialwatch.db import costs as costs_db
 from trialwatch.db import currency as currency_db
 from trialwatch.trials import ocr, readiness
 
-STEPS = ("transfer", "ocr", "check", "tags")
+STEPS = ("transfer", "ocr", "check", "items", "tags")
 # How many trials of each step the report names (the counts by reason are always whole)
 EXAMPLES = 50
 
@@ -41,6 +43,8 @@ class Report:
     problems: dict[str, dict[int, str]] = field(default_factory=dict)
     # tesseract is not installed where the report was made: OCR could not be checked
     ocr_unavailable: bool = False
+    # no monthly spending limit is set: the refresh did not ask for the 24 items (jobs/refresh.py)
+    items_not_asked: bool = False
 
     def not_current(self) -> set[int]:
         found = set()
@@ -71,17 +75,28 @@ def report(conn: psycopg.Connection, since: datetime, config_name: str = check_s
         found.problems["ocr"] = dict(currency_db.ocr_missing(conn, kinds, config.ocr_max_pages(), ocr.LOOKS_FOR))
     else:
         found.ocr_unavailable = True
-    checkable = core.trials_with_pages(conn, kinds)
-    unready = readiness.not_ready(conn, checkable, kinds)
-    check = currency_db.check_state(conn, checkable, requirement_set.name, since)
-    for trial_id, why in unready.items():
-        check[trial_id] = f"not ready: {why}"
-    found.problems["check"] = check
+    found.problems["check"] = _not_checked(conn, requirement_set, since)
+    if costs_db.monthly_cap(conn) is None:
+        found.items_not_asked = True
+    else:
+        items = requirement_sets.load(check_settings.load(check_settings.ITEMS).requirements)
+        found.problems["items"] = _not_checked(conn, items, since)
     tags = {}
     for trial_id in currency_db.untagged(conn):
         tags[trial_id] = "no tags for its current profile"
     found.problems["tags"] = tags
     found.listed = currency_db.listed(conn)
+    return found
+
+
+def _not_checked(
+    conn: psycopg.Connection, requirement_set: requirement_sets.RequirementSet, since: datetime
+) -> dict[int, str]:
+    """The trials with no current judgement against this set, and why."""
+    checkable = core.trials_with_pages(conn, requirement_set.document_kinds)
+    found = currency_db.check_state(conn, checkable, requirement_set.name, since)
+    for trial_id, why in readiness.not_ready(conn, checkable, requirement_set.document_kinds).items():
+        found[trial_id] = f"not ready: {why}"
     return found
 
 
@@ -95,6 +110,9 @@ def lines(found: Report, names: dict[int, str]) -> list[str]:
         trials = found.problems.get(step, {})
         if step == "ocr" and found.ocr_unavailable:
             out.append("  ocr: not checked (tesseract is not installed here)")
+            continue
+        if step == "items" and found.items_not_asked:
+            out.append("  items: not asked (no monthly spending limit is set)")
             continue
         if not trials:
             out.append(f"  {step}: every trial current")
@@ -114,6 +132,7 @@ def as_result(found: Report, names: dict[int, str]) -> dict:
         "not_listed": found.not_listed,
         "not_current": len(found.not_current()),
         "ocr_checked": not found.ocr_unavailable,
+        "items_asked": not found.items_not_asked,
     }
     for step in STEPS:
         trials = found.problems.get(step, {})
@@ -145,7 +164,11 @@ def write_if_last(ctx, conn: psycopg.Connection, params: dict, result: dict) -> 
     if still_open:
         ctx.add("the currency report is written by the refresh's last job to end")
         return
-    found = report(conn, datetime.fromisoformat(since), params.get("config", check_settings.DEFAULT))
+    config_name = params.get("config", check_settings.DEFAULT)
+    if config_name == check_settings.ITEMS:
+        # the job for the 24 items ended last: the report is about the whole refresh all the same
+        config_name = check_settings.DEFAULT
+    found = report(conn, datetime.fromisoformat(since), config_name)
     names = core.trial_names(conn, sorted(found.not_current()))
     for line in lines(found, names):
         ctx.add(line)

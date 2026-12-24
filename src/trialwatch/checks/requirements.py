@@ -31,6 +31,7 @@ may also answer "I don't know" to any question; that is undecided too, whatever 
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
@@ -86,10 +87,11 @@ class LabelRule:
     # one of LABEL_MEANINGS
     means: str
     # "any": a part named under `false` is False or one under `true` is True; "all": every one is so;
-    # None: always (the last label)
+    # "zero": the count the requirement `count_of` asks for is stated, and is zero; None: always (the last label)
     when: str | None = None
     true: tuple[str, ...] = ()
     false: tuple[str, ...] = ()
+    count_of: str | None = None
 
 
 def meaning_of(labels: tuple[LabelRule, ...], name: str | None) -> str | None:
@@ -187,8 +189,11 @@ def load(name: str) -> RequirementSet:
         if "when_all" in entry:
             when = "all"
             condition = entry["when_all"]
+        if "when_zero" in entry:
+            when = "zero"
         labels.append(LabelRule(name=entry["name"], means=entry["means"], when=when,
-                                true=tuple(condition.get("true", [])), false=tuple(condition.get("false", []))))
+                                true=tuple(condition.get("true", [])), false=tuple(condition.get("false", [])),
+                                count_of=entry.get("when_zero")))
     return RequirementSet(
         name=data["name"], title=data["title"], description=data["description"], document_kinds=tuple(kinds),
         not_reported_kinds=frozenset(data["not_reported_kinds"]),
@@ -313,8 +318,9 @@ NOT_A_COUNT = (
     # a year, unless it is followed by the people it counts ("2014 patients")
     re.compile(r"\b(?:19|20)\d{2}\b(?!\s*(?:participants|patients|subjects|persons|people|volunteers|children|"
                r"adults|women|men|infants))", re.IGNORECASE),
+    # "study 301" is a study's name, but "Patients included in study 50" counts them
     re.compile(r"\b(?:table|figure|fig|section|part|phase|week|day|month|visit|cycle|cohort|arm|page|version|"
-               r"study|protocol|amendment|appendix|listing|step|stage|grade|level)\.?\s*[a-z]?\d+(?:[.-]\d+)*",
+               r"(?<!included in )study|protocol|amendment|appendix|listing|step|stage|grade|level)\.?\s*[a-z]?\d+(?:[.-]\d+)*",
                re.IGNORECASE),
     re.compile(r"[<>≤≥]=?\s*\d+(?:[.,]\d+)?\s*(?:years?|yrs?|y)\b", re.IGNORECASE),
     # a range of ages or other measures: "18-64 years", "2 to 11 years"
@@ -570,6 +576,10 @@ def _check_labels(name: str, data: dict) -> None:
     labels = data.get("labels", [])
     if not labels:
         raise ValueError(f"{name}: no labels")
+    counts = []
+    for requirement in data["requirements"]:
+        if requirement["rule"] == "count_stated":
+            counts.append(requirement["key"])
     names = []
     for position, entry in enumerate(labels, start=1):
         if entry.get("means") not in LABEL_MEANINGS:
@@ -578,12 +588,17 @@ def _check_labels(name: str, data: dict) -> None:
         if entry["name"] in names:
             raise ValueError(f"{name}: label {entry['name']!r} is named twice")
         names.append(entry["name"])
-        conditions = [key for key in ("when_any", "when_all") if key in entry]
+        conditions = [key for key in ("when_any", "when_all", "when_zero") if key in entry]
         last = position == len(labels)
         if last and conditions:
             raise ValueError(f"{name}: the last label, {entry['name']!r}, must have no condition (it is the default)")
         if not last and len(conditions) != 1:
-            raise ValueError(f"{name}: label {entry['name']!r} needs one condition, when_any or when_all")
+            raise ValueError(f"{name}: label {entry['name']!r} needs one condition, when_any, when_all or when_zero")
+        if "when_zero" in entry:
+            if entry["when_zero"] not in counts:
+                raise ValueError(f"{name}: label {entry['name']!r} needs a count_stated requirement, not "
+                                 f"{entry['when_zero']!r}")
+            continue
         for key in conditions:
             for value in ("true", "false"):
                 for part in entry[key].get(value, []):
@@ -613,14 +628,30 @@ def _all_hold(parts: dict[str, bool | None], rule: LabelRule) -> bool:
     return True
 
 
-def label_for(requirement_set: RequirementSet, parts: dict[str, bool | None]) -> str:
-    """The first of the set's labels whose condition the parts meet (the last one has none)."""
+def _stated_as_zero(questions: list[Question], evidence: dict[str, Any]) -> list[str]:
+    """The questions for a count of people whose verified quote states zero and no other count."""
+    found = []
+    for question in questions:
+        item = evidence.get(question.key)
+        if question.rule != "count_stated" or item is None or not item.found or not item.verified:
+            continue
+        counts = counts_of_people(item)
+        if counts and max(counts) == 0:
+            found.append(question.key)
+    return found
+
+
+def label_for(requirement_set: RequirementSet, parts: dict[str, bool | None], zero_counts: Sequence[str] = ()) -> str:
+    """The first of the set's labels whose condition holds (the last one has none): on the parts, or on the
+    questions whose count of people is zero (`zero_counts`)."""
     for rule in requirement_set.labels:
         if rule.when is None:
             return rule.name
         if rule.when == "any" and _any_holds(parts, rule):
             return rule.name
         if rule.when == "all" and _all_hold(parts, rule):
+            return rule.name
+        if rule.when == "zero" and rule.count_of in zero_counts:
             return rule.name
     raise ValueError(f"{requirement_set.name}: no label applies (its last label must have no condition)")
 
@@ -639,10 +670,14 @@ def judge(requirement_set: RequirementSet, questions: list[Question], evidence: 
         item = evidence.get(question.key)
         value = settle_question(requirement_set, question, item, trace)
         if is_left_out(requirement_set, question, item):
-            answers_by_part[question.part].append(NOT_APPLICABLE)
-            continue
-        values_by_part[question.part].append(value)
-        answers_by_part[question.part].append(_answer_to(value, item))
+            answer = NOT_APPLICABLE
+        else:
+            answer = _answer_to(value, item)
+            values_by_part[question.part].append(value)
+        answers_by_part[question.part].append(answer)
+        if requirement_set.item_answers:
+            # which fact of the item is missing, for the trial's page
+            trace[question.key]["answer"] = answer
     parts: dict[str, bool | None] = {}
     for part, settings in requirement_set.parts.items():
         values = values_by_part[part]
@@ -662,7 +697,7 @@ def judge(requirement_set: RequirementSet, questions: list[Question], evidence: 
     for inference in requirement_set.inferences:
         if inference["type"] == "nobody_enrolled_contradicted_by_count":
             _nobody_enrolled_contradicted(inference, parts, evidence, trace, questions)
-    label = label_for(requirement_set, parts)
+    label = label_for(requirement_set, parts, _stated_as_zero(questions, evidence))
     if requirement_set.item_answers:
         item_answers = {}
         for part, settings in requirement_set.parts.items():

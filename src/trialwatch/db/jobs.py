@@ -588,11 +588,13 @@ def end_waiting(conn: psycopg.Connection, job_id: int, status: str, error: str) 
     return cursor.rowcount == 1
 
 
-def open_automatic_job(conn: psycopg.Connection, kind: str) -> int | None:
-    """A job of this kind that TrialWatch started and that has not ended (the oldest), or None."""
+def open_automatic_job(conn: psycopg.Connection, kind: str, config: str | None = None) -> int | None:
+    """A job of this kind (with this setup, for a check) that TrialWatch started and that has not ended (the
+    oldest), or None."""
     row = conn.execute(
-        "SELECT id FROM jobs.job WHERE kind = %s AND automatic AND finished_at IS NULL ORDER BY id LIMIT 1",
-        (kind,),
+        "SELECT id FROM jobs.job WHERE kind = %s AND params->>'config' IS NOT DISTINCT FROM %s"
+        " AND automatic AND finished_at IS NULL ORDER BY id LIMIT 1",
+        (kind, config),
     ).fetchone()
     if row is None:
         return None

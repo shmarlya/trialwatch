@@ -1,9 +1,17 @@
 """How the trial page shows a check's trace (ADR-004): the steps' titles, each model call laid out
-for reading, and the files the steps name."""
+for reading, and the files the steps name; and how it shows the 24 items of Annex IV."""
 
 import json
 from dataclasses import dataclass
 
+from trialwatch.checks.requirements import (
+    FROM_PICTURE,
+    MISSING,
+    NOT_APPLICABLE,
+    PARTLY_REPORTED,
+    REPORTED,
+    RequirementSet,
+)
 from trialwatch.db import overview
 
 # Names of the trace steps as the trial page shows them
@@ -100,3 +108,67 @@ def call_view(data: dict) -> CallView:
         for key in data.get("questions", []):
             asked.append({"key": key, "text": ""})
     return CallView(data.get("call", 0), asked, message, schema, settings, answer_text, answers, answer_error)
+
+
+# --- the 24 items of Annex IV ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FactView:
+    """One question of an item, with what it came to and the evidence for it."""
+
+    text: str
+    # one of requirements.ITEM_ANSWERS; None for a run made before runs recorded it
+    answer: str | None
+    rule: str
+    evidence: overview.QuestionRow | None
+
+    @property
+    def from_picture(self) -> bool:
+        """Whether its quote was read from the page's picture, because the page's text lacks it."""
+        return self.rule.endswith(FROM_PICTURE)
+
+
+@dataclass(frozen=True)
+class ItemView:
+    """One item of a trial: its answer, the questions that keep it from being reported, and all of them."""
+
+    code: str
+    title: str
+    answer: str
+    lacking: list[FactView]
+    facts: list[FactView]
+
+
+def item_views(
+    requirement_set: RequirementSet,
+    judgement: overview.JudgementRow,
+    asked: list[dict],
+    evidence: list[overview.QuestionRow],
+) -> list[ItemView]:
+    """A judgement against a set whose parts are items, item by item. `asked`: the questions of its run's
+    trace, whose texts name the trial's own end points."""
+    by_key = {row.key: row for row in evidence}
+    facts_by_item: dict[str, list[FactView]] = {}
+    for question in asked:
+        settled = {}
+        if judgement.trace is not None and question["key"] in judgement.trace:
+            settled = judgement.trace[question["key"]]
+        fact = FactView(question["text"], settled.get("answer"), settled.get("rule", ""), by_key.get(question["key"]))
+        if question["part"] not in facts_by_item:
+            facts_by_item[question["part"]] = []
+        facts_by_item[question["part"]].append(fact)
+    views = []
+    for code, answer in judgement.parts.items():
+        title = requirement_set.parts.get(code, {}).get("title", code)
+        facts = facts_by_item.get(code, [])
+        lacking = [fact for fact in facts if fact.answer in (MISSING, PARTLY_REPORTED)]
+        views.append(ItemView(code, title, answer, lacking, facts))
+    return views
+
+
+def items_reported(items: list[ItemView]) -> tuple[int, int]:
+    """How many of the items that apply to the trial it reports, and how many apply."""
+    applying = [item for item in items if item.answer != NOT_APPLICABLE]
+    reported = [item for item in applying if item.answer == REPORTED]
+    return len(reported), len(applying)

@@ -67,6 +67,8 @@ def _refresh_step(name: str, params: dict) -> tuple[str, dict, str]:
         return "transfer", {"source": words[1]}, item or step
     if words and words[0] == "check":
         return "check", {"config": params.get("config", check_settings.DEFAULT)}, item or step
+    if words and words[0] == "items":
+        return "check", {"config": check_settings.ITEMS}, item or step
     if words and words[0] == "annotate":
         return "annotate", {}, item or step
     return "refresh", params, name

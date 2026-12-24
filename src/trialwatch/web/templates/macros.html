@@ -3,7 +3,18 @@
   {%- elif value in ("full", "complete") -%}<span class="badge full">{{ value }}</span>
   {%- elif value in ("not full", "incomplete") -%}<span class="badge not-full">{{ value }}</span>
   {%- elif value == "undecided" -%}<span class="badge undecided">undecided</span>
+  {%- elif value == "nobody took part" -%}<span class="badge none">{{ value }}</span>
   {%- else -%}<span class="badge error">{{ value }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# What an item of Annex IV, or one question of it, came to (checks/requirements.py ITEM_ANSWERS) #}
+{% macro item_answer(value) -%}
+  {%- if value == "reported" -%}<span class="badge full">reported</span>
+  {%- elif value in ("missing", "partly reported") -%}<span class="badge not-full">{{ value }}</span>
+  {%- elif value == "undecided" -%}<span class="badge undecided">undecided</span>
+  {%- elif value == "not applicable" -%}<span class="badge none">doesn't apply</span>
+  {%- else -%}<span class="badge none">—</span>
   {%- endif -%}
 {%- endmacro %}
 

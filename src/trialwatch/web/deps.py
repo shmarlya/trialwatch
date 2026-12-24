@@ -128,6 +128,12 @@ def default_settings() -> check_settings.Settings:
     return check_settings.load(check_settings.DEFAULT)
 
 
+def items_requirements() -> str:
+    """The requirement set of the 24 items of Annex IV (checks/configs/annex-iv.json): the trial page's items
+    and the items report show the judgements against it."""
+    return check_settings.load(check_settings.ITEMS).requirements
+
+
 # --- who is signed in, and what they may do (ADR-006) ---------------------------------------------
 
 

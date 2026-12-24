@@ -1,7 +1,7 @@
 {
   "name": "annex-iv",
   "title": "Results reported in full: the 24 items of Annex IV",
-  "description": "Whether a trial's results summary contains each of the 24 items that Annex IV of Regulation (EU) No 536/2014 lists (A1 to F4). Annex IV names the items and says little about what each needs, so the questions are TrialWatch's reading of it. Each item is reported, partly reported, missing, not applicable or undecided. Missing needs the whole document read; anything the rules can't settle is undecided, for a person.",
+  "description": "Whether a trial's results summary contains each of the 24 items that Annex IV of Regulation (EU) No 536/2014 lists (A1 to F4). Annex IV names the items and says little about what each needs, so the questions are TrialWatch's reading of it. Each item is reported, partly reported, missing, not applicable or undecided. Missing needs the whole document read; anything the rules can't settle is undecided, for a person. A trial in which nobody took part has a label of its own and is not counted.",
   "document_kinds": ["results-summary"],
   "not_reported_kinds": ["narrative_only", "chart_only", "redacted", "not_analysed", "partial_result"],
   "left_out_kinds": ["not_conducted"],
@@ -182,7 +182,7 @@
       "key": "B1:withdrawn",
       "part": "B1",
       "question": "How many participants withdrew or stopped early?",
-      "guidance": "A statement that nobody did counts. When the document gives different numbers in different places, quote one of them and say so in note. Use partial_result when the number is only from before the end of the trial.",
+      "guidance": "A statement that nobody did counts. Numbers for each group, period or reason are enough: a total is not needed. When the document gives different numbers in different places, quote one of them and say so in note. Use partial_result when the number is only from before the end of the trial.",
       "search": ["withdrawn", "withdrew", "discontinued", "dropout", "lost", "completed"],
       "rule": "numeric_result"
     },
@@ -394,6 +394,7 @@
   },
   "inferences": [],
   "labels": [
+    {"name": "nobody took part", "means": "open", "when_zero": "B1:recruited"},
     {"name": "incomplete", "means": "accusation", "when_any": {"false": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3", "E1", "E2", "E3", "E4", "F1", "F2", "F3", "F4"]}},
     {"name": "complete", "means": "clears", "when_all": {"true": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3", "E1", "E2", "E3", "E4", "F1", "F2", "F3", "F4"]}},
     {"name": "undecided", "means": "open"}

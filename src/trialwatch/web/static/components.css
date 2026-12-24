@@ -9,6 +9,8 @@ a:hover { text-decoration: underline; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
 h1 { font-size: var(--fs-lg); margin: 0 0 var(--sp-1); }
 h2 { font-size: var(--fs-md); margin: var(--sp-6) 0 10px; }
+/* what a link's #name goes to stays clear of the app header, which covers the top of the page */
+:target { scroll-margin-top: calc(var(--sp-6) * 3); }
 code, pre { background: var(--code); border-radius: var(--radius-sm); font: var(--fs-sm)/1.45 var(--font-mono); }
 code { padding: 1px 5px; }
 pre { padding: var(--sp-3); overflow-x: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }

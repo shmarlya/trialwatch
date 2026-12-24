@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components.html" import data_table %}
-{% from "macros.html" import label, part, when, outcome, found_answer, evidence_state, setup_select %}
+{% from "macros.html" import label, part, when, outcome, found_answer, evidence_state, item_answer, setup_select %}
 {% from "patient.html" import patient_sections %}
 {% block title %}{{ row.name }} · TrialWatch{% endblock %}
 {% block content %}
@@ -106,6 +106,36 @@
 </div>
 {% endif %}
 
+{% if items_judgement %}
+<h2 id="items">The 24 items of Annex IV</h2>
+<p class="small muted">EU law lists 24 items that a summary of trial results must contain. This is what the summary of this trial has,
+  as TrialWatch reads the list. An AI looked for each answer, and code checked that its quote is on the page.
+  <a href="/reports/items">All trials</a> · <a href="/trials/{{ row.id }}?run={{ items_judgement.run_id }}">how it was checked</a></p>
+{% if items_judgement.withdrawn_at %}<div class="alert">Withdrawn {{ when(items_judgement.withdrawn_at) }} by {{ who(items_judgement.withdrawn_by) }}: {{ items_judgement.withdrawn_note }}. Kept here as published.</div>{% endif %}
+<p class="verdict">{{ label(items_judgement.label) }} {% if items_judgement.label == "nobody took part" %}The summary says that nobody took part, so most items make no sense here and none is held against the trial.{% else %}{{ items_reported[0] }} of the {{ items_reported[1] }} items that apply are reported in full.{% endif %} <span class="small muted">Checked {{ when(items_judgement.started_at) }}</span></p>
+{% if items_judgement.label != "nobody took part" %}
+{% call data_table(class="stack items") %}
+  <tr><th>Item</th><th>What it asks</th><th>Answer</th><th data-sort="none">What we found</th></tr>
+  {% for item in items %}
+  <tr>
+    <td data-label="Item"><b>{{ item.code }}</b></td>
+    <td data-label="What it asks">{{ item.title }}</td>
+    <td data-label="Answer">{{ item_answer(item.answer) }}</td>
+    <td class="small" data-label="What we found">
+      {% for fact in item.lacking %}<div>{{ "Only in part" if fact.answer == "partly reported" else "Missing" }}: {{ fact.text }}</div>{% endfor %}
+      <details><summary>{{ item.facts | length }} question{% if item.facts | length != 1 %}s{% endif %} asked</summary>
+        <ul>{% for fact in item.facts %}<li>{{ fact.text }} {{ item_answer(fact.answer) }}
+          {% set found = fact.evidence %}
+          {% if found and found.found and found.quote %}<br>“{{ found.quote }}”{% if found.file_sha256 %} <a href="/files/{{ found.file_sha256.hex() }}?page={{ found.page_no }}&quote={{ found.quote | urlencode }}#p{{ found.page_no }}">page {{ found.page_no }} →</a>{% endif %}{% if fact.from_picture %} <span class="muted">(read from the page's picture)</span>{% endif %}{% if not found.verified %} <span class="muted">(this quote was not accepted)</span>{% endif %}{% endif %}
+          {% if found and found.note %}<br><span class="muted">{{ found.note }}</span>{% endif %}</li>{% endfor %}</ul>
+      </details>
+    </td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% endif %}
+{% endif %}
+
 <h2>{% if can("view.internal") %}Evidence check{% else %}Results reporting{% endif %}</h2>
 {% if not can("view.internal") %}<p class="small muted">What our check found. Each answer links to the page it quotes.</p>{% endif %}
 <div class="grid two">
@@ -114,7 +144,7 @@
     {% if judgements | length > 1 %}
     <div class="tabs">
       {% for other in judgements %}
-      <a href="/trials/{{ row.id }}?run={{ other.run_id }}" class="{% if other.run_id == judgement.run_id %}on{% endif %}">run {{ other.run_id }} · {{ other.label or "error" }}{% if other.withdrawn_at %} · withdrawn{% endif %}</a>
+      <a href="/trials/{{ row.id }}?run={{ other.run_id }}" class="{% if other.run_id == judgement.run_id %}on{% endif %}">run {{ other.run_id }}{% if other.requirements == items_requirements %} · 24 items{% endif %} · {{ other.label or "error" }}{% if other.withdrawn_at %} · withdrawn{% endif %}</a>
       {% endfor %}
     </div>
     {% endif %}

@@ -13,8 +13,9 @@ from fastapi.responses import HTMLResponse, Response
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
-from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex
+from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex, item_views, items_reported
 from trialwatch.db import core, overview
+from trialwatch.db import items as items_db
 from trialwatch.db import numbers as numbers_db
 from trialwatch.db import search as search_db
 from trialwatch.db.core import Identifier
@@ -28,6 +29,7 @@ from trialwatch.web.deps import (
     TEMPLATES,
     Requires,
     default_settings,
+    items_requirements,
     or_none,
     refresh_reports,
     running,
@@ -287,9 +289,18 @@ def trial_page(
             blocked = readiness.not_ready(conn, [trial_id], default_set.document_kinds)
         chosen = None
         for judgement in judgements:
+            # the 24 items have a section of their own; their run's trace is shown when asked for
+            if run is None and judgement.requirements == items_requirements():
+                continue
             if run is None or judgement.run_id == run:
                 chosen = judgement
                 break
+        items_judgement = newest_of_items(judgements)
+        items = []
+        if items_judgement is not None:
+            asked = items_db.asked_questions(conn, items_judgement.run_id, trial_id)
+            evidence = overview.run_questions(conn, items_judgement.run_id, trial_id)
+            items = item_views(requirement_sets.load(items_requirements()), items_judgement, asked, evidence)
         questions = []
         steps = []
         prompt_text = None
@@ -314,6 +325,10 @@ def trial_page(
         "documents": documents,
         "judgements": judgements,
         "judgement": chosen,
+        "items_judgement": items_judgement,
+        "items_requirements": items_requirements(),
+        "items": items,
+        "items_reported": items_reported(items),
         "questions": questions,
         "steps": steps,
         "step_titles": STEP_TITLES,
@@ -337,6 +352,14 @@ def trial_page(
         "patient": patient,
     }
     return TEMPLATES.TemplateResponse(request, "trial.html", context)
+
+
+def newest_of_items(judgements: list[overview.JudgementRow]) -> overview.JudgementRow | None:
+    """The trial's newest published judgement of the 24 items of Annex IV, if it has one."""
+    for judgement in judgements:
+        if judgement.requirements == items_requirements() and judgement.published:
+            return judgement
+    return None
 
 
 def transferable(transfers: list[overview.TransferRow]) -> list[overview.TransferRow]:

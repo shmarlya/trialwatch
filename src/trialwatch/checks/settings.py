@@ -28,6 +28,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODES = ("batch", "direct")
 # The setup a check uses unless another is chosen
 DEFAULT = "default"
+# The setup that asks for the 24 items of Annex IV; the weekly refresh runs it after the default one
+ITEMS = "annex-iv"
 # Every field a setup file must have, with its type
 FIELDS = {
     "description": str,

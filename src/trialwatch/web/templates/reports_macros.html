@@ -3,7 +3,7 @@
 {% from "macros.html" import label %}
 
 {% macro report_tabs(current) -%}
-{{ tabs([("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor")], current) }}
+{{ tabs([("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor"), ("/reports/items", "The 24 items")], current) }}
 {%- endmacro %}
 
 {# The share reported fully, as a figure, with what it rests on #}

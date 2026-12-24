@@ -18,6 +18,7 @@
       "key": "A1:protocol_number",
       "part": "A1",
       "question": "What is the sponsor's protocol number or code for the trial?",
+      "guidance": "The EU number counts only when the document itself calls it the protocol number. A title, a short name or the number of another trial is no protocol number: if there is nothing else, answer no.",
       "search": ["protocol", "number", "code", "study", "identifier"],
       "rule": "statement_present"
     },
@@ -40,7 +41,7 @@
       "key": "A3:scientific_contact",
       "part": "A3",
       "question": "Whom can scientists contact about the trial?",
-      "guidance": "A name, department or company together with an address, a phone number or an email address. One contact given for every purpose counts.",
+      "guidance": "A contact the document offers for questions: a name, department or company together with an address, a phone number or an email address. One contact given for every purpose counts. If there is only the address of the sponsor, or only the name of an investigator, answer no.",
       "search": ["scientific", "contact", "email", "telephone", "investigator"],
       "rule": "statement_present"
     },
@@ -48,7 +49,7 @@
       "key": "A3:public_contact",
       "part": "A3",
       "question": "Whom can the public contact about the trial?",
-      "guidance": "A name, department or company together with an address, a phone number or an email address. One contact given for every purpose counts.",
+      "guidance": "A contact the document offers for questions: a name, department or company together with an address, a phone number or an email address. One contact given for every purpose counts. If there is only the address of the sponsor, or only the name of an investigator, answer no.",
       "search": ["public", "contact", "email", "telephone", "information"],
       "rule": "statement_present"
     },
@@ -117,7 +118,7 @@
       "key": "A6:protection",
       "part": "A6",
       "question": "Which measures were taken to protect the participants?",
-      "guidance": "For example ethical approval, informed consent, good clinical practice, safety monitoring or rules for stopping.",
+      "guidance": "For example ethical approval, informed consent, good clinical practice, planned safety monitoring or rules for stopping. What was done for one participant with a side effect is not enough.",
       "search": ["protection", "ethics", "ethical", "consent", "safety", "Helsinki", "monitoring"],
       "rule": "statement_present"
     },
@@ -126,7 +127,7 @@
       "part": "A6",
       "optional": true,
       "question": "Which background treatment did the participants receive besides the products tested?",
-      "guidance": "A stated \"no\", \"none\" or \"not applicable\" for this counts.",
+      "guidance": "A stated \"no\", \"none\" or \"not applicable\" for this counts. If its field is empty or has only a dash, answer no.",
       "search": ["background", "therapy", "concomitant", "standard", "care"],
       "rule": "statement_present"
     },
@@ -134,6 +135,7 @@
       "key": "A6:statistical_methods",
       "part": "A6",
       "question": "Which statistical methods were used?",
+      "guidance": "For example a named test or model, how the number of participants was calculated, or a statement that the analysis was only descriptive or that there was none. How a single value such as a percentage was calculated is not enough.",
       "search": ["statistical", "methods", "analysis", "test", "model", "sample"],
       "rule": "statement_present"
     },
@@ -180,7 +182,7 @@
       "key": "B1:withdrawn",
       "part": "B1",
       "question": "How many participants withdrew or stopped early?",
-      "guidance": "A statement that nobody did counts.",
+      "guidance": "A statement that nobody did counts. When the document gives different numbers in different places, quote one of them and say so in note. Use partial_result when the number is only from before the end of the trial.",
       "search": ["withdrawn", "withdrew", "discontinued", "dropout", "lost", "completed"],
       "rule": "numeric_result"
     },
@@ -211,7 +213,7 @@
       "part": "B2",
       "optional": true,
       "question": "What happened in the period before participants were assigned to a group or treatment?",
-      "guidance": "For example a screening, run-in or wash-out period. A stated \"no\", \"none\" or \"not applicable\" for this counts.",
+      "guidance": "For example a screening, run-in or wash-out period, or tests before the first treatment. A stated \"no\", \"none\" or \"not applicable\" for this counts. A statement that nobody took part, or only how many did, does not: then answer no.",
       "search": ["screening", "run-in", "pre-assignment", "washout", "lead-in", "period", "baseline"],
       "rule": "statement_present"
     },
@@ -227,7 +229,7 @@
       "key": "C1",
       "part": "C1",
       "question": "How old were the participants, in numbers, in each group?",
-      "guidance": "A mean, a median, a range or numbers by age group. Not the ages the entry criteria allow. Use partial_result when there are several groups and the numbers are given only for all of them together.",
+      "guidance": "A mean, a median, a range or numbers by age group. Not the ages the entry criteria allow. Use partial_result when there are several groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
       "search": ["age", "years", "mean", "median", "baseline", "demographic"],
       "rule": "numeric_result"
     },
@@ -235,7 +237,7 @@
       "key": "C2",
       "part": "C2",
       "question": "How many women and how many men were in each group?",
-      "guidance": "Numbers or percentages. Use partial_result when there are several groups and the numbers are given only for all of them together.",
+      "guidance": "Numbers or percentages. Use partial_result when there are several groups and the numbers are given only for all of them together. Numbers for each group are enough without a total.",
       "search": ["gender", "sex", "female", "male", "women", "men", "baseline"],
       "rule": "numeric_result"
     },
@@ -271,7 +273,7 @@
       "for_each": "primary_endpoints",
       "search_from": "text",
       "question": "Registered primary end point {number}: \"{text}\". Quote the passage that gives this end point's result.",
-      "guidance": "The document may name the endpoint differently (shorter, translated, as an objective, or by the measure it uses): match it by meaning. Prefer the passage with its numeric result. If only part of a combined endpoint has data, quote what is there, use partial_result and say in note what is missing. If the stage of the trial this endpoint belongs to never started or enrolled nobody, quote that statement (not_conducted). If the document says why there is no result, quote that statement (not_analysed).",
+      "guidance": "The document may name the endpoint differently (shorter, translated, as an objective, or by the measure it uses): match it by meaning. Prefer the passage with its numeric result. If only part of a combined endpoint has data in the whole document, quote what is there, use partial_result and say in note what is missing; if the other parts have their data on other pages, it is numeric_result. If the stage of the trial this endpoint belongs to never started or enrolled nobody, quote that statement (not_conducted). If the document says why there is no result, quote that statement (not_analysed).",
       "rule": "numeric_result"
     },
     {
@@ -279,7 +281,7 @@
       "part": "D2",
       "only_with": "primary_endpoints",
       "question": "What do the statistical analyses of the primary end points show?",
-      "guidance": "For example a confidence interval, a p value or an estimated difference. A statement that no statistical analysis was done, or that the analysis was only descriptive, counts.",
+      "guidance": "For example a confidence interval, a p value or an estimated difference. A statement that no statistical analysis was done, or that the analysis was only descriptive, counts. How a value such as a percentage was calculated is not enough.",
       "search": ["statistical", "analysis", "confidence", "interval", "p-value", "difference", "primary"],
       "rule": "statement_present"
     },
@@ -289,14 +291,14 @@
       "for_each": "secondary_endpoints",
       "search_from": "text",
       "question": "Registered secondary end point {number}: \"{text}\". Quote the passage that gives this end point's result.",
-      "guidance": "The document may name the endpoint differently (shorter, translated, as an objective, or by the measure it uses): match it by meaning. Prefer the passage with its numeric result. If only part of a combined endpoint has data, quote what is there, use partial_result and say in note what is missing. If the stage of the trial this endpoint belongs to never started or enrolled nobody, quote that statement (not_conducted). If the document says why there is no result, quote that statement (not_analysed).",
+      "guidance": "The document may name the endpoint differently (shorter, translated, as an objective, or by the measure it uses): match it by meaning. Prefer the passage with its numeric result. If only part of a combined endpoint has data in the whole document, quote what is there, use partial_result and say in note what is missing; if the other parts have their data on other pages, it is numeric_result. If the stage of the trial this endpoint belongs to never started or enrolled nobody, quote that statement (not_conducted). If the document says why there is no result, quote that statement (not_analysed).",
       "rule": "numeric_result"
     },
     {
       "key": "E1:method",
       "part": "E1",
       "question": "How were side effects (adverse events) recorded or assessed?",
-      "guidance": "For example how they were asked for, how they were graded, or which dictionary (such as MedDRA) was used.",
+      "guidance": "For example how they were asked for, how they were graded, or which dictionary (such as MedDRA) was used. A remark that the way they were assessed may be biased is not enough.",
       "search": ["adverse", "events", "assessment", "MedDRA", "collected", "reported", "dictionary", "safety"],
       "rule": "statement_present"
     },
@@ -304,6 +306,7 @@
       "key": "E1:period",
       "part": "E1",
       "question": "Over which period were side effects (adverse events) recorded?",
+      "guidance": "For example from the first dose to 30 days after the last one, or the days or visits at which they were recorded. \"During the trial\" alone is not enough.",
       "search": ["adverse", "events", "period", "timeframe", "until", "days", "after", "last", "dose"],
       "rule": "statement_present"
     },
@@ -311,7 +314,7 @@
       "key": "E2",
       "part": "E2",
       "question": "In which groups were side effects counted, and how many people were in each group?",
-      "guidance": "The number of people whose side effects were counted, by group; for a trial with one group, that group's number.",
+      "guidance": "The number of people whose side effects were counted, by group; for a trial with one group, that group's number. The sizes of the trial's groups are enough when the document reports side effects and gives no other numbers for them.",
       "search": ["adverse", "safety", "population", "arm", "group", "exposed", "subjects"],
       "rule": "numeric_result"
     },
@@ -351,7 +354,7 @@
       "key": "F3",
       "part": "F3",
       "question": "What are the limits of these results?",
-      "guidance": "Sources of bias or imprecision, or other reasons to read the results with care. A stated \"no\", \"none\" or \"not applicable\" for this counts.",
+      "guidance": "Sources of bias or imprecision, or other reasons to read the results with care, which the document itself calls a limit or a reason for care. How the trial was done (open, small, ended early) is not enough by itself. A stated \"no\", \"none\" or \"not applicable\" for this counts.",
       "search": ["limitation", "limitations", "caveats", "bias", "imprecision", "small", "early"],
       "rule": "statement_present"
     },

@@ -356,7 +356,7 @@ def _ask_with_text(conn: psycopg.Connection, client: MessagesClient, settings: S
     # widening: questions not settled from retrieved pages are asked again with every page
     # an answer that the result is missing, or only partly there, may be overturned by a page retrieval missed
     retry = questions_to_widen(questions, call_answers, whole_first,
-                               requirement_set.not_reported_kinds | requirement_set.open_kinds)
+                               requirement_set.not_reported_kinds | requirement_set.left_out_kinds)
     widened_keys = set()
     fits = total_text_length(pages) <= settings.max_text_chars
     widened_pages = pages
@@ -621,14 +621,14 @@ def _verify(questions: list[Question], answers: dict, pages: list[Page], trace: 
 
 def _still_open(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Evidence]
                 ) -> list[Question]:
-    """The questions the rules leave undecided and a second look may settle: not one whose verified answer
-    leaves it to a person whatever the page looks like (an open kind, e.g. a stage that never started)."""
+    """The questions the rules leave undecided and a second look may settle: not one its verified answer
+    takes out of the judgement (e.g. the result of a stage that never started)."""
     still_open = []
     for question in questions:
         item = evidence.get(question.key)
         if requirements.settle_question(requirement_set, question, item, {}) is not None:
             continue
-        if item is not None and item.verified and item.kind in requirement_set.open_kinds:
+        if requirements.is_left_out(requirement_set, question, item):
             continue
         still_open.append(question)
     return still_open

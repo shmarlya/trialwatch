@@ -563,22 +563,22 @@ def test_a_requirement_set_the_rules_would_misread_is_refused(tmp_path, monkeypa
         requirements.load("unknown-count")
     unknown_kind = json.loads(SET.text)
     unknown_kind["name"] = "unknown-kind"
-    unknown_kind["open_kinds"] = ["not_conductd"]
+    unknown_kind["left_out_kinds"] = ["not_conductd"]
     write_set(tmp_path, "unknown-kind", unknown_kind)
-    with pytest.raises(ValueError, match="open_kinds names an unknown kind 'not_conductd'"):
+    with pytest.raises(ValueError, match="left_out_kinds names an unknown kind 'not_conductd'"):
         requirements.load("unknown-kind")
     both = json.loads(SET.text)
     both["name"] = "both"
-    both["open_kinds"] = ["not_analysed"]
+    both["left_out_kinds"] = ["not_analysed"]
     write_set(tmp_path, "both", both)
-    with pytest.raises(ValueError, match="not_analysed can't mean both not reported and open"):
+    with pytest.raises(ValueError, match="not_analysed can't mean both not reported and left out"):
         requirements.load("both")
-    reported_and_open = json.loads(SET.text)
-    reported_and_open["name"] = "reported-and-open"
-    reported_and_open["open_kinds"] = ["partial_result"]
-    write_set(tmp_path, "reported-and-open", reported_and_open)
-    with pytest.raises(ValueError, match="partial_result can't mean both reported and open"):
-        requirements.load("reported-and-open")
+    reported_and_left_out = json.loads(SET.text)
+    reported_and_left_out["name"] = "reported-and-left-out"
+    reported_and_left_out["left_out_kinds"] = ["partial_result"]
+    write_set(tmp_path, "reported-and-left-out", reported_and_left_out)
+    with pytest.raises(ValueError, match="partial_result can't mean both reported and left out"):
+        requirements.load("reported-and-left-out")
 
 
 def test_a_quote_on_a_page_next_to_the_cited_one_verifies_and_names_that_page():
@@ -597,18 +597,29 @@ def test_a_quote_on_a_page_next_to_the_cited_one_verifies_and_names_that_page():
     assert not too_far.verified and too_far.page is None
 
 
-def test_a_result_that_could_not_exist_is_left_to_a_person():
-    """A stage of the trial that never enrolled anyone has no result to report: neither an accusation nor
-    clearing the trial."""
-    assert SET.open_kinds == {"not_conducted"}
+def test_a_result_that_could_not_exist_is_left_out():
+    """A stage of the trial that never enrolled anyone has no result to report: its endpoint counts neither
+    for nor against the trial, so the others decide."""
+    assert SET.left_out_kinds == {"not_conducted"}
     questions = requirements.questions_for(SET, REGISTERED)
     evidence = {"participants": _evidence("participants", quote="24 participants"),
                 "cancelled": _evidence("cancelled", found=False, verified=False),
                 "endpoint:11": _evidence("endpoint:11", quote="52.1 hours"),
                 "endpoint:12": _evidence("endpoint:12", kind="not_conducted", quote="No subjects entered Part B")}
     judged, trace = requirements.judge(SET, questions, evidence)
+    assert judged["parts"]["outcomes"] is True and judged["label"] == "full"
+    assert trace["endpoint:12"] == {"value": None, "rule": "verified not_conducted: left out"}
+
+    # the other endpoint's missing result still counts
+    evidence["endpoint:11"] = _evidence("endpoint:11", kind="not_analysed", quote="was not analysed")
+    judged, trace = requirements.judge(SET, questions, evidence)
+    assert judged["parts"]["outcomes"] is False and judged["label"] == "not full"
+
+    # no endpoint left: nothing to clear the trial with
+    evidence["endpoint:11"] = _evidence("endpoint:11", kind="not_conducted", quote="No subjects entered Part A")
+    judged, trace = requirements.judge(SET, questions, evidence)
     assert judged["parts"]["outcomes"] is None and judged["label"] == "undecided"
-    assert trace["endpoint:12"] == {"value": None, "rule": "verified not_conducted: left for a person"}
+    assert trace["outcomes"] == {"value": None, "rule": "every requirement left out"}
 
 
 def test_a_partial_result_counts_as_reported():
@@ -627,7 +638,7 @@ def test_a_partial_result_counts_as_reported():
              "cancelled": {"found": "no", "kind": "other"},
              "endpoint:11": {"found": "yes", "kind": "not_conducted"},
              "endpoint:12": {"found": "yes", "kind": "partial_result"}}
-    retry = ev.questions_to_widen(questions, first, False, SET.not_reported_kinds | SET.open_kinds)
+    retry = ev.questions_to_widen(questions, first, False, SET.not_reported_kinds | SET.left_out_kinds)
     assert [question.key for question in retry] == ["cancelled", "endpoint:11"]
 
 
@@ -1191,15 +1202,15 @@ def test_a_check_again_with_nothing_changed_asks_nothing_and_confirms_its_judgem
 
 
 def test_other_rules_judge_the_recorded_answers_again_without_asking_the_model(conn):
-    """A change in how answers are judged (here: not_analysed left open instead of "not reported") gives
+    """A change in how answers are judged (here: not_analysed left out instead of "not reported") gives
     a new judgement from the same answers, at no cost."""
     trial = seed(conn)
     ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
-    open_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
-                                     open_kinds=SET.open_kinds | {"not_analysed"})
+    other_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
+                                      left_out_kinds=SET.left_out_kinds | {"not_analysed"})
     again = FakeClient()
-    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=open_rules, reuse=True)
-    assert again.requests == [] and rejudged.labels == {"undecided": 1} and rejudged.confirmed == 0
+    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=other_rules, reuse=True)
+    assert again.requests == [] and rejudged.labels == {"full": 1} and rejudged.confirmed == 0
     assert judgement_rows(conn, trial) == 2
 
 

@@ -4,7 +4,10 @@ A requirement set is a JSON file in src/trialwatch/checks/requirement_sets/. It 
 kinds to read and lists requirements. A requirement is one question, or one per item of the trial's
 registered information (e.g. one per primary endpoint: "for_each": "primary_endpoints", with the
 item's fields in its key and question templates). Each requirement names a rule type from the small
-vocabulary below and the part of the judgement it counts towards. Parts combine into a label.
+vocabulary below and the part of the judgement it counts towards. Parts combine into a label. A question
+about something a trial may not have is "optional", and one that only makes sense with a registered item
+is asked "only_with" it. A set whose parts are items a document must contain ("item_answers") gets one of
+ITEM_ANSWERS for each part, instead of yes or no.
 
 The code knows no registry, regulation or document type: those are in the files. The rule
 vocabulary is generic:
@@ -16,8 +19,9 @@ vocabulary is generic:
 - statement_present: a verified quote;
 - numeric_result: a verified quote of kind numeric_result, or of a kind the set counts as reported
   (reported_kinds, e.g. a partial result: data for some of an endpoint's components); a verified quote of a "not reported" kind
-  (the set's not_reported_kinds) seen in the whole document means not reported; one of an "open" kind
-  (open_kinds, e.g. a result of a stage of the trial that never started) leaves it to a person.
+  (the set's not_reported_kinds) seen in the whole document means not reported; one of a
+  "left out" kind (left_out_kinds, e.g. a result of a stage of the trial that never started) takes the question
+  out of the judgement: it counts neither for nor against the trial.
 
 For every rule, "not found" means not reported only when the model read the whole document (every
 page, each with readable text); otherwise it is undecided, for a person, never a guess. The model
@@ -32,9 +36,17 @@ from importlib.resources import files
 from typing import Any
 
 RULE_TYPES = ("count_stated", "statement_present", "numeric_result")
+# What a part is, in a set with item_answers. Partly reported: something the item asks for is missing, not
+# all of it. Not applicable: only optional questions, and the document has nothing on them
+REPORTED = "reported"
+PARTLY_REPORTED = "partly reported"
+MISSING = "missing"
+NOT_APPLICABLE = "not applicable"
+UNDECIDED = "undecided"
+ITEM_ANSWERS = (REPORTED, PARTLY_REPORTED, MISSING, NOT_APPLICABLE, UNDECIDED)
 # What a quote is evidence of (the model's answer, checks/ask.py). Requirement sets say which of these
 # besides numeric_result count as reported (reported_kinds), which mean "not reported"
-# (not_reported_kinds) and which leave a question open for a person (open_kinds):
+# (not_reported_kinds) and which leave a question out of the judgement (left_out_kinds):
 # not_conducted is a result that could not exist, e.g. of a stage of the trial that never started;
 # partial_result gives data for some of an endpoint's components only.
 KINDS = ("numeric_result", "narrative_only", "chart_only", "redacted", "not_analysed", "not_conducted",
@@ -54,6 +66,10 @@ class Requirement:
     # whose text is searched for
     for_each: str | None = None
     search_from: str | None = None
+    # asked only when this list of the registered information has an item
+    only_with: str | None = None
+    # about something a trial may not have: nothing found is not applicable, never missing
+    optional: bool = False
 
 
 # What a label means next to a gold label (gold/datasets.py): the results are not reported in full (an
@@ -93,12 +109,14 @@ class RequirementSet:
     not_reported_kinds: frozenset[str]
     # kinds besides numeric_result that settle a numeric_result question as reported
     reported_kinds: frozenset[str]
-    # kinds that leave a numeric_result question undecided, for a person: neither reported nor missing
-    open_kinds: frozenset[str]
+    # kinds that leave a numeric_result question out: it counts neither for nor against the trial
+    left_out_kinds: frozenset[str]
     requirements: tuple[Requirement, ...]
     parts: dict
     inferences: tuple[dict, ...]
     labels: tuple[LabelRule, ...]
+    # each part is an item of the document, answered with one of ITEM_ANSWERS instead of yes or no
+    item_answers: bool
     # the file as read, and its sha256: stored with every run that uses it
     text: str
     sha256: bytes
@@ -116,6 +134,8 @@ class Question:
     search: tuple[str, ...] = ()
     # the registered item the question is about (e.g. the endpoint's text), if any
     item_text: str | None = None
+    # about something a trial may not have (Requirement.optional)
+    optional: bool = False
 
 
 def set_names() -> list[str]:
@@ -147,7 +167,8 @@ def load(name: str) -> RequirementSet:
         requirements.append(Requirement(
             key=entry["key"], part=entry["part"], question=entry["question"], rule=entry["rule"],
             guidance=entry.get("guidance", ""), search=tuple(search), for_each=entry.get("for_each"),
-            search_from=entry.get("search_from"),
+            search_from=entry.get("search_from"), only_with=entry.get("only_with"),
+            optional=entry.get("optional", False),
         ))
     _check_set(name, data, requirements)
     inferences = []
@@ -170,10 +191,12 @@ def load(name: str) -> RequirementSet:
                                 true=tuple(condition.get("true", [])), false=tuple(condition.get("false", []))))
     return RequirementSet(
         name=data["name"], title=data["title"], description=data["description"], document_kinds=tuple(kinds),
-        not_reported_kinds=frozenset(data["not_reported_kinds"]), open_kinds=frozenset(data.get("open_kinds", [])),
+        not_reported_kinds=frozenset(data["not_reported_kinds"]),
+        left_out_kinds=frozenset(data.get("left_out_kinds", [])),
         reported_kinds=frozenset(data.get("reported_kinds", [])),
         requirements=tuple(requirements),
-        parts=data["parts"], inferences=tuple(inferences), labels=tuple(labels), text=text,
+        parts=data["parts"], inferences=tuple(inferences), labels=tuple(labels),
+        item_answers=data.get("item_answers", False), text=text,
         sha256=hashlib.sha256(text.encode()).digest(),
     )
 
@@ -182,7 +205,7 @@ def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
     """ValueError for what the rules would otherwise ignore silently: a set named unlike its file (runs
     and gold datasets find it by name), a way of combining a part's questions other than "all" (the
     only one the rules apply), a part or requirement a label condition or inference names that
-    doesn't exist, and an answer kind that doesn't exist or would mean both not reported and open."""
+    doesn't exist, and an answer kind that doesn't exist or would mean two things."""
     if data["name"] != name:
         raise ValueError(f"{name}.json says its name is {data['name']!r}: a set's name is its file's name")
     for part, settings in data["parts"].items():
@@ -190,7 +213,7 @@ def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
         if combine != "all":
             raise ValueError(f"{name}: part {part!r} combines its questions by {combine!r}; only 'all' is supported")
     _check_labels(name, data)
-    meanings = {"reported_kinds": "reported", "not_reported_kinds": "not reported", "open_kinds": "open"}
+    meanings = {"reported_kinds": "reported", "not_reported_kinds": "not reported", "left_out_kinds": "left out"}
     for field_name in meanings:
         for kind in data.get(field_name, []):
             if kind not in KINDS:
@@ -213,6 +236,8 @@ def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
             raise ValueError(f"{name}: inference names an unknown part {inference['part']!r}")
         if inference["count_requirement"] not in fixed_keys:
             raise ValueError(f"{name}: inference names an unknown requirement {inference['count_requirement']!r}")
+    if data.get("item_answers", False) and data.get("inferences", []):
+        raise ValueError(f"{name}: a set with item_answers can't have inferences: they settle a yes or no")
 
 
 # --- questions ---------------------------------------------------------------------------------
@@ -233,23 +258,31 @@ def _item_order(item: dict) -> tuple[int, str]:
     return (number, str(item.get("id")))
 
 
+def _registered_items(registered: dict, listed_as: str) -> list[dict]:
+    """One list of the trial's registered information, e.g. its primary endpoints, in their order."""
+    items = registered.get(listed_as)
+    if not isinstance(items, list):
+        return []
+    usable = []
+    for item in items:
+        if isinstance(item, dict):
+            usable.append(item)
+    return sorted(usable, key=_item_order)
+
+
 def questions_for(requirement_set: RequirementSet, registered: dict) -> list[Question]:
-    """The questions for one trial: each fixed requirement once, each one-per-item requirement once
-    for every item of the trial's registered information (e.g. every primary endpoint)."""
+    """The questions for one trial: each fixed requirement once (one that is asked only with a registered
+    item, when the trial has such an item), each one-per-item requirement once for every item of the
+    trial's registered information (e.g. every primary endpoint)."""
     questions = []
     for requirement in requirement_set.requirements:
+        if requirement.only_with is not None and not _registered_items(registered, requirement.only_with):
+            continue
         if requirement.for_each is None:
             questions.append(Question(requirement.key, requirement.part, requirement.question, requirement.rule,
-                                      requirement.guidance, requirement.search))
+                                      requirement.guidance, requirement.search, optional=requirement.optional))
             continue
-        items = registered.get(requirement.for_each)
-        if not isinstance(items, list):
-            continue
-        usable = []
-        for item in items:
-            if isinstance(item, dict):
-                usable.append(item)
-        for item in sorted(usable, key=_item_order):
+        for item in _registered_items(registered, requirement.for_each):
             # collapse the registry's line breaks and repeated spaces into single spaces
             cleaned = {}
             for name, value in item.items():
@@ -262,7 +295,8 @@ def questions_for(requirement_set: RequirementSet, registered: dict) -> list[Que
                 item_text = cleaned.get(requirement.search_from)
             questions.append(Question(_filled(requirement.key, cleaned), requirement.part,
                                       _filled(requirement.question, cleaned), requirement.rule,
-                                      _filled(requirement.guidance, cleaned), requirement.search, item_text))
+                                      _filled(requirement.guidance, cleaned), requirement.search, item_text,
+                                      requirement.optional))
     return questions
 
 
@@ -425,6 +459,14 @@ def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> b
     return value
 
 
+def is_left_out(requirement_set: RequirementSet, question: Question, item: Any) -> bool:
+    """Whether a question's verified answer takes it out of the judgement: a result that could not exist,
+    e.g. of a stage of the trial that never started, is neither reported nor missing."""
+    if item is None or not item.found or not item.verified:
+        return False
+    return question.rule == "numeric_result" and item.kind in requirement_set.left_out_kinds
+
+
 def settle_question(requirement_set: RequirementSet, question: Question, item: Any,
                     trace: dict[str, dict]) -> bool | None:
     """The value of one question under its rule. `item` is its evidence (found: True, False or None
@@ -453,9 +495,8 @@ def _settled_by_rule(requirement_set: RequirementSet, question: Question, item: 
         if item.kind in requirement_set.reported_kinds:
             # e.g. a partial result: some of the endpoint's components have data, as reviewers count it
             return settle(trace, key, True, f"verified {item.kind}: counted as reported")
-        if item.kind in requirement_set.open_kinds:
-            # e.g. a result that could not exist: neither reported nor missing, for a person
-            return settle(trace, key, None, f"verified {item.kind}: left for a person")
+        if is_left_out(requirement_set, question, item):
+            return settle(trace, key, None, f"verified {item.kind}: left out")
         if item.kind in requirement_set.not_reported_kinds:
             # the numeric result may be on a page the model was not shown (a retrieval miss)
             if item.whole:
@@ -468,6 +509,8 @@ def _settled_by_rule(requirement_set: RequirementSet, question: Question, item: 
     if item.found:
         return settle(trace, key, None, item.rejected)
     # "not found" only means "not reported" if the model read every page (else a retrieval miss)
+    if item.whole and question.optional:
+        return settle(trace, key, True, "not applicable: nothing found in the whole document")
     if item.whole:
         return settle(trace, key, False, "not found in the whole document")
     return settle(trace, key, None, "not found in the retrieved pages")
@@ -484,6 +527,41 @@ def _combined(values: list[bool | None], empty_rule: str) -> tuple[bool | None, 
         if value is not True:
             return None, "a requirement is undecided"
     return True, "every requirement reported"
+
+
+def _answer_to(value: bool | None, item: Any) -> str:
+    """What a question of a set with item_answers comes to, from its value and evidence."""
+    if value is None:
+        return UNDECIDED
+    if value is False:
+        if item.verified and item.kind == "partial_result":
+            return PARTLY_REPORTED
+        return MISSING
+    if item.found:
+        return REPORTED
+    # an optional question, with nothing found
+    return NOT_APPLICABLE
+
+
+def _item_answer(answers: list[str], optional: bool) -> str:
+    """What a part of a set with item_answers comes to, from its questions' answers; `optional`: a trial may
+    have none of what it asks about (e.g. no secondary endpoint)."""
+    if not answers and not optional:
+        return UNDECIDED
+    asked_of_it = []
+    for answer in answers:
+        if answer != NOT_APPLICABLE:
+            asked_of_it.append(answer)
+    if not asked_of_it:
+        return NOT_APPLICABLE
+    if asked_of_it.count(MISSING) == len(asked_of_it):
+        return MISSING
+    for answer in (PARTLY_REPORTED, MISSING):
+        if answer in asked_of_it:
+            return PARTLY_REPORTED
+    if UNDECIDED in asked_of_it:
+        return UNDECIDED
+    return REPORTED
 
 
 def _check_labels(name: str, data: dict) -> None:
@@ -550,14 +628,21 @@ def label_for(requirement_set: RequirementSet, parts: dict[str, bool | None]) ->
 def judge(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Any]
           ) -> tuple[dict, dict]:
     """(parts and label, trace) for one trial: each question under its rule, parts combined, the
-    set's inferences applied, then the label."""
+    set's inferences applied, then the label. In a set with item_answers a part is one of ITEM_ANSWERS."""
     trace: dict[str, dict] = {}
     values_by_part: dict[str, list] = {}
+    answers_by_part: dict[str, list[str]] = {}
     for part in requirement_set.parts:
         values_by_part[part] = []
+        answers_by_part[part] = []
     for question in questions:
-        value = settle_question(requirement_set, question, evidence.get(question.key), trace)
+        item = evidence.get(question.key)
+        value = settle_question(requirement_set, question, item, trace)
+        if is_left_out(requirement_set, question, item):
+            answers_by_part[question.part].append(NOT_APPLICABLE)
+            continue
         values_by_part[question.part].append(value)
+        answers_by_part[question.part].append(_answer_to(value, item))
     parts: dict[str, bool | None] = {}
     for part, settings in requirement_set.parts.items():
         values = values_by_part[part]
@@ -565,12 +650,24 @@ def judge(requirement_set: RequirementSet, questions: list[Question], evidence: 
         if len(values) == 1 and part in trace:
             parts[part] = values[0]
             continue
-        value, rule = _combined(values, settings.get("empty", "no answer"))
-        parts[part] = settle(trace, part, value, rule)
+        empty_rule = settings.get("empty", "no answer")
+        if answers_by_part[part]:
+            empty_rule = "every requirement left out"
+        value, rule = _combined(values, empty_rule)
+        item_answer = _item_answer(answers_by_part[part], settings.get("optional", False))
+        if requirement_set.item_answers and item_answer == NOT_APPLICABLE:
+            # nothing the trial could report, so nothing is missing
+            value = True
+        parts[part] = settle(trace, _part_key(part, questions), value, rule)
     for inference in requirement_set.inferences:
         if inference["type"] == "nobody_enrolled_contradicted_by_count":
             _nobody_enrolled_contradicted(inference, parts, evidence, trace, questions)
     label = label_for(requirement_set, parts)
+    if requirement_set.item_answers:
+        item_answers = {}
+        for part, settings in requirement_set.parts.items():
+            item_answers[part] = _item_answer(answers_by_part[part], settings.get("optional", False))
+        return {"parts": item_answers, "label": label}, trace
     return {"parts": parts, "label": label}, trace
 
 

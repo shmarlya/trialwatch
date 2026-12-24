@@ -436,7 +436,9 @@ from the Actions tab and cost API money; they need the `ANTHROPIC_API_KEY` repos
   (`evals/baselines/gold-short.json`) in items disagreeing with the gold label and in items decided, no item
   "not full" in one of the three runs and "full" in another (items moving between a label and "undecided" are
   listed, not gated), at most 10% not compared. To try a setup out, start it with `config` and `repeat` 1: one
-  run costs a third, but can't show which items move between runs.
+  run costs a third, but can't show which items move between runs. `sample` names another list of items, and
+  `unscored` is for a setup the reviewers gave no labels for (`evals/annex-iv-10.txt` with `annex-iv`): nothing
+  is compared or gated, and the answers are in the run's artifact to be read by a person.
 
 **Measures.** A false accusation (ours not full, theirs full) is **clear** when no reviewer's own reading of the
 item (their parts, under the requirement set's label rules) was an accusation, and **contested** when at least

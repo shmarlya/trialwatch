@@ -66,10 +66,21 @@ flowchart TB
   whose condition on the parts holds (`when_any`, `when_all`; the last has none), each saying what it means next
   to a gold label (`accusation`, `clears` or `open`). Answer kinds besides `numeric_result` count as reported
   (`reported_kinds`: `partial_result`, data for some of an endpoint's components, as the gold reviewers count
-  it), mean "not reported" (`not_reported_kinds`) or leave the question to a person (`open_kinds`:
-  `not_conducted`, a result of a stage of the trial that never started or enrolled nobody, is neither reported
-  nor missing). The last two are asked again with every page when first seen on retrieved pages. Gold scoring reads those meanings, so a set with other
-  labels is scored the same way. The web interface's Requirements page shows every set.
+  it), mean "not reported" (`not_reported_kinds`) or take the question out of the judgement (`left_out_kinds`:
+  `not_conducted`, a result of a stage of the trial that never started or enrolled nobody, counts neither for nor
+  against the trial; with no endpoint left, the trial is undecided). The last two are asked again with every page
+  when first seen on retrieved pages. Gold scoring reads the labels' meanings, so a set with other labels is
+  scored the same way. The web interface's Requirements page shows every set.
+- **The 24 items of Annex IV.** `requirement_sets/annex-iv.json` (setup `annex-iv`) asks a results summary for
+  each of the 24 items that Annex IV of the Clinical Trials Regulation lists. Each item is a part, so the set has
+  `item_answers`: a part is `reported`, `partly reported` (something the item asks for is missing, not all of
+  it), `missing`, `not applicable` or `undecided`, and the trial is `complete`, `incomplete` or `undecided`. An
+  item that asks for several facts has a question for each. A question about something a trial may not have (a
+  period before the assignment to a group, other baseline characteristics, background treatment) is `optional`:
+  nothing found in the whole document is not applicable. The secondary endpoints are asked about one by one, and
+  only when the trial registered some (`only_with`). Annex IV says little about what each item needs, so the
+  questions are our reading of it; no reviewer's answers exist for most of them. It is tried out with the short
+  evaluation (`docs/sources-and-gold.md`) and no job runs it yet.
 - **System prompt.** `src/trialwatch/checks/prompts/evidence.md`. It names no registry, document type or
   regulation; the trial, its documents and the questions are given per call from data, each fenced in tags. Text
   in a PDF that looks like one of those tags (`<page`, `</document`) has its `<` replaced, so a document can't end

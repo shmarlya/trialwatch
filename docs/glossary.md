@@ -138,6 +138,7 @@ See [checks](checks.md).
 |---|---|
 | **Evidence-based judgement** | The evidence check: questions from a requirement set, pages from every current document of the kinds it reads, the model only finds and quotes evidence, code checks every quote, and the set's rules decide. What they can't settle is undecided, never a guess. |
 | **Requirement set** | What a trial must report and how "enough" is decided, as a data file (ADR-004; first: `eu-ctr-results.json`). |
+| **Annex IV items** | The 24 things a results summary must contain (Regulation (EU) No 536/2014, Annex IV, A1 to F4), asked by `annex-iv.json`; each is reported, partly reported, missing, not applicable or undecided. |
 | **Setup** | A named way of running the evidence check (`checks/configs/`): model, effort, prompt, requirement set, method, retrieval settings. |
 | **Check method** | How documents reach the model: `text` (page text, searched per question) or `files` (each PDF whole). |
 | **System prompt** | The fixed instructions sent with every call of the check (`checks/prompts/evidence.md`); not versioned, but every run stores the exact text with its sha256. |

@@ -37,6 +37,9 @@ from trialwatch.db import costs as costs_db
 ANTHROPIC_API = "https://api.anthropic.com"
 # The SDK tries an overloaded or timed-out call again this many times before it is an error
 MAX_RETRIES = 4
+# How long a direct call may take. Given here, the SDK also lets a call that is not streamed ask for the
+# long answers of a check with many questions (above about 21,000 tokens it refuses with its own default)
+TIMEOUT = anthropic.Timeout(15 * 60, connect=5.0)
 # On a safety refusal the API can re-run the request on the model Anthropic recommends
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Errors that are the same for every call (no or bad credentials): whatever runs the calls stops
@@ -57,7 +60,7 @@ class MessagesClient(Protocol):
 
 def client() -> anthropic.Anthropic:
     """The SDK client; it reads ANTHROPIC_API_KEY from the environment."""
-    return anthropic.Anthropic(base_url=ANTHROPIC_API, max_retries=MAX_RETRIES)
+    return anthropic.Anthropic(base_url=ANTHROPIC_API, max_retries=MAX_RETRIES, timeout=TIMEOUT)
 
 
 def uses_fallbacks(model: str, fallbacks: bool) -> bool:

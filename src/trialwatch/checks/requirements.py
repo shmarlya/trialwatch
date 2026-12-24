@@ -414,6 +414,11 @@ def counts_of_people(item: Any) -> list[int]:
     return numbers
 
 
+# Added to the rule of an answer whose words the page's text lacks, and both the model and OCR read from its
+# picture (checks/second_try.py)
+FROM_PICTURE = ", read from the page's picture"
+
+
 def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> bool | None:
     """Record in the trace which rule gave `key` its value, and return the value."""
     trace[key] = {"value": value, "rule": rule}
@@ -423,7 +428,16 @@ def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> b
 def settle_question(requirement_set: RequirementSet, question: Question, item: Any,
                     trace: dict[str, dict]) -> bool | None:
     """The value of one question under its rule. `item` is its evidence (found: True, False or None
-    for "I don't know"; verified, kind, quote, around, whole) or None when the model gave no answer."""
+    for "I don't know"; verified, kind, quote, around, whole, from_picture) or None when the model gave no
+    answer."""
+    value = _settled_by_rule(requirement_set, question, item, trace)
+    if item is not None and item.from_picture:
+        trace[question.key]["rule"] += FROM_PICTURE
+    return value
+
+
+def _settled_by_rule(requirement_set: RequirementSet, question: Question, item: Any,
+                     trace: dict[str, dict]) -> bool | None:
     key = question.key
     if item is None:
         return settle(trace, key, None, "no answer")

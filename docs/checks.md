@@ -42,7 +42,9 @@ flowchart TB
     model_call --> verify["Verify quotes<br>on or near the cited page, as whole words"]
     verify --> widen{"answered from<br>retrieved pages only?"}
     widen -- "unanswered, or not reported" --> again["Ask again with every page"] --> verify
-    widen -- "settled" --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
+    widen -- "settled" --> second{"undecided<br>by the rules?"}
+    second -- "yes, once" --> pictures["Second try<br>only the open questions, with up to 30 pages<br>of the PDF itself"] --> verify
+    second -- "no" --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
     rules --> judgement["Judgement<br>full · not full · undecided,<br>with its trace"]
     judgement --> published["Published with its gold agreement"]
 ```
@@ -96,11 +98,16 @@ flowchart TB
   broken across lines), as long as the quote starts and ends on the page's word edges. A quote found not on the
   cited page but up to 2 pages from it in the same document counts, and the evidence names the page it is on (the
   verification trace keeps the cited one as `cited_page`).
-  A shorter quote counts only when it is numbers alone with at least 3 digits (the result cell of a table,
-  "72.8 74.2") for a registered endpoint: the numbers must occur exactly once on the cited page, as whole
-  numbers, with at least half of the endpoint's words (of 4 letters or more) above them on that page or the one
+  A result the model copied with a few words changed ("95% CI" for "95% confidence interval (CI)") counts when
+  its numbers, at least 3, stand on the cited page in the same order with no other number between them, among at
+  least 90% of its words.
+  A shorter quote counts only when it is the result cell of a table with at least 3 digits ("72.8 74.2",
+  "DCR 80.0%") for a registered endpoint: it must occur exactly once on the cited page, as whole words and
+  numbers, with at least half of the endpoint's words (of 4 letters or more) above it on that page or the one
   before, and no other endpoint of the trial fitting that text better. A quote that is not accepted says why:
-  it is not on the page, too short, or numbers not tied to the endpoint.
+  it is not on the page, or too short and not tied to the endpoint.
+  A participant count may leave out the people it counts ("Belgium: 36") when the page names them right before or
+  after it ("Number of subjects enrolled").
   A page counts as read only if its text holds at least 200 letters: on a scanned page "not found"
   can't mean "not reported". OCR reads what the text layer lacks ([Sources](sources-and-gold.md#trials-identity-and-documents)):
   - a picture page (a scan, a results table saved as an image, a chart) is read whole;
@@ -119,6 +126,14 @@ flowchart TB
   best pages per question and their neighbours, up to `widen_max_chars` of text: a result found there counts,
   "not found" there is still not the whole document. What the rules still can't settle is **undecided**, never
   a guess.
+- **Second try, with the PDF pages.** Before a question is left undecided, it is asked once more with the pages
+  themselves, cut out of the PDF (`checks/second_try.py`, setup value `second_try_pages`: 30 by default, 0 for
+  none), so the model also sees tables whose text came out in pieces, charts and blacked-out results. A trial of
+  up to 30 pages is sent whole; of a longer one, the page its first answer cited with its neighbours, then the
+  best pages of the search. A quote is checked against the page's text as always; when the text lacks it, OCR
+  reads the page's picture, and a quote both the model and OCR read counts, marked "read from the page's picture".
+  When one look found a passage and the other none, or the call fails, the first answer stays. "Not found" means
+  "not reported" only when every page of the trial was sent. It is asked in a batch of its own.
 - **Refusal fallback.** If the model's safety checks decline a request, the API may re-run it on another model
   Anthropic recommends; the answer records which model served it.
 - **Trace.** Every step of judging one trial in one run is stored in order (`checks.step`): the questions, the
@@ -202,7 +217,7 @@ within the hour); `direct` calls the model at once, at list price. A check job i
 (`run_batched`): it sends the first call of every trial in one batch and waits (job and run status `waiting`)
 while the worker does other jobs; once Anthropic has answered, it goes through its trials again with the batch's
 answers in place of the model (`llm.BatchReplay`), so each trial is judged by the same steps as a direct check.
-A trial whose widening call is still unanswered goes into a second batch. A refusal in a batch is asked again
+A trial whose widening call is still unanswered goes into a second batch, and its second try into a third. A refusal in a batch is asked again
 directly, with the server-side fallback (batches can't ask for it), once: its answer is kept with the refusal's
 call. A request a batch did not answer (errored, expired) is sent again, three times in all, then fails its trial
 with an error a later attempt tries again. Every answer is recorded in `core.llm_call` when its batch is collected
@@ -260,7 +275,7 @@ erDiagram
 | `checks.run` | one check run: who ran it, model, effort, prompt and requirement set (name, sha256, text as sent), params (method, top_k, mode, …), status (running, waiting on a batch, succeeded, failed, stopped) and why it ended early, counts, job; its tokens and cost are its calls' (`core.llm_call`) |
 | `checks.answer` | each question a run asked about a trial (`participants`, `cancelled`, `endpoint:<registered id>`, …): the registered item it is about, the pages shown, whether it was asked again with every page; and the model's answer, if it gave one (`evidence_id`, which the rules trace names): found (true, false, NULL = don't know), kind (numeric_result, narrative_only, chart_only, redacted, not_analysed, not_conducted, partial_result, other), the quote, document version, file sha256 and page, and whether the quote is really on that page |
 | `checks.judgement` | the rules' verdict per trial per run: label (full, not full, undecided; NULL only with an error), parts by name (NULL = undecided), the rule and evidence behind each, the inputs read (trial record, document versions), the models that served it (its rules' trace is its rules step; its tokens and cost its calls'); its `agreement` with gold labels, recorded as its run finished; and its withdrawal by staff (at, by, the reason shown to all; audited) |
-| `checks.step` | the trace of one trial in one run: questions, pages, retrieval, call (naming its `core.llm_call`), widening, verification, rules, error, each with its data |
+| `checks.step` | the trace of one trial in one run: questions, pages, retrieval, call (naming its `core.llm_call`), widening, second_try, verification, rules, error, each with its data |
 | `checks.confirmation` | a run that judged a trial exactly as its current judgement, with no new model call: that judgement is current from the confirming run's start |
 | `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), when it was last made or confirmed (`checked_at`, `confirmed_by`), whether it is outdated since, its agreement and its withdrawal; it reads which one that is from `checks.judgement_latest` |
 | `checks.judgement_latest` | which judgement is current per trial and requirement set, kept by triggers as a run finishes (or a judgement is added to a finished run), so a page finds it by index instead of sorting every judgement |

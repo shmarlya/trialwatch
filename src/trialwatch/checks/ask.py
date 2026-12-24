@@ -176,9 +176,12 @@ def is_pdf(file: core.TrialFile) -> bool:
     return file.content.startswith(b"%PDF")
 
 
-def request_for_trace(request: dict, files: list[core.TrialFile] | None = None) -> dict:
+def request_for_trace(
+    request: dict, files: list[core.TrialFile] | None = None, pages: dict[int, list[int]] | None = None
+) -> dict:
     """The request as sent, for the trace: without the system prompt (stored once with the run) and
-    with each attached file's bytes replaced by its sha256 and size (the file is in core.file)."""
+    with each attached file's bytes replaced by its sha256 and size (the file is in core.file). `pages`:
+    the pages sent of each document, when only some were cut out of its file (the second try)."""
     by_title = {}
     if files:
         for file in files:
@@ -208,6 +211,8 @@ def request_for_trace(request: dict, files: list[core.TrialFile] | None = None) 
                             "bytes": file.size_bytes,
                             "media_type": "application/pdf",
                         }
+                        if pages is not None:
+                            stored["source"]["pages"] = pages[file.doc]
                     blocks.append(stored)
                 else:
                     blocks.append(block)

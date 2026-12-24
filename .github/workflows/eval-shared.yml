@@ -93,6 +93,12 @@ jobs:
           # the CLI checks it against the lock's sha256 too
           echo "SNAPSHOT=snapshot.tar.gz" >> "$GITHUB_ENV"
 
+      # as in the image (Dockerfile): the live site reads pictures with OCR, so the evaluation does too
+      - name: OCR
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng
+
       - name: Evaluate
         env:
           TITLE: ${{ inputs.title }}

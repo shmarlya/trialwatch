@@ -246,6 +246,8 @@
               <pre class="json">{{ call.answer_text or "(no text)" }}</pre></details>
           {% elif step.name == "widening" %}
             <p class="small">{{ step.data.skipped }}: {{ step.data.questions | join(", ") }}</p>
+          {% elif step.name == "second_try" %}
+            <p class="small">Still undecided from the page text, so asked once more with {{ step.data.pages | length }} page{% if step.data.pages | length != 1 %}s{% endif %} of the PDF, which the model sees as pictures too: {{ step.data.questions | join(", ") }}</p>
           {% elif step.name == "verification" %}
             {% call data_table(class="inner") %}
               <tr><th>Question</th><th>Quote</th><th>Cited</th><th>Verified</th></tr>

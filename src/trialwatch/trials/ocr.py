@@ -206,6 +206,15 @@ def look_at_pages(
     return looks
 
 
+def read_page(content: bytes, page_no: int, languages: str) -> str:
+    """The text OCR reads from the picture of one whole page (1-based), whatever its text layer holds."""
+    document = pypdfium2.PdfDocument(content)
+    try:
+        return clean(tesseract_text(page_picture(document[page_no - 1]), languages))
+    finally:
+        document.close()
+
+
 def image_areas(page: pypdfium2.PdfPage) -> list[tuple[float, float, float, float]]:
     """The areas (left, bottom, right, top, in points) of a page's images that may hold a table, chart or
     flowchart (IMAGE_MIN_WIDTH_SHARE, IMAGE_MIN_HEIGHT_SHARE, IMAGE_MAX_AREA_SHARE), overlapping ones as

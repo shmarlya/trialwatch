@@ -11,6 +11,8 @@ document linked to it: retrieve → extract → verify → judge, logging every 
    Questions it could not settle from retrieved pages are asked again with every page, so a
    retrieval miss can never turn into "not reported".
 4. Verify (checks/verify.py): code checks that each quote really occurs on the cited page.
+   What the rules would leave undecided is asked once more with the PDF pages themselves
+   (checks/second_try.py), and those answers are verified the same way.
 5. Judge: the set's rules (checks/requirements.py) turn verified evidence into parts and a label.
    Anything they can't settle is undecided (a person decides, ADR-001), never a guess.
 
@@ -22,7 +24,7 @@ a fixed workflow with one LLM step inside. A run adds rows; nothing is updated.
 import logging
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 import psycopg
@@ -35,7 +37,9 @@ from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_
                                    found_value, is_pdf, question_keys, request_for_trace)
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
-from trialwatch.checks.retrieval import pages_to_send_first, search, search_query_for
+from trialwatch.checks.retrieval import in_turns, pages_to_send_first, search, search_query_for
+from trialwatch.checks.second_try import (PagesSent, answer_with_registered_page, page_read_by_ocr, pages_to_send,
+                                          pages_to_show)
 from trialwatch.checks.settings import Settings
 from trialwatch.checks.verify import (has_readable_text, numbers_in_order, numbers_tied_to_item, read_enough,
                                       some_page_readable, text_around, verify, why_not_verified)
@@ -85,6 +89,8 @@ class Evidence:
     rejected: str | None = None
     # the page's text around a verified quote (checks/verify.py text_around), which says what a number counts
     around: str = ""
+    # the page's text lacks the quote; the model and OCR both read it from the page's picture (second try)
+    from_picture: bool = False
 
 
 @dataclass
@@ -98,8 +104,8 @@ class TrialResult:
     output_tokens: int = 0
     cache_write_tokens: int = 0
     cache_read_tokens: int = 0
-    # the model calls made for this trial: (number: 1 first call, 2 widening; the call; its request as
-    # sent, for core.llm_call)
+    # the model calls made for this trial: (number: 1 first call, 2 widening, 3 second try; the call; its
+    # request as sent, for core.llm_call)
     calls: list[tuple[int, CallResult, dict]] = field(default_factory=list)
     served_by: list[str] = field(default_factory=list)
     # the inputs read at this moment: the trial record and the document versions
@@ -175,20 +181,11 @@ def budgeted_pages(conn: psycopg.Connection, pages: list[Page], questions: list[
         chosen_by_question.append(found.chosen)
     taken: set[tuple[bytes, int]] = set()
     total = 0
-    depth = 0
-    while any(depth < len(chosen) for chosen in chosen_by_question):
-        for chosen in chosen_by_question:
-            if depth >= len(chosen):
-                continue
-            page = chosen[depth]
-            ref = (page.file, page.page_no)
-            if ref in taken:
-                continue
-            if total + len(page.text) > settings.widen_max_chars:
-                continue
-            taken.add(ref)
-            total += len(page.text)
-        depth += 1
+    for page in in_turns(chosen_by_question):
+        if total + len(page.text) > settings.widen_max_chars:
+            continue
+        taken.add((page.file, page.page_no))
+        total += len(page.text)
     kept = []
     for page in pages:
         if (page.file, page.page_no) in taken:
@@ -510,12 +507,15 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
         return result
     answers, first, widened_keys = asked
     evidence = _verify(questions, answers, inputs.pages, trace)
+    shown_again = _second_try(conn, client, settings, prompt, requirement_set, questions, inputs, evidence, result, trace)
+    # the second try's call, if any
+    record_calls(conn, run_id, trial_id, result, trace)
     judged, rules_trace = _judge(requirement_set, questions, evidence, result, trace)
     if confirm and _confirms(conn, trial_id, requirement_set, questions, evidence, widened_keys, judged, result):
         checks_db.confirm(conn, run_id, trial_id, result.confirmed)
         return result
-    _save(conn, run_id, trial_id, questions, evidence, inputs.pages, first, widened_keys, judged, rules_trace, result,
-          trace, started)
+    _save(conn, run_id, trial_id, questions, evidence, inputs.pages, first, widened_keys, shown_again, judged,
+          rules_trace, result, trace, started)
     return result
 
 
@@ -608,9 +608,7 @@ def _ask(conn: psycopg.Connection, client: MessagesClient, settings: Settings, p
 def _verify(questions: list[Question], answers: dict, pages: list[Page], trace: tracing.Trace
             ) -> dict[str, Evidence]:
     """Each answer as evidence, its quote checked against the page it cites."""
-    pages_by_ref = {}
-    for page in pages:
-        pages_by_ref[(page.doc, page.page_no)] = page
+    pages_by_ref = _pages_by_ref(pages)
     items = {question.key: question.item_text for question in questions}
     evidence: dict[str, Evidence] = {}
     for key, answer_and_whole in answers.items():
@@ -619,6 +617,102 @@ def _verify(questions: list[Question], answers: dict, pages: list[Page], trace: 
         evidence[key] = evidence_from_answer(key, answer, whole, pages_by_ref, items)
     trace.add("verification", tracing.verification_data(evidence))
     return evidence
+
+
+def _still_open(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Evidence]
+                ) -> list[Question]:
+    """The questions the rules leave undecided and a second look may settle: not one whose verified answer
+    leaves it to a person whatever the page looks like (an open kind, e.g. a stage that never started)."""
+    still_open = []
+    for question in questions:
+        item = evidence.get(question.key)
+        if requirements.settle_question(requirement_set, question, item, {}) is not None:
+            continue
+        if item is not None and item.verified and item.kind in requirement_set.open_kinds:
+            continue
+        still_open.append(question)
+    return still_open
+
+
+def _second_try(conn: psycopg.Connection, client: MessagesClient, settings: Settings, prompt: Prompt,
+                requirement_set: RequirementSet, questions: list[Question], inputs: Inputs,
+                evidence: dict[str, Evidence], result: TrialResult, trace: tracing.Trace) -> dict[str, list[Page]]:
+    """Ask what is still undecided once more, with the PDF pages themselves (checks/second_try.py). An
+    answer that settles its question replaces the first in `evidence`; else the first stays, also when the
+    call fails. Returns the pages shown, by the key of each question it settled."""
+    if settings.method != "text" or settings.second_try_pages == 0:
+        return {}
+    asked = _still_open(requirement_set, questions, evidence)
+    if not asked:
+        return {}
+    cited = {}
+    for key, item in evidence.items():
+        if item.page is not None:
+            cited[key] = item.page
+    sent = pages_to_send(conn, pages_to_show(conn, inputs.pages, asked, cited, settings))
+    if not sent:
+        return {}
+    shown = []
+    for part in sent:
+        shown.extend(part.pages)
+    files = [part.file for part in sent]
+    request = build_files_request(settings, prompt, files, asked, inputs.context)
+    call, answers = ask(client, request, question_keys(asked))
+    trace.add("second_try", {"questions": question_keys(asked), "pages": tracing.page_refs(shown)})
+    trace.add("call", tracing.call_data(3, replace(settings, method="pages"), shown, asked), call.duration_ms)
+    count_call(result, 3, call, request_for_trace(request, files, _page_numbers(sent)))
+    # seen as pictures, a scanned page is read too: only a page not sent, or a document without text, is missing
+    whole = len(shown) == len(inputs.pages) and not inputs.unread
+    pages_by_ref = _pages_by_ref(inputs.pages)
+    items = {question.key: question.item_text for question in questions}
+    settled = {}
+    for question in asked:
+        if question.key not in answers:
+            continue
+        answer = answer_with_registered_page(answers[question.key], sent)
+        again = _evidence_again(conn, question.key, answer, whole, pages_by_ref, items)
+        first = evidence.get(question.key)
+        if again.found is False and first is not None and first.found:
+            # one look found a passage and the other none: for a person, never "not reported"
+            continue
+        if requirements.settle_question(requirement_set, question, again, {}) is not None:
+            evidence[question.key] = again
+            settled[question.key] = shown
+    trace.add("verification", tracing.verification_data(evidence))
+    return settled
+
+
+def _evidence_again(conn: psycopg.Connection, key: str, answer: dict, whole: bool, pages_by_ref: dict[tuple, Page],
+                    items: dict[str, str | None]) -> Evidence:
+    """The second try's answer as evidence: its quote checked against the page's text, then, when that lacks
+    it, against what OCR reads from the page's picture."""
+    again = evidence_from_answer(key, answer, whole, pages_by_ref, items)
+    if not again.found or again.verified or again.page is None:
+        return again
+    read = page_read_by_ocr(conn, again.page)
+    if read is None:
+        return again
+    ref = (read.doc, read.page_no)
+    from_ocr = evidence_from_answer(key, answer, whole, {ref: read}, items)
+    if not from_ocr.verified:
+        return again
+    return replace(from_ocr, page=again.page, from_picture=True)
+
+
+def _page_numbers(sent: list[PagesSent]) -> dict[int, list[int]]:
+    """The pages sent of each document, by its number."""
+    numbers = {}
+    for part in sent:
+        numbers[part.file.doc] = [page.page_no for page in part.pages]
+    return numbers
+
+
+def _pages_by_ref(pages: list[Page]) -> dict[tuple, Page]:
+    """The pages by document and page number, as the model names them."""
+    by_ref = {}
+    for page in pages:
+        by_ref[(page.doc, page.page_no)] = page
+    return by_ref
 
 
 def _judge(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Evidence],
@@ -637,13 +731,17 @@ def _judge(requirement_set: RequirementSet, questions: list[Question], evidence:
 
 
 def _save(conn: psycopg.Connection, run_id: int, trial_id: int, questions: list[Question],
-          evidence: dict[str, Evidence], pages: list[Page], first: list[Page], widened_keys: set, judged: dict,
-          rules_trace: dict, result: TrialResult, trace: tracing.Trace, started: float) -> None:
-    """The questions with the pages shown for each, the evidence, the judgement and the trace, at once."""
+          evidence: dict[str, Evidence], pages: list[Page], first: list[Page], widened_keys: set,
+          shown_again: dict[str, list[Page]], judged: dict, rules_trace: dict, result: TrialResult,
+          trace: tracing.Trace, started: float) -> None:
+    """The questions with the pages shown for each (`shown_again`: those the second try settled, with its
+    pages), the evidence, the judgement and the trace, at once."""
     with conn.transaction():
         for question in questions:
             widened = question.key in widened_keys
-            if widened:
+            if question.key in shown_again:
+                sent_pages = shown_again[question.key]
+            elif widened:
                 sent_pages = pages
             else:
                 # the first call showed the model every page any question needed

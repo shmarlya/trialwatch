@@ -443,7 +443,8 @@ its id in it); `/admin/spend` shows what batches cost this month and about what 
 judgements, trace steps and jobs show their cost to staff, and `/admin/spend` shows the totals: this month, the
 last 30 days, all time, by month, model, operation and actor, and the costliest runs. An admin sets a monthly cap
 there (`core.app_setting`): once this month's spend reaches it, or before a batch whose estimated cost would pass it, the refresh and its checks and tags stop (they are not held: the next refresh does what they did not reach, ADR-010); checks a person starts always
-run. The gold evaluation reports show the cost too.
+run. A round of checks sends only as many requests as the cap has room for, by their estimated cost, and the others
+once those are answered and their real cost is known; answers already paid for are used again by the next refresh. The gold evaluation reports show the cost too.
 
 ## Database
 

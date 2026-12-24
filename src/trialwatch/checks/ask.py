@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from trialwatch import llm
+from trialwatch import batching, llm
 from trialwatch.checks.prompts import Prompt
 from trialwatch.checks.requirements import KINDS, Question
 from trialwatch.checks.settings import Settings
@@ -24,6 +24,14 @@ OPERATION = "check"
 
 # The model's three answers to "did you find it?": "dont_know" is always allowed and never a guess
 FOUND_ANSWERS = ("yes", "no", "dont_know")
+
+
+# The line before a request's questions, and what each of them starts with
+ASKED = "Answer each of these questions once, by its key:"
+QUESTION_MARK = "- "
+# Output tokens an answer takes with its thinking, to estimate a batch: measured 300 to 350 for the 24 items'
+# many questions (2026-12-24); a few questions take more each, which the usual allowance covers
+TOKENS_PER_ANSWER = 400
 
 
 # A request may be 32 MB; files travel base64-encoded (4/3 larger), plus room for the questions
@@ -108,7 +116,7 @@ def build_request(
     content = (
         f"<trial>\n{describe_trial(context)}\n</trial>\n\n"
         f"<documents>\n{render_pages(pages)}\n</documents>\n\n"
-        f"Answer each of these questions once, by its key:\n{_questions_text(questions)}"
+        f"{ASKED}\n{_questions_text(questions)}"
     )
     return _request(settings, prompt, questions, content)
 
@@ -132,16 +140,27 @@ def build_files_request(
         f"<trial>\n{describe_trial(context)}\n</trial>\n\n"
         "The documents are the attached files, in the order of their numbers above; a page number is the "
         "file's own 1-based page.\n\n"
-        f"Answer each of these questions once, by its key:\n{_questions_text(questions)}"
+        f"{ASKED}\n{_questions_text(questions)}"
     )
     content.append({"type": "text", "text": text})
     return _request(settings, prompt, questions, content)
 
 
+def expected_output_tokens(request: dict) -> int:
+    """About how many output tokens the answer to one of this module's requests takes: more questions, a
+    longer answer."""
+    content = request["messages"][0]["content"]
+    if not isinstance(content, str):
+        # the files method: the documents first, the questions in the last block
+        content = content[-1]["text"]
+    questions = content.rpartition(ASKED)[2].count(f"\n{QUESTION_MARK}")
+    return max(batching.OUTPUT_ALLOWANCE, questions * TOKENS_PER_ANSWER)
+
+
 def _questions_text(questions: list[Question]) -> str:
     question_lines = []
     for question in questions:
-        line = f"- {question.key}: {question.text}"
+        line = f"{QUESTION_MARK}{question.key}: {question.text}"
         if question.guidance:
             line = f"{line}\n  ({question.guidance})"
         question_lines.append(line)

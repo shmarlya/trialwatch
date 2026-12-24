@@ -34,7 +34,7 @@ from trialwatch import batching, fingerprint, llm, telemetry
 from trialwatch.checks import publishing, requirements
 from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
-                                   found_value, is_pdf, question_keys, request_for_trace)
+                                   expected_output_tokens, found_value, is_pdf, question_keys, request_for_trace)
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
 from trialwatch.checks.retrieval import in_turns, pages_to_send_first, search, search_query_for
@@ -1194,11 +1194,20 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
     if stopped or not replay.pending:
         return stopped
     pending = list(replay.pending.values())
-    estimated = batching.estimate(pending)
-    if capped and batching.over_cap(conn, estimated):
-        # kept with the job: it is let go again only once the cap leaves room for this (jobs_db.resume_held)
-        state["held_usd"] = str(estimated)
-        return Held(estimated)
+    costs = [batching.cost_of(asked.request, expected_output_tokens(asked.request)) for asked in pending]
+    if capped:
+        fitting = batching.within_cap(conn, costs)
+        if fitting == 0:
+            estimated = sum(costs, Decimal(0))
+            # kept with the job: it is let go again only once the cap leaves room for this (jobs_db.resume_held)
+            state["held_usd"] = str(estimated)
+            return Held(estimated)
+        if fitting < len(pending):
+            report(progress, f"the spending cap has room for {fitting} of {len(pending)} requests: the others wait "
+                             "for what these really cost")
+        pending = pending[:fitting]
+        costs = costs[:fitting]
+    estimated = sum(costs, Decimal(0))
     if keep is not None:
         # what the round counted is kept before sending: a failed send is tried again from here
         keep(state)

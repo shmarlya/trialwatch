@@ -37,8 +37,8 @@ from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
 from trialwatch.checks.retrieval import pages_to_send_first, search, search_query_for
 from trialwatch.checks.settings import Settings
-from trialwatch.checks.verify import (has_readable_text, numbers_tied_to_item, read_enough, some_page_readable,
-                                      verify, why_not_verified)
+from trialwatch.checks.verify import (has_readable_text, numbers_in_order, numbers_tied_to_item, read_enough,
+                                      some_page_readable, text_around, verify, why_not_verified)
 from trialwatch.db import batches as batches_db
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core
@@ -83,6 +83,8 @@ class Evidence:
     cited_page_no: int | None = None
     # why the quote of a found answer was not accepted (checks/verify.py), when it was not
     rejected: str | None = None
+    # the page's text around a verified quote (checks/verify.py text_around), which says what a number counts
+    around: str = ""
 
 
 @dataclass
@@ -212,12 +214,30 @@ def text_or_empty(value: str | None) -> str:
 NEARBY_PAGES = 2
 
 
+# Answers that give a result's data: their numbers prove them, so a word or two may differ from the page
+RESULT_KINDS = ("numeric_result", "partial_result")
+
+
+def page_with_quote(quote: str, document: int | None, cited: int | None, pages_by_ref: dict[tuple, Page]
+                    ) -> Page | None:
+    """The page the model cited when the quote is on it, or else the nearest page of the same document
+    within NEARBY_PAGES that has it."""
+    if not isinstance(cited, int):
+        return None
+    for distance in range(NEARBY_PAGES + 1):
+        for page_no in (cited - distance, cited + distance):
+            page = pages_by_ref.get((document, page_no))
+            if verify(quote, page):
+                return page
+    return None
+
+
 def evidence_from_answer(key: str, answer: dict, whole: bool, pages_by_ref: dict[tuple, Page],
                          items: dict[str, str | None] | None = None) -> Evidence:
-    """One model answer as Evidence, with its quote checked against the page it cites, or else the
-    nearest page of the same document within NEARBY_PAGES that has it (the evidence then names that page).
-    Numbers quoted alone count only on the cited page, tied to the registered item asked about: `items` has
-    the item of each of the trial's questions, by key."""
+    """One model answer as Evidence, with its quote checked against the page it cites or one near it (the
+    evidence then names that page). Two more ways count on the cited page only (checks/verify.py): a
+    result with a few words changed, by its numbers, and a table's short result cell, tied to the
+    registered item asked about: `items` has the item of each of the trial's questions, by key."""
     found = found_value(answer.get("found"))
     quote = text_or_empty(answer.get("quote"))
     note = text_or_empty(answer.get("note"))
@@ -226,20 +246,21 @@ def evidence_from_answer(key: str, answer: dict, whole: bool, pages_by_ref: dict
         return Evidence(key, found, kind, quote, None, note, False, whole)
     document = answer.get("document")
     cited = answer.get("page")
+    has_quote = page_with_quote(quote, document, cited, pages_by_ref)
+    if has_quote is not None:
+        cited_page_no = None
+        if has_quote.page_no != cited:
+            cited_page_no = cited
+        return Evidence(key, found, kind, quote, has_quote, note, True, whole, cited_page_no=cited_page_no,
+                        around=text_around(quote, has_quote))
     page = pages_by_ref.get((document, cited))
-    if verify(quote, page):
+    if kind in RESULT_KINDS and numbers_in_order(quote, page):
         return Evidence(key, found, kind, quote, page, note, True, whole)
-    if isinstance(cited, int):
-        for distance in range(1, NEARBY_PAGES + 1):
-            for page_no in (cited - distance, cited + distance):
-                nearby = pages_by_ref.get((document, page_no))
-                if verify(quote, nearby):
-                    return Evidence(key, found, kind, quote, nearby, note, True, whole, cited_page_no=cited)
-        if items is not None:
-            other_items = [text for other, text in items.items() if other != key and text]
-            page_before = pages_by_ref.get((document, cited - 1))
-            if numbers_tied_to_item(quote, page, page_before, items.get(key), other_items):
-                return Evidence(key, found, kind, quote, page, note, True, whole)
+    if items is not None and isinstance(cited, int):
+        other_items = [text for other, text in items.items() if other != key and text]
+        page_before = pages_by_ref.get((document, cited - 1))
+        if numbers_tied_to_item(quote, page, page_before, items.get(key), other_items):
+            return Evidence(key, found, kind, quote, page, note, True, whole)
     rejected = why_not_verified(quote, page)
     return Evidence(key, found, kind, quote, page, note, False, whole, rejected=rejected)
 

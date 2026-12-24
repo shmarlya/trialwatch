@@ -348,7 +348,7 @@ def test_numbers_alone_are_evidence_only_when_the_page_ties_them_to_the_endpoint
     assert trace["endpoint:11"]["rule"] == "verified numeric result"
     # the same table is not the other endpoint's
     assert trace["endpoint:12"]["value"] is None
-    assert trace["endpoint:12"]["rule"] == "numbers alone, not tied to this endpoint on the page"
+    assert trace["endpoint:12"]["rule"] == "too short, and not tied to this endpoint on the page"
 
 
 def test_not_found_in_retrieved_pages_is_asked_again_with_every_page(conn):
@@ -401,7 +401,7 @@ def test_dates_and_labels_are_not_participant_counts():
     assert requirements.participant_numbers("see Table 2 and Week 12, visit 03/04/2023") == []
     assert requirements.participant_numbers("Part 2 enrolled 168 participants aged >18 years") == [168]
     assert requirements.participant_numbers("2014 patients were randomised") == [2014]
-    assert not requirements.some_number_above_zero("0 participants were enrolled in 2024")
+    assert requirements.participant_numbers("0 participants were enrolled in 2024") == [0]
 
 
 def test_only_numbers_tied_to_people_are_counts():
@@ -416,7 +416,6 @@ def test_only_numbers_tied_to_people_are_counts():
     assert requirements.participant_numbers("(n = 12)") == [12]
     assert requirements.participant_numbers("Number of subjects enrolled: 168") == [168]
     assert requirements.participant_numbers("Mean age 54.2 (SD 9.1); 3 sites") == []
-    assert not requirements.some_number_above_zero("EudraCT 2015-001234-56: 0 subjects")
 
 
 def test_counts_as_results_tables_give_them_and_in_words():
@@ -465,6 +464,32 @@ def test_counts_as_results_tables_give_them_and_in_words():
     assert requirements.participant_numbers("Patients randomised 1.5 times") == []
     assert requirements.participant_numbers("one of the patients died") == []
     assert requirements.participant_numbers("NCT01234567 and protocol ABC-123 enrolled no one") == []
+
+
+def test_a_number_counts_when_the_page_names_the_people_next_to_it():
+    """Undecided trials of the live site (December 2026) whose quote gives the number without the people."""
+    near = "population of trial subjects number of subjects enrolled per country"
+    assert requirements.numbers_next_to_people("Belgium: 36", f"{near} belgium: 36") == [36]
+    assert requirements.numbers_next_to_people("Poland 75 Japan 29 Hungary 9", near) == [75, 29, 9]
+    assert requirements.numbers_next_to_people("Therefore, 903 received the study treatment.", near) == [903]
+    assert requirements.numbers_next_to_people("Dans l'état membre concerné : 57", "nombre de participants") == [57]
+    assert requirements.numbers_next_to_people("Japan China Total 32 (39.5%) 36 (44.4%) 81", near) == [32, 36, 81]
+    # nobody is named near the number
+    assert requirements.numbers_next_to_people("Belgium: 36", "sites per country belgium: 36") == []
+    # never counts, whoever is named near them
+    for quote in ("Mean age 54", "aged 18 to 65", "54.2 (9.1)", "45%", "12 March 2024", "Table 2", "ABC-123", "50 mg"):
+        assert requirements.numbers_next_to_people(quote, near) == [], quote
+
+
+def test_a_count_without_its_people_is_reported_when_the_page_names_them(conn):
+    page = "Population of trial subjects\nNumber of subjects enrolled per country\nBelgium: 36"
+    trial = seed(conn, pages_with(readable([page])))
+    page_no = len(PAGES) + 1
+    client = FakeClient(good_but([answer("participants", quote="Belgium: 36", page=page_no)]))
+    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    trace = rules_trace(conn, summary.run_id)
+    assert trace["participants"]["value"] is True
+    assert trace["participants"]["rule"] == "verified quote with a count"
 
 
 def test_an_inferred_part_keeps_its_questions_own_trace():

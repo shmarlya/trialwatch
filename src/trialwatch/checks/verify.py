@@ -8,8 +8,10 @@ model read every page of the documents. Both tests lean towards "undecided" (a p
   token such as "NA" or "0" never verifies by turning up inside another word or number. Spacing may
   also differ inside words and numbers: a narrow table cell's text comes out of the PDF broken across
   lines ("469.\n49 (300\n.51"), and the model quotes it whole ("469.49 (300.51");
-- a shorter quote counts only when it is numbers alone, the result cell of a table ("72.8 74.2"), and the
-  page ties it to the registered item it answers (numbers_tied_to_item);
+- a result the model copied with a few words changed ("95% CI" for "95% confidence interval (CI)") counts
+  when its numbers are on the page, all of them, in the same order (numbers_in_order);
+- a shorter quote counts only when it is a result cell of a table ("72.8 74.2", "DCR 80.0%"), and the page
+  ties it to the registered item it answers (numbers_tied_to_item);
 - a page counts as read only when its text holds at least MIN_LETTERS letters: a scanned page whose
   only text is a header or "Page 4 of 10" has a table the model never saw. Pages under that are looked
   at by OCR (trials/ocr.py): a picture's text is read from it, and a page that is no picture (a cover, a
@@ -23,17 +25,26 @@ from trialwatch.db.core import Page
 
 # Shorter quotes ("NA", "0", "N/A") occur almost anywhere: they prove nothing
 MIN_QUOTE_CHARS = 10
-# A shorter quote of numbers alone needs this many digits: "0" or "12" is a page number or a group size
+# A shorter quote needs this many digits: "0" or "12" is a page number or a group size
 MIN_NUMBER_DIGITS = 3
 # ... and at least this share of the item's words above it. Documents reword the registered endpoint
 # ("subjects" for "participants"), so not every word can be asked for.
 MIN_ITEM_WORDS_SHARE = 0.5
 # Shorter words ("of", "the") say little about which endpoint a table is for
 ITEM_WORD = re.compile(r"\w{4,}")
+# A result with a few words changed needs this many numbers in the page's order: fewer may meet by chance
+MIN_NUMBERS_IN_ORDER = 3
+# ... and this share of its words around them on the page
+MIN_RESULT_WORDS_SHARE = 0.9
+# A whole number or decimal, with its minus sign: not the "10" of "x10", not a range's dash ("0.45-0.94")
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:[.,]\d+)*")
+# How much of the page before and after a quote says what the quote is about (text_around)
+CHARS_BEFORE = 300
+CHARS_AFTER = 100
 # Why a quote was not accepted, as the rules' trace shows it
 NOT_ON_PAGE = "quote not on the cited page"
 TOO_SHORT = "quote too short to prove anything"
-NUMBERS_NOT_TIED = "numbers alone, not tied to this endpoint on the page"
+NOT_TIED = "too short, and not tied to this endpoint on the page"
 # Fewer letters than this on a page (a header, a page number, a signature line): its content was an
 # image the text layer does not have
 MIN_LETTERS = 200
@@ -107,13 +118,13 @@ def occurs_as_words(quote: str, text: str) -> bool:
     return False
 
 
-def occurs_as_words_ignoring_spaces(quote: str, text: str) -> bool:
-    """`quote` occurs in `text` when spaces are left out of both, without starting or ending inside a
-    word or number of `text` as it is spaced: "469.49 (300.51" in "469. 49 (300 .51", not "12 participants"
-    in "112 participants". Both are normalised (single spaces)."""
+def find_ignoring_spaces(quote: str, text: str) -> tuple[int, int] | None:
+    """Where `quote` starts and ends in `text` when spaces are left out of both, without starting or ending
+    inside a word or number of `text` as it is spaced: "469.49 (300.51" in "469. 49 (300 .51", not
+    "12 participants" in "112 participants". Both are normalised (single spaces)."""
     compact_quote = quote.replace(" ", "")
     if not compact_quote:
-        return False
+        return None
     compact = []
     positions = []
     for position, character in enumerate(text):
@@ -128,9 +139,20 @@ def occurs_as_words_ignoring_spaces(quote: str, text: str) -> bool:
         open_before = first == 0 or _edge_is_open(compact_quote[0], text[first - 1])
         open_after = last + 1 == len(text) or _edge_is_open(compact_quote[-1], text[last + 1])
         if open_before and open_after:
-            return True
+            return first, last + 1
         start = compact_text.find(compact_quote, start + 1)
-    return False
+    return None
+
+
+def text_around(quote: str, page: Page) -> str:
+    """The quote with the text right before and after it on the page, normalised: a table's cell or a
+    sentence often says only there what its number counts. "" when the quote is not on the page as it is."""
+    text = normalise(page.text)
+    found = find_ignoring_spaces(normalise(quote), text)
+    if found is None:
+        return ""
+    start, end = found
+    return text[max(start - CHARS_BEFORE, 0) : end + CHARS_AFTER]
 
 
 def verify(quote: str, page: Page | None) -> bool:
@@ -150,7 +172,34 @@ def verify(quote: str, page: Page | None) -> bool:
     if len(quote.replace(" ", "")) < MIN_QUOTE_CHARS:
         return False
     for text in variants:
-        if occurs_as_words_ignoring_spaces(quote, text):
+        if find_ignoring_spaces(quote, text) is not None:
+            return True
+    return False
+
+
+def numbers_in_order(quote: str, page: Page | None) -> bool:
+    """A result whose words the model changed a little, so verify() doesn't find it: at least
+    MIN_NUMBERS_IN_ORDER numbers, which stand on the page in the same order with no other number between
+    them, and at least MIN_RESULT_WORDS_SHARE of the quote's words around them."""
+    if page is None:
+        return False
+    quote = normalise(quote)
+    text = normalise(page.text)
+    wanted = NUMBER.findall(quote)
+    if len(wanted) < MIN_NUMBERS_IN_ORDER:
+        return False
+    on_page = list(NUMBER.finditer(text))
+    for first in range(len(on_page) - len(wanted) + 1):
+        run = on_page[first : first + len(wanted)]
+        if [number.group(0) for number in run] != wanted:
+            continue
+        start = run[0].start()
+        end = run[-1].end()
+        # the same words, a few of them longer: not numbers scattered over the page
+        if end - start > 2 * len(quote):
+            continue
+        around = text[max(start - len(quote), 0) : end + len(quote)]
+        if share_of_words(quote, around) >= MIN_RESULT_WORDS_SHARE:
             return True
     return False
 
@@ -165,7 +214,7 @@ def _continues_number(text: str, start: int, end: int) -> bool:
 
 
 def number_positions(quote: str, text: str) -> list[int]:
-    """Where a quote of numbers alone occurs in `text` as whole numbers. Both are normalised."""
+    """Where a short quote with numbers occurs in `text` as whole words and numbers. Both are normalised."""
     positions = []
     start = text.find(quote)
     while start >= 0:
@@ -178,10 +227,10 @@ def number_positions(quote: str, text: str) -> list[int]:
     return positions
 
 
-def is_numbers_alone(quote: str) -> bool:
-    """No letters, and enough digits to be a result rather than a page number or a group size."""
+def has_enough_digits(quote: str) -> bool:
+    """Enough digits to be a result rather than a page number or a group size."""
     digits = [character for character in quote if character.isdigit()]
-    return letters(quote) == 0 and len(digits) >= MIN_NUMBER_DIGITS
+    return len(digits) >= MIN_NUMBER_DIGITS
 
 
 def share_of_words(item_text: str, text: str) -> float:
@@ -196,7 +245,7 @@ def share_of_words(item_text: str, text: str) -> float:
 def numbers_tied_to_item(
     quote: str, page: Page | None, page_before: Page | None, item_text: str | None, other_items: list[str]
 ) -> bool:
-    """A quote of numbers alone, too short for verify(), is the registered item's result:
+    """A table's result cell, too short for verify() ("72.8 74.2", "DCR 80.0%"), is the registered item's:
     - the numbers occur exactly once on the page;
     - at least MIN_ITEM_WORDS_SHARE of the item's words stand above them, on that page or the one before
       (a table's title is often there); text below the numbers is the next endpoint's;
@@ -204,7 +253,7 @@ def numbers_tied_to_item(
     if page is None or not item_text:
         return False
     quote = normalise(quote)
-    if not is_numbers_alone(quote):
+    if not has_enough_digits(quote):
         return False
     text = normalise(page.text)
     positions = number_positions(quote, text)
@@ -223,15 +272,15 @@ def numbers_tied_to_item(
 
 
 def why_not_verified(quote: str, page: Page | None) -> str:
-    """Why neither verify() nor numbers_tied_to_item() accepted this quote."""
+    """Why no rule of this module accepted this quote."""
     quote = normalise(quote)
     if len(quote) >= MIN_QUOTE_CHARS:
         return NOT_ON_PAGE
-    if not is_numbers_alone(quote):
+    if not has_enough_digits(quote):
         return TOO_SHORT
     if page is None or not number_positions(quote, normalise(page.text)):
         return NOT_ON_PAGE
-    return NUMBERS_NOT_TIED
+    return NOT_TIED
 
 
 def verify_in_text(quote: str, text: str) -> bool:

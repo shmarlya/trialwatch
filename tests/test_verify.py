@@ -77,8 +77,8 @@ def test_a_quote_of_a_table_cell_broken_across_lines_verifies():
     # still whole words and numbers of the page as it is spaced
     page = a_page("In total 112 participants were randomised")
     assert not verify.verify("12 participants were", page)
-    assert verify.occurs_as_words_ignoring_spaces("112participants", "in total 112 participants")
-    assert not verify.occurs_as_words_ignoring_spaces("12participants", "in total 112 participants")
+    assert verify.find_ignoring_spaces("112participants", "in total 112 participants") == (9, 25)
+    assert verify.find_ignoring_spaces("12participants", "in total 112 participants") is None
     # without its spaces, a quote must still be long enough to prove something
     assert not verify.verify("1 2 3 4 5 6", a_page("123456 and more"))
 
@@ -116,8 +116,51 @@ def test_numbers_alone_are_not_counted_for_an_item_when_another_fits_the_table_b
     )
 
 
+def test_a_short_result_cell_with_its_label_counts_when_tied_to_the_item():
+    """Trial 7231: "DCR 80.0%" is 9 characters."""
+    item = "Disease control rate (DCR) after 6 months from study entry"
+    page = a_page("End Point #1 - Disease Control Rate, 6 months\nPatients with DC 36/45\nDCR     80.0%\nExact 95% CI")
+    assert not verify.verify("DCR 80.0%", page)
+    assert verify.numbers_tied_to_item("DCR 80.0%", page, None, item, [])
+    assert not verify.numbers_tied_to_item("DCR 80.0%", page, None, "Change in haemoglobin", [])
+    assert not verify.numbers_tied_to_item("DCR 90.0%", page, None, item, [])
+
+
+def test_a_result_with_a_few_words_changed_counts_by_its_numbers():
+    """Trial 690: the model shortened "confidence interval" and "hazard ratio" to "CI" and "HR"."""
+    page = a_page(
+        "A hazard ratio (HR) [95% confidence interval (CI)] of 0.65 [0.45, 0.94] and a p-value of 0.021 were "
+        "reported from the stratified model. Later 0.70 [0.50, 0.98]."
+    )
+    quote = "A HR [95% CI] of 0.65 [0.45, 0.94] and a p-value of 0.021 were reported from the stratified model."
+    assert not verify.verify(quote, page)
+    assert verify.numbers_in_order(quote, page)
+    # another number, another order, a number left out, a lost minus sign
+    assert not verify.numbers_in_order(quote.replace("0.021", "0.012"), page)
+    assert not verify.numbers_in_order(quote.replace("0.45, 0.94", "0.94, 0.45"), page)
+    assert not verify.numbers_in_order(quote.replace("0.45, ", ""), page)
+    assert not verify.numbers_in_order("fell by 1.5 (2.5 to 3.5)", a_page("fell by -1.5 (2.5 to 3.5)"))
+    # other words, or too few numbers
+    assert not verify.numbers_in_order("The median age in the placebo arm was 95 0.65 0.45 0.94 0.021", page)
+    assert not verify.numbers_in_order("The hazard ratio was 0.70, model stratified", page)
+    assert not verify.numbers_in_order(quote, None)
+
+
+def test_the_numbers_of_a_changed_result_must_stand_together():
+    page = a_page("mean 1.5 " + "and more words of the page " * 20 + "2.5 change 3.5")
+    assert not verify.numbers_in_order("mean change 1.5 2.5 3.5", page)
+
+
+def test_the_text_around_a_quote_is_what_stands_next_to_it():
+    page = a_page("x" * 500 + " Number of subjects enrolled\nBelgium:\n36 Part 1 " + "y" * 500)
+    around = verify.text_around("Belgium: 36", page)
+    assert "number of subjects enrolled belgium: 36 part 1" in around
+    assert len(around) == verify.CHARS_BEFORE + len("belgium: 36") + verify.CHARS_AFTER
+    assert verify.text_around("France: 36", page) == ""
+
+
 def test_numbers_alone_must_be_whole_numbers_with_enough_digits():
-    for quote in ("0", "12", "NA 72.8"):
+    for quote in ("0", "12", "NA 12"):
         assert not verify.numbers_tied_to_item(quote, a_page(f"{ITEM} {quote}"), None, ITEM, []), quote
     for quote, on_page in (("728", "728.5"), ("728", "1.728"), ("3.65", "-3.65"), ("728", "1728")):
         assert not verify.numbers_tied_to_item(quote, a_page(f"{ITEM} {on_page}"), None, ITEM, []), on_page
@@ -128,4 +171,4 @@ def test_a_rejected_quote_says_why():
     assert verify.why_not_verified("mean change 3.6", page) == verify.NOT_ON_PAGE
     assert verify.why_not_verified("99.9", page) == verify.NOT_ON_PAGE
     assert verify.why_not_verified("NA", page) == verify.TOO_SHORT
-    assert verify.why_not_verified("72.8 74.2", page) == verify.NUMBERS_NOT_TIED
+    assert verify.why_not_verified("72.8 74.2", page) == verify.NOT_TIED

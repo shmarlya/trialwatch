@@ -10,7 +10,8 @@ The code knows no registry, regulation or document type: those are in the files.
 vocabulary is generic:
 
 - count_stated: a verified quote stating a count of people above or at zero, also as a table gives it
-  ("Subjects enrolled 168") or in words ("Three patients") (dates, years, ages,
+  ("Subjects enrolled 168") or in words ("Three patients"), or whose number stands next to the people it
+  counts on the page ("Belgium: 36" under "Number of subjects enrolled") (dates, years, ages,
   doses and numbered labels such as "Table 2" are not counts);
 - statement_present: a verified quote;
 - numeric_result: a verified quote of kind numeric_result, or of a kind the set counts as reported
@@ -325,6 +326,10 @@ COUNT_AFTER_LABEL = re.compile(rf"\b(?:{PEOPLE}|{COUNT_LABEL})\b(?P<gap>[^.\d:;]
 # lines", "subjects at site 3")
 NOT_A_LABEL = re.compile(r"\b(?:aged?|older|younger|over|under|above|below|than|between|from|least|with|who|"
                          r"weigh\w*|per|each|every|at|had|having|received|receiving)\b", re.IGNORECASE)
+# A whole number on its own: no part of a decimal, a percentage or a code
+BARE_NUMBER = re.compile(r"(?<![\w.,/-])(?:\d{1,3}(?:,\d{3})+|\d+)(?![\w/-]|[.,]\d|\s*%)")
+# How many words before such a number are looked at for one of NOT_A_LABEL ("aged 18 to 65")
+WORDS_BEFORE_A_COUNT = 3
 NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                 "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
                 "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
@@ -355,17 +360,22 @@ def _digits_for_words(text: str) -> str:
     return NUMBER_WORD.sub(_number_for_words, text)
 
 
+def _possible_counts(text: str) -> str:
+    """The text with number words as digits, and what is never a count (dates, years, ages, doses, numbered
+    labels, identifiers) blanked out."""
+    remaining = _digits_for_words(text)
+    for pattern in NOT_A_COUNT + IDENTIFIERS:
+        remaining = pattern.sub(lambda found: " " * len(found.group(0)), remaining)
+    return remaining
+
+
 def participant_numbers(text: str) -> list[int]:
     """The counts of people a quote states: a number tied to people ("168 patients", "Three patients",
     "n = 168", "Number of subjects enrolled: 168", "Subjects enrolled 168"). Dates, years, ages, doses,
     numbered labels ("Table 2", "Week 12") and identifiers are taken out first, and a number on its own
     never counts: "aged 18 to 65" states no count. Each number is counted once, however many patterns
     find it."""
-    remaining = _digits_for_words(text)
-    for pattern in NOT_A_COUNT:
-        remaining = pattern.sub(lambda found: " " * len(found.group(0)), remaining)
-    for pattern in IDENTIFIERS:
-        remaining = pattern.sub(lambda found: " " * len(found.group(0)), remaining)
+    remaining = _possible_counts(text)
     by_position: dict[int, int] = {}
     # each pattern with the group that holds its number
     for pattern, group in ((COUNT_BEFORE_PEOPLE, 1), (COUNT_AFTER_N, 1), (COUNT_AFTER_LABEL, 2)):
@@ -379,12 +389,29 @@ def participant_numbers(text: str) -> list[int]:
     return numbers
 
 
-def some_number_above_zero(text: str) -> bool:
-    """The quote gives a count above zero (e.g. "12 participants", not "0 participants")."""
-    for number in participant_numbers(text):
-        if number != 0:
-            return True
-    return False
+def numbers_next_to_people(quote: str, around: str) -> list[int]:
+    """The whole numbers of a quote that doesn't name the people it counts, when the page does right before
+    or after it (`around`, checks/verify.py text_around): "Belgium: 36" under "Number of subjects enrolled",
+    "903 received the study treatment" after "913 participants were screened". Not a number after a word
+    that makes it something else ("aged 54")."""
+    if not re.search(rf"\b{PEOPLE}\b", around, re.IGNORECASE):
+        return []
+    remaining = _possible_counts(quote)
+    numbers = []
+    for found in BARE_NUMBER.finditer(remaining):
+        words_before = remaining[: found.start()].split()[-WORDS_BEFORE_A_COUNT:]
+        if not NOT_A_LABEL.search(" ".join(words_before)):
+            numbers.append(int(found.group(0).replace(",", "")))
+    return numbers
+
+
+def counts_of_people(item: Any) -> list[int]:
+    """The counts of people a verified quote states: by itself, or as a number with the people around it on
+    the page, when the model gave it as a number (kind numeric_result)."""
+    numbers = participant_numbers(item.quote)
+    if not numbers and item.kind == "numeric_result":
+        numbers = numbers_next_to_people(item.quote, item.around)
+    return numbers
 
 
 def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> bool | None:
@@ -396,13 +423,13 @@ def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> b
 def settle_question(requirement_set: RequirementSet, question: Question, item: Any,
                     trace: dict[str, dict]) -> bool | None:
     """The value of one question under its rule. `item` is its evidence (found: True, False or None
-    for "I don't know"; verified, kind, quote, whole) or None when the model gave no answer."""
+    for "I don't know"; verified, kind, quote, around, whole) or None when the model gave no answer."""
     key = question.key
     if item is None:
         return settle(trace, key, None, "no answer")
     if item.found and item.verified:
         if question.rule == "count_stated":
-            if participant_numbers(item.quote):
+            if counts_of_people(item):
                 return settle(trace, key, True, "verified quote with a count")
             return settle(trace, key, None, "verified quote without a count")
         if question.rule == "statement_present":
@@ -552,7 +579,7 @@ def _nobody_enrolled_contradicted(inference: dict, parts: dict[str, bool | None]
     count_item = evidence.get(count_key)
     if trace.get(count_key, {}).get("value") is not True or count_item is None:
         return
-    if not some_number_above_zero(count_item.quote):
+    if not any(number > 0 for number in counts_of_people(count_item)):
         return
     if parts.get(part) is None:
         parts[part] = settle(trace, trace_key, False, f"{count_key} reported with a count above zero")

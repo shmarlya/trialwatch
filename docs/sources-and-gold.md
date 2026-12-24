@@ -435,7 +435,8 @@ from the Actions tab and cost API money; they need the `ANTHROPIC_API_KEY` repos
   regression check instead: no **clear** false accusation, at most 2 items worse than its accepted baseline
   (`evals/baselines/gold-short.json`) in items disagreeing with the gold label and in items decided, no item
   "not full" in one of the three runs and "full" in another (items moving between a label and "undecided" are
-  listed, not gated), at most 10% not compared.
+  listed, not gated), at most 10% not compared. To try a setup out, start it with `config` and `repeat` 1: one
+  run costs a third, but can't show which items move between runs.
 
 **Measures.** A false accusation (ours not full, theirs full) is **clear** when no reviewer's own reading of the
 item (their parts, under the requirement set's label rules) was an accusation, and **contested** when at least

@@ -752,6 +752,8 @@ class BatchReplay:
         self.direct = direct
         self.conn = conn
         self.pending: dict[str, PendingRequest] = {}
+        # how much memory they take: the bytes of the requests as sent
+        self.pending_bytes = 0
         self.trial_id: int | None = None
         self.calls = 0
 
@@ -771,12 +773,20 @@ class BatchReplay:
         if found is None or self._send_again(custom_id, found):
             if custom_id not in self.pending:
                 self.pending[custom_id] = PendingRequest(custom_id, request, self.trial_id, self.calls)
+                self.pending_bytes += len(json.dumps(request))
             raise Pending(custom_id)
         # a refusal is asked again directly once: a batch answer is one billed attempt (a batch has no
         # fallback), one asked again directly has the direct call's attempts too
         if is_refusal(found) and "fallbacks" in request and len(found.costs) <= 1:
             return self._ask_directly(custom_id, found, request, operation)
         return found
+
+    def take_pending(self) -> list[PendingRequest]:
+        """The requests kept for the next batch; they are the caller's now, and no longer kept here."""
+        taken = list(self.pending.values())
+        self.pending = {}
+        self.pending_bytes = 0
+        return taken
 
     def _send_again(self, custom_id: str, found: CallResult) -> bool:
         if found.error is None:

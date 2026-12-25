@@ -244,6 +244,59 @@ def test_a_run_the_cap_stops_goes_on_from_its_paid_answers(conn):
     assert [len(batch["requests"]) for batch in client.batches.sent] == [1, 1]
 
 
+def three_trials(conn):
+    return [seed(conn), seed(conn, ct_number=CT_2), seed(conn, ct_number="2023-500097-11-00")]
+
+
+def test_a_round_is_sent_in_portions_before_its_requests_fill_the_memory(conn, monkeypatch):
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    state = {}
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+    first = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT)
+    # one batch a request, all of the same round; the run waits on the last
+    assert isinstance(first, batching.Waiting) and first.provider_batch_id == "msgbatch_3"
+    batches = batches_db.batches_of_run(conn, check_run_id=state["run_id"])
+    assert [(batch.round, batch.request_count) for batch in batches] == [(1, 1), (1, 1), (1, 1)]
+    summary = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT)
+    assert isinstance(summary, ev.RunSummary) and summary.labels == {"not full": 3}
+    assert len(client.batches.sent) == 3 and len(calls_of(conn, state["run_id"])) == 3
+
+
+def test_a_portion_the_cap_has_no_room_for_waits_for_what_was_sent(conn, monkeypatch):
+    from trialwatch.db import costs as costs_db
+
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    state = {}
+    lines = []
+    costs_db.set_monthly_cap(conn, estimated_for(conn, trials[0]) * Decimal("1.5"))
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+    first = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, progress=lines.append)
+    assert isinstance(first, batching.Waiting) and first.provider_batch_id == "msgbatch_1"
+    assert any("room for 0 of 1 requests" in line for line in lines)
+    assert "held_usd" not in state
+    # what was sent cost less than estimated: the run goes on until every trial is judged, each asked once
+    costs_db.set_monthly_cap(conn, None)
+    summary, _ = run_until_done(conn, client, trials, default_settings(), state)
+    assert summary.labels == {"not full": 3}
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [1, 1, 1]
+
+
+def test_a_run_stopped_between_portions_cancels_what_it_sent(conn, monkeypatch):
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    client.batches.polls_before_end = 1
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+
+    def stop_after_the_first():
+        return len(client.batches.sent) == 1
+
+    summary = ev.run_batched(conn, client, trials, default_settings(), {}, PROMPT, should_stop=stop_after_the_first)
+    assert isinstance(summary, ev.RunSummary) and summary.labels == {}
+    assert client.batches.cancelled == ["msgbatch_1"]
+
+
 def test_the_command_line_waits_for_its_batches(conn, monkeypatch):
     monkeypatch.setattr(batching, "FOREGROUND_POLL", 0)
     trial = seed(conn)

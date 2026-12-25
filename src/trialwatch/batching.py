@@ -6,7 +6,8 @@ answers in the run's batches is judged and saved as usual; a trial whose next ca
 waits, and its request goes into the round's batch. The run then waits (its job too, jobs/worker.py)
 until Anthropic has answered that batch, and the next round starts. A text check whose first answers
 leave questions open asks again with every page in the next round, and what stays undecided once more with the
-PDF pages (checks/second_try.py), so a run takes one to three rounds.
+PDF pages (checks/second_try.py), so a run takes one to three rounds. A check's round is sent in portions (MOST_KEPT_BYTES),
+each a batch, as it goes through the trials: the requests of a round with PDF pages don't fit in memory together.
 
 Every answer is recorded in core.llm_call when its batch is collected, once (it is billed, whatever
 becomes of its trial), and later rounds read it from there: a trial that uses it brings that row up to
@@ -46,6 +47,10 @@ PDF_BYTES_PER_TOKEN = 30
 # Output tokens counted per request in that estimate, unless its sender knows better (answers with their thinking
 # run to a few thousand)
 OUTPUT_ALLOWANCE = 3000
+# How much of a round's requests a run keeps in memory before it sends them, in bytes as sent: PDF pages take up to
+# 30 MB a request, and a round over every trial has more than a thousand (the worker's memory ran out on
+# 2026-12-25). Sending takes about three times as much again for a moment.
+MOST_KEPT_BYTES = 50 * 1024 * 1024
 # How often a run waiting on its batch in the foreground (the command line) asks Anthropic, in seconds
 FOREGROUND_POLL = 30.0
 

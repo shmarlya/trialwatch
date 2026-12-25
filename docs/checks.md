@@ -231,7 +231,9 @@ within the hour); `direct` calls the model at once, at list price. A check job i
 (`run_batched`): it sends the first call of every trial in one batch and waits (job and run status `waiting`)
 while the worker does other jobs; once Anthropic has answered, it goes through its trials again with the batch's
 answers in place of the model (`llm.BatchReplay`), so each trial is judged by the same steps as a direct check.
-A trial whose widening call is still unanswered goes into a second batch, and its second try into a third. A refusal in a batch is asked again
+A trial whose widening call is still unanswered goes into a second batch, and its second try into a third. A round
+with many PDF pages goes in several batches, each sent as soon as 50 MB of requests wait (`batching.MOST_KEPT_BYTES`),
+so that they never fill the worker's memory. A refusal in a batch is asked again
 directly, with the server-side fallback (batches can't ask for it), once: its answer is kept with the refusal's
 call. A request a batch did not answer (errored, expired) is sent again, three times in all, then fails its trial
 with an error a later attempt tries again. Every answer is recorded in `core.llm_call` when its batch is collected

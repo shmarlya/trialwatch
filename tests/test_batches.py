@@ -7,6 +7,7 @@ from conftest import default_settings
 from test_evidence import (
     CT,
     CT_2,
+    CUT_SHORT,
     ERRORED,
     EXPIRED,
     GOOD,
@@ -22,6 +23,7 @@ from test_evidence import (
 )
 
 from trialwatch import batching, llm
+from trialwatch.checks import ask, requirements
 from trialwatch.checks import evidence as ev
 from trialwatch.db import batches as batches_db
 from trialwatch.db import checks as checks_db
@@ -153,6 +155,16 @@ def test_an_unanswered_request_is_sent_again_then_fails_its_trial(conn):
     assert run == ("failed", 2, 1)
 
 
+def test_an_answer_cut_off_in_a_batch_is_asked_for_again_in_the_next_round(conn):
+    trials = [seed(conn), seed(conn, ct_number=CT_2)]
+    client = FakeClient(CUT_SHORT, GOOD, GOOD)
+    summary, outcomes = run_until_done(conn, client, trials, default_settings(), {})
+    assert summary.labels == {"not full": 2} and len(outcomes) == 3
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [2, 1]
+    calls = calls_of(conn, summary.run_id)
+    assert sorted(call[1] for call in calls) == [1, 1, ev.LONGER_CALL]
+
+
 def test_a_refusal_in_a_batch_is_asked_again_directly_with_the_fallback(conn):
     trial = seed(conn)
     client = FakeClient(REFUSED, GOOD)
@@ -192,6 +204,108 @@ def test_a_batch_over_the_cap_is_not_sent(conn):
     outcome = ev.run_batched(conn, client, [trial], default_settings(), {}, PROMPT, capped=True)
     assert isinstance(outcome, ev.Held) and outcome.estimated_usd > 0
     assert client.batches.sent == []
+
+
+def estimated_for(conn, trial):
+    """What the one request about this trial is estimated at (held at the cap, so nothing is sent)."""
+    from trialwatch.db import costs as costs_db
+
+    costs_db.set_monthly_cap(conn, Decimal("0.000001"))
+    return ev.run_batched(conn, FakeClient(), [trial], default_settings(), {}, PROMPT, capped=True).estimated_usd
+
+
+def test_a_round_sends_the_requests_the_cap_has_room_for_and_the_others_later(conn):
+    from trialwatch.db import costs as costs_db
+
+    trials = [seed(conn), seed(conn, ct_number=CT_2), seed(conn, ct_number="2023-500097-11-00")]
+    client = FakeClient(GOOD, GOOD, GOOD)
+    state = {}
+    lines = []
+    costs_db.set_monthly_cap(conn, estimated_for(conn, trials[0]) * Decimal("2.5"))
+    first = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, progress=lines.append)
+    assert isinstance(first, batching.Waiting) and first.requests == 2
+    assert any("room for 2 of 3 requests" in line for line in lines)
+    # the answers cost less than estimated, so the last trial fits now; it is asked once, like the others
+    second = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True)
+    assert isinstance(second, batching.Waiting) and second.requests == 1
+    summary = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True)
+    assert isinstance(summary, ev.RunSummary) and summary.labels == {"not full": 3}
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [2, 1]
+
+
+def test_a_run_the_cap_stops_goes_on_from_its_paid_answers(conn):
+    from trialwatch.db import costs as costs_db
+
+    trials = [seed(conn), seed(conn, ct_number=CT_2)]
+    client = FakeClient(GOOD, GOOD)
+    state = {}
+    costs_db.set_monthly_cap(conn, estimated_for(conn, trials[0]) * Decimal("1.5"))
+    ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, reuse=True)
+    # nothing is left this month: the first trial is judged, the second is not asked about
+    costs_db.set_monthly_cap(conn, Decimal("0.000001"))
+    held = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, reuse=True)
+    assert isinstance(held, ev.Held)
+    ev.stop_run(conn, client, state["run_id"], "the cap")
+    assert checks_db.judged_trials(conn, state["run_id"]) == {trials[0]}
+    # next month's run asks about the second trial only
+    costs_db.set_monthly_cap(conn, None)
+    state = {}
+    waiting = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, reuse=True)
+    assert isinstance(waiting, batching.Waiting) and waiting.requests == 1
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [1, 1]
+
+
+def three_trials(conn):
+    return [seed(conn), seed(conn, ct_number=CT_2), seed(conn, ct_number="2023-500097-11-00")]
+
+
+def test_a_round_is_sent_in_portions_before_its_requests_fill_the_memory(conn, monkeypatch):
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    state = {}
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+    first = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT)
+    # one batch a request, all of the same round; the run waits on the last
+    assert isinstance(first, batching.Waiting) and first.provider_batch_id == "msgbatch_3"
+    batches = batches_db.batches_of_run(conn, check_run_id=state["run_id"])
+    assert [(batch.round, batch.request_count) for batch in batches] == [(1, 1), (1, 1), (1, 1)]
+    summary = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT)
+    assert isinstance(summary, ev.RunSummary) and summary.labels == {"not full": 3}
+    assert len(client.batches.sent) == 3 and len(calls_of(conn, state["run_id"])) == 3
+
+
+def test_a_portion_the_cap_has_no_room_for_waits_for_what_was_sent(conn, monkeypatch):
+    from trialwatch.db import costs as costs_db
+
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    state = {}
+    lines = []
+    costs_db.set_monthly_cap(conn, estimated_for(conn, trials[0]) * Decimal("1.5"))
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+    first = ev.run_batched(conn, client, trials, default_settings(), state, PROMPT, capped=True, progress=lines.append)
+    assert isinstance(first, batching.Waiting) and first.provider_batch_id == "msgbatch_1"
+    assert any("room for 0 of 1 requests" in line for line in lines)
+    assert "held_usd" not in state
+    # what was sent cost less than estimated: the run goes on until every trial is judged, each asked once
+    costs_db.set_monthly_cap(conn, None)
+    summary, _ = run_until_done(conn, client, trials, default_settings(), state)
+    assert summary.labels == {"not full": 3}
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [1, 1, 1]
+
+
+def test_a_run_stopped_between_portions_cancels_what_it_sent(conn, monkeypatch):
+    trials = three_trials(conn)
+    client = FakeClient(GOOD, GOOD, GOOD)
+    client.batches.polls_before_end = 1
+    monkeypatch.setattr(batching, "MOST_KEPT_BYTES", 1)
+
+    def stop_after_the_first():
+        return len(client.batches.sent) == 1
+
+    summary = ev.run_batched(conn, client, trials, default_settings(), {}, PROMPT, should_stop=stop_after_the_first)
+    assert isinstance(summary, ev.RunSummary) and summary.labels == {}
+    assert client.batches.cancelled == ["msgbatch_1"]
 
 
 def test_the_command_line_waits_for_its_batches(conn, monkeypatch):
@@ -405,6 +519,22 @@ def test_the_estimate_reads_text_as_written_and_pdfs_by_size():
         ],
     }
     assert batching.request_tokens(files) == int(len("Questions") / batching.CHARS_PER_TOKEN) + 3_000_000 // 30
+
+
+def test_the_estimate_of_an_answer_grows_with_its_questions(conn):
+    trial = seed(conn)
+    sizes = {}
+    for name in ("eu-ctr-results", "annex-iv"):
+        requirement_set = requirements.load(name)
+        questions, pages = ev.preview_trial(conn, trial, requirement_set)[:2]
+        request = ask.build_request(default_settings(), PROMPT, pages, questions, {"name": CT})
+        sizes[name] = (len(questions), ask.expected_output_tokens(request))
+    # a few questions: the usual allowance
+    assert sizes["eu-ctr-results"][1] == batching.OUTPUT_ALLOWANCE
+    asked, expected = sizes["annex-iv"]
+    assert asked > 40 and expected == asked * ask.TOKENS_PER_ANSWER
+    cheaper = batching.cost_of(request)
+    assert batching.cost_of(request, expected) > cheaper > 0
 
 
 def test_the_cap_counts_batches_sent_and_not_answered_yet(conn):

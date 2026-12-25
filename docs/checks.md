@@ -132,7 +132,10 @@ flowchart TB
   signature page) has no other text than its own, so it counts as read. A page OCR has not looked at (a file of
   over 1,000 pages) or a picture it could not read still counts as unread; the setup allows a few (`unreadable_pages_allowed`, 1 by default): with at most
   that many such pages, and at least one readable one, answers from every page still count as the whole
-  document. The trial page shows which pages had no text.
+  document. The trial page shows which pages had no text. Documents of a few words and nothing else ("The trial ended
+  before any patient was included") are asked about too, once OCR found no page of them is a picture.
+- **An answer cut off.** With many registered end points an answer can reach the setup's `max_tokens`, its thinking
+  included. It is no answer; the same questions are asked once more with twice the room (call 4 on the trial page).
 - **Don't know, and widening.** The model may answer `dont_know` (stored as `checks.answer.found` NULL) when it
   can't tell. A question not answered from retrieved pages, or an endpoint found there only as not reported, is
   asked again with every page, so a retrieval miss never becomes "not reported". When every page is too long to
@@ -231,7 +234,9 @@ within the hour); `direct` calls the model at once, at list price. A check job i
 (`run_batched`): it sends the first call of every trial in one batch and waits (job and run status `waiting`)
 while the worker does other jobs; once Anthropic has answered, it goes through its trials again with the batch's
 answers in place of the model (`llm.BatchReplay`), so each trial is judged by the same steps as a direct check.
-A trial whose widening call is still unanswered goes into a second batch, and its second try into a third. A refusal in a batch is asked again
+A trial whose widening call is still unanswered goes into a second batch, and its second try into a third. A round
+with many PDF pages goes in several batches, each sent as soon as 50 MB of requests wait (`batching.MOST_KEPT_BYTES`),
+so that they never fill the worker's memory. A refusal in a batch is asked again
 directly, with the server-side fallback (batches can't ask for it), once: its answer is kept with the refusal's
 call. A request a batch did not answer (errored, expired) is sent again, three times in all, then fails its trial
 with an error a later attempt tries again. Every answer is recorded in `core.llm_call` when its batch is collected

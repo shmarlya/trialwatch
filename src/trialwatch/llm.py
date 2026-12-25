@@ -42,6 +42,8 @@ MAX_RETRIES = 4
 TIMEOUT = anthropic.Timeout(15 * 60, connect=5.0)
 # On a safety refusal the API can re-run the request on the model Anthropic recommends
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Why an answer stopped when it reached the request's max_tokens: it is cut short, and no answer
+CUT_OFF = "max_tokens"
 # Errors that are the same for every call (no or bad credentials): whatever runs the calls stops
 BAD_CREDENTIALS = (anthropic.AuthenticationError, anthropic.PermissionDeniedError)
 
@@ -348,7 +350,7 @@ def result_from_message(message: Any, requested_model: str, batch: bool) -> Call
         stop_reason=message.stop_reason,
         raw_text=first_text(message.content, ""),
     )
-    if message.stop_reason in ("refusal", "max_tokens"):
+    if message.stop_reason in ("refusal", CUT_OFF):
         result.error = f"stop_reason {message.stop_reason}"
         details = getattr(message, "stop_details", None)
         category = getattr(details, "category", None)
@@ -752,6 +754,8 @@ class BatchReplay:
         self.direct = direct
         self.conn = conn
         self.pending: dict[str, PendingRequest] = {}
+        # how much memory they take: the bytes of the requests as sent
+        self.pending_bytes = 0
         self.trial_id: int | None = None
         self.calls = 0
 
@@ -771,12 +775,20 @@ class BatchReplay:
         if found is None or self._send_again(custom_id, found):
             if custom_id not in self.pending:
                 self.pending[custom_id] = PendingRequest(custom_id, request, self.trial_id, self.calls)
+                self.pending_bytes += len(json.dumps(request))
             raise Pending(custom_id)
         # a refusal is asked again directly once: a batch answer is one billed attempt (a batch has no
         # fallback), one asked again directly has the direct call's attempts too
         if is_refusal(found) and "fallbacks" in request and len(found.costs) <= 1:
             return self._ask_directly(custom_id, found, request, operation)
         return found
+
+    def take_pending(self) -> list[PendingRequest]:
+        """The requests kept for the next batch; they are the caller's now, and no longer kept here."""
+        taken = list(self.pending.values())
+        self.pending = {}
+        self.pending_bytes = 0
+        return taken
 
     def _send_again(self, custom_id: str, found: CallResult) -> bool:
         if found.error is None:

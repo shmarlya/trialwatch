@@ -48,6 +48,8 @@ NOT_TIED = "too short, and not tied to this endpoint on the page"
 # Fewer letters than this on a page (a header, a page number, a signature line): its content was an
 # image the text layer does not have
 MIN_LETTERS = 200
+# A whole document this short can still say something ("no patients were included"), when no page is a picture
+MIN_NOTE_LETTERS = 20
 
 
 def replacement_table(characters: str, replacement: str) -> dict[int, str]:
@@ -336,7 +338,17 @@ def read_enough(pages: list[Page], unreadable_allowed: int) -> bool:
 
 
 def some_page_readable(pages: list[Page]) -> bool:
+    """There is text to ask the model about: a page with enough letters, or a short note read to its last word."""
     for page in pages:
         if has_readable_text(page):
             return True
-    return False
+    return is_short_note(pages)
+
+
+def is_short_note(pages: list[Page]) -> bool:
+    """The documents are a few words and nothing else (was_read: OCR found no page is a picture), such as "The trial
+    ended before any patient was included, so there are no results"."""
+    written = 0
+    for page in pages:
+        written += letters(page.text)
+    return written >= MIN_NOTE_LETTERS and every_page_readable(pages)

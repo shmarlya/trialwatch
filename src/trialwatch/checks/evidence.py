@@ -34,7 +34,7 @@ from trialwatch import batching, fingerprint, llm, telemetry
 from trialwatch.checks import publishing, requirements
 from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
-                                   found_value, is_pdf, question_keys, request_for_trace)
+                                   expected_output_tokens, found_value, is_pdf, question_keys, request_for_trace)
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
 from trialwatch.checks.retrieval import in_turns, pages_to_send_first, search, search_query_for
@@ -55,6 +55,11 @@ from trialwatch.trials import readiness
 
 
 log = logging.getLogger("trialwatch.checks")
+
+# A trial's calls by number: 1 the first questions, 2 widening, 3 the second try with the PDF pages, and this one,
+# the first questions once more when their answer was cut off
+LONGER_CALL = 4
+
 
 def trial_pages(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet) -> list[Page]:
     """Every page of the current version of each document of the set's kinds linked to the trial."""
@@ -344,6 +349,13 @@ def _ask_with_text(conn: psycopg.Connection, client: MessagesClient, settings: S
     call, call_answers = ask(client, first_request, question_keys(questions))
     trace.add("call", tracing.call_data(1, settings, first, questions), call.duration_ms)
     count_call(result, 1, call, request_for_trace(first_request))
+    if call.stop_reason == llm.CUT_OFF:
+        # many questions: the answer, its thinking included, was longer than the setup allows
+        longer = replace(settings, max_tokens=2 * settings.max_tokens)
+        longer_request = build_request(longer, prompt, first, questions, context)
+        call, call_answers = ask(client, longer_request, question_keys(questions))
+        trace.add("call", tracing.call_data(LONGER_CALL, longer, first, questions), call.duration_ms)
+        count_call(result, LONGER_CALL, call, request_for_trace(longer_request))
     if call.error:
         result.error = call.error
         return None
@@ -1157,7 +1169,8 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
                    should_stop: Callable[[], bool] | None, capped: bool,
                    keep: Callable[[dict], None] | None) -> "bool | batching.Waiting | Held":
     """One round: the trials not judged yet, from the answers of the run's batches (recorded as they are
-    collected); the requests still unanswered go into the next batch."""
+    collected); the requests still unanswered go into the next batches, sent whenever batching.MOST_KEPT_BYTES
+    of them are waiting and at the end."""
     batches = batches_db.batches_of_run(conn, check_run_id=run_id)
     answers, sends, running = batching.answers(conn, client, batches, OPERATION)
     if running is not None:
@@ -1170,6 +1183,9 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
     wanted = state["trials"]
     names = core.trial_names(conn, wanted)
     judged = checks_db.judged_trials(conn, run_id)
+    round_number = batching.next_round(batches)
+    # the round's last batch so far, or Held when the cap had no room for its first
+    sent: batching.Waiting | Held | None = None
     stopped = False
     for number, trial_id in enumerate(wanted, start=1):
         if trial_id in judged:
@@ -1186,28 +1202,59 @@ def _batched_round(conn: psycopg.Connection, client: MessagesClient, run_id: int
                                        confirm=bool(state.get("reuse")))
         except llm.Pending:
             # its next call goes into the next batch
+            if replay.pending_bytes < batching.MOST_KEPT_BYTES:
+                continue
+            sent, all_sent = _send_portion(conn, client, run_id, replay.take_pending(), round_number, sent, state,
+                                           progress, capped, keep)
+            if not all_sent:
+                return sent
             continue
         _report_trial(progress, f"{number}/{len(wanted)}", names[trial_id], trial_result)
         state["evidence"] += trial_result.evidence
         state["verified"] += trial_result.verified
         state["widened"] += trial_result.widened
-    if stopped or not replay.pending:
-        return stopped
-    pending = list(replay.pending.values())
-    estimated = batching.estimate(pending)
-    if capped and batching.over_cap(conn, estimated):
+    if stopped:
+        if sent is not None:
+            # what this round sent already is cancelled: nobody will come back for its answers
+            batching.settle(conn, client, batches_db.batches_of_run(conn, check_run_id=run_id), OPERATION)
+        return True
+    if replay.pending:
+        sent, _ = _send_portion(conn, client, run_id, replay.take_pending(), round_number, sent, state, progress,
+                                capped, keep)
+    if sent is None:
+        return False
+    return sent
+
+
+def _send_portion(conn: psycopg.Connection, client: MessagesClient, run_id: int, pending: list[llm.PendingRequest],
+                  round_number: int, sent: batching.Waiting | None, state: dict, progress: Progress, capped: bool,
+                  keep: Callable[[dict], None] | None) -> "tuple[batching.Waiting | Held, bool]":
+    """Send these requests, as many as the spending cap has room for: the batch the run waits on now, and
+    whether all of them were sent. `sent` is what the round sent before: without room for even one request
+    the run waits on that, or, when there is none, is Held."""
+    costs = [batching.cost_of(asked.request, expected_output_tokens(asked.request)) for asked in pending]
+    fitting = len(pending)
+    if capped:
+        fitting = batching.within_cap(conn, costs)
+    if fitting == 0 and sent is None:
+        estimated = sum(costs, Decimal(0))
         # kept with the job: it is let go again only once the cap leaves room for this (jobs_db.resume_held)
         state["held_usd"] = str(estimated)
-        return Held(estimated)
+        return Held(estimated), False
+    if fitting < len(pending):
+        report(progress, f"the spending cap has room for {fitting} of {len(pending)} requests: the others wait "
+                         "for what the ones sent really cost")
+    if fitting == 0:
+        return sent, False
+    estimated = sum(costs[:fitting], Decimal(0))
     if keep is not None:
         # what the round counted is kept before sending: a failed send is tried again from here
         keep(state)
-    waiting = batching.submit(conn, client, pending, OPERATION, batching.next_round(batches), estimated,
+    waiting = batching.submit(conn, client, pending[:fitting], OPERATION, round_number, estimated,
                               check_run_id=run_id)
-    report(progress, f"round {waiting.round}: {len(pending)} requests sent in batch {waiting.provider_batch_id} "
+    report(progress, f"round {waiting.round}: {fitting} requests sent in batch {waiting.provider_batch_id} "
                      f"(about {llm.dollars(estimated)}); the run waits for its answers")
-    return waiting
-
+    return waiting, fitting == len(pending)
 
 
 def _finish_batched_run(conn: psycopg.Connection, run_id: int, state: dict, progress: Progress,

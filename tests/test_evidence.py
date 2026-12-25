@@ -154,8 +154,9 @@ def api_error(kind, message):
 
 class FakeClient:
     """The model: each call answers with the next of `replies` (a list of answers), or raises it when
-    it is an exception. Its batches (FakeBatches) answer each request the same way, in turn; a reply
-    EXPIRED, ERRORED or REFUSED there is that batch result instead."""
+    it is an exception; CUT_SHORT is an answer that reached max_tokens. Its batches (FakeBatches) answer
+    each request the same way, in turn; a reply EXPIRED, ERRORED or REFUSED there is that batch result
+    instead."""
 
     def __init__(self, *replies):
         self.replies = list(replies)
@@ -171,6 +172,8 @@ class FakeClient:
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):
             raise reply
+        if reply == CUT_SHORT:
+            return self.message([], "max_tokens")
         return self.message(reply, self.stop_reason)
 
     def message(self, reply, stop_reason):
@@ -182,6 +185,7 @@ class FakeClient:
 EXPIRED = "expired"
 ERRORED = "errored"
 REFUSED = "refused"
+CUT_SHORT = "cut short"
 
 
 class FakeBatches:
@@ -217,6 +221,8 @@ class FakeBatches:
                 outcome = SimpleNamespace(type="errored", error=SimpleNamespace(type="error", error=error))
             elif reply == REFUSED:
                 outcome = SimpleNamespace(type="succeeded", message=self.client.message([], "refusal"))
+            elif reply == CUT_SHORT:
+                outcome = SimpleNamespace(type="succeeded", message=self.client.message([], "max_tokens"))
             else:
                 outcome = SimpleNamespace(type="succeeded", message=self.client.message(reply, "end_turn"))
             lines.append(SimpleNamespace(custom_id=request["custom_id"], result=outcome))
@@ -769,6 +775,41 @@ def test_pages_with_only_a_header_are_not_read_either(conn):
     summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
     assert client.requests == []
     assert "no readable page text" in summary.failed[CT]
+
+
+NOTE = "The trial ended before any patient was included. No results are available."
+
+
+def test_a_note_of_one_sentence_is_asked_about_once_ocr_found_no_picture(conn):
+    trial = seed(conn, [NOTE])
+    nobody = [answer("participants", found=False, kind="other"),
+              answer("cancelled", quote="The trial ended before any patient was included", page=1),
+              answer("endpoint:11", found=False, kind="other"), answer("endpoint:12", found=False, kind="other")]
+    before = ev.run(conn, FakeClient(), [trial], default_settings(), PROMPT)
+    assert "no readable page text" in before.failed[CT]
+    core.save_page_looks(conn, trial_file(conn, trial), {1: core.PageLook(False)})
+    summary = ev.run(conn, FakeClient(nobody), [trial], default_settings(), PROMPT)
+    assert summary.failed == {} and sum(summary.labels.values()) == 1
+
+
+def test_an_answer_cut_off_is_asked_for_once_more_with_twice_the_room(conn):
+    trial = seed(conn)
+    client = FakeClient(CUT_SHORT, GOOD)
+    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    assert summary.labels == {"not full": 1}
+    longest = default_settings().max_tokens
+    assert [request["max_tokens"] for request in client.requests] == [longest, 2 * longest]
+    assert client.requests[0]["messages"] == client.requests[1]["messages"]
+    # both answers are billed and shown
+    assert summary.input_tokens == 1000
+    assert [step["call"] for step in steps_named(conn, summary.run_id, "call")] == [1, ev.LONGER_CALL]
+
+
+def test_an_answer_cut_off_twice_fails_its_trial(conn):
+    trial = seed(conn)
+    client = FakeClient(CUT_SHORT, CUT_SHORT)
+    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    assert len(client.requests) == 2 and "max_tokens" in summary.failed[CT]
 
 
 NOTHING = [answer("participants", found=False, kind="other"), answer("cancelled", found=False, kind="other"),

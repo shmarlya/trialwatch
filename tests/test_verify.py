@@ -2,6 +2,8 @@
 cites, as whole words and long enough to prove something; a page counts as read only when its text
 layer holds enough letters."""
 
+from dataclasses import replace
+
 from trialwatch.checks import verify
 from trialwatch.db.core import Page
 
@@ -61,6 +63,17 @@ def test_a_page_counts_as_read_only_with_enough_letters():
     assert verify.some_page_readable(pages) and not verify.every_page_readable(pages)
     assert verify.every_page_readable([a_page(letters)])
     assert not verify.some_page_readable([])
+
+
+def test_a_short_note_is_text_to_ask_about_unless_a_page_may_be_a_picture():
+    note = "No patients were included, therefore there are no results."
+    read = replace(a_page(note), is_picture=False)
+    assert verify.some_page_readable([read])
+    # OCR has not looked at it, or it is a picture with a header: its content may be missing
+    assert not verify.some_page_readable([a_page(note)])
+    assert not verify.some_page_readable([replace(a_page(note), is_picture=True)])
+    assert not verify.some_page_readable([read, a_page("")])
+    assert not verify.some_page_readable([replace(a_page("Page 1"), is_picture=False)])
 
 
 def test_text_is_compared_in_one_normal_form():

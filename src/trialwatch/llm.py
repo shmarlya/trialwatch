@@ -42,6 +42,8 @@ MAX_RETRIES = 4
 TIMEOUT = anthropic.Timeout(15 * 60, connect=5.0)
 # On a safety refusal the API can re-run the request on the model Anthropic recommends
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Why an answer stopped when it reached the request's max_tokens: it is cut short, and no answer
+CUT_OFF = "max_tokens"
 # Errors that are the same for every call (no or bad credentials): whatever runs the calls stops
 BAD_CREDENTIALS = (anthropic.AuthenticationError, anthropic.PermissionDeniedError)
 
@@ -348,7 +350,7 @@ def result_from_message(message: Any, requested_model: str, batch: bool) -> Call
         stop_reason=message.stop_reason,
         raw_text=first_text(message.content, ""),
     )
-    if message.stop_reason in ("refusal", "max_tokens"):
+    if message.stop_reason in ("refusal", CUT_OFF):
         result.error = f"stop_reason {message.stop_reason}"
         details = getattr(message, "stop_details", None)
         category = getattr(details, "category", None)

@@ -7,6 +7,7 @@ from conftest import default_settings
 from test_evidence import (
     CT,
     CT_2,
+    CUT_SHORT,
     ERRORED,
     EXPIRED,
     GOOD,
@@ -152,6 +153,16 @@ def test_an_unanswered_request_is_sent_again_then_fails_its_trial(conn):
     assert summary.failed[CT].startswith("BatchErrored: overloaded_error")
     run = conn.execute("SELECT status, trials, errors FROM checks.run WHERE id = %s", (summary.run_id,)).fetchone()
     assert run == ("failed", 2, 1)
+
+
+def test_an_answer_cut_off_in_a_batch_is_asked_for_again_in_the_next_round(conn):
+    trials = [seed(conn), seed(conn, ct_number=CT_2)]
+    client = FakeClient(CUT_SHORT, GOOD, GOOD)
+    summary, outcomes = run_until_done(conn, client, trials, default_settings(), {})
+    assert summary.labels == {"not full": 2} and len(outcomes) == 3
+    assert [len(batch["requests"]) for batch in client.batches.sent] == [2, 1]
+    calls = calls_of(conn, summary.run_id)
+    assert sorted(call[1] for call in calls) == [1, 1, ev.LONGER_CALL]
 
 
 def test_a_refusal_in_a_batch_is_asked_again_directly_with_the_fallback(conn):

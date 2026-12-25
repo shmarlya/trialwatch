@@ -132,7 +132,10 @@ flowchart TB
   signature page) has no other text than its own, so it counts as read. A page OCR has not looked at (a file of
   over 1,000 pages) or a picture it could not read still counts as unread; the setup allows a few (`unreadable_pages_allowed`, 1 by default): with at most
   that many such pages, and at least one readable one, answers from every page still count as the whole
-  document. The trial page shows which pages had no text.
+  document. The trial page shows which pages had no text. Documents of a few words and nothing else ("The trial ended
+  before any patient was included") are asked about too, once OCR found no page of them is a picture.
+- **An answer cut off.** With many registered end points an answer can reach the setup's `max_tokens`, its thinking
+  included. It is no answer; the same questions are asked once more with twice the room (call 4 on the trial page).
 - **Don't know, and widening.** The model may answer `dont_know` (stored as `checks.answer.found` NULL) when it
   can't tell. A question not answered from retrieved pages, or an endpoint found there only as not reported, is
   asked again with every page, so a retrieval miss never becomes "not reported". When every page is too long to

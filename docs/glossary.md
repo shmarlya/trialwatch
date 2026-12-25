@@ -147,7 +147,7 @@ See [checks](checks.md).
 | **Refusal fallback** | If the model's safety checks decline a request, the API can re-run it on another recommended model; the answer stores which model served it. |
 | **Retrieval** | Picking the pages a question needs: full-text search per question; small documents are sent whole, and a miss is asked again with every page ("widening"). |
 | **Verified quote** | Evidence whose quote really occurs, as whole words, on the page it cites (at least 10 characters), or a result whose numbers do. Only verified quotes count. Also called grounding. |
-| **Readable page** | A page whose text layer holds at least 200 letters. On an unreadable (scanned) page "not found" can't mean "not reported". |
+| **Readable page** | A page whose text layer holds at least 200 letters. A document of fewer is read too when OCR found no page of it is a picture: a note such as "no patients were included". On an unreadable (scanned) page "not found" can't mean "not reported". |
 | **Don't know** | An answer the model may give when it can't tell; it never counts as "not reported". |
 | **Judgement run** | One run of the evidence check (`checks.run`), with its model, effort, prompt and requirement set texts; each run is a version. |
 | **Trace** | Every step of judging one trial in one run (`checks.step`): questions, pages, retrieval, each model call as sent and answered, quote checks, rules. |

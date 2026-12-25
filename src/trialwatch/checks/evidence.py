@@ -56,6 +56,11 @@ from trialwatch.trials import readiness
 
 log = logging.getLogger("trialwatch.checks")
 
+# A trial's calls by number: 1 the first questions, 2 widening, 3 the second try with the PDF pages, and this one,
+# the first questions once more when their answer was cut off
+LONGER_CALL = 4
+
+
 def trial_pages(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet) -> list[Page]:
     """Every page of the current version of each document of the set's kinds linked to the trial."""
     return core.trial_pages(conn, trial_id, requirement_set.document_kinds)
@@ -344,6 +349,13 @@ def _ask_with_text(conn: psycopg.Connection, client: MessagesClient, settings: S
     call, call_answers = ask(client, first_request, question_keys(questions))
     trace.add("call", tracing.call_data(1, settings, first, questions), call.duration_ms)
     count_call(result, 1, call, request_for_trace(first_request))
+    if call.stop_reason == llm.CUT_OFF:
+        # many questions: the answer, its thinking included, was longer than the setup allows
+        longer = replace(settings, max_tokens=2 * settings.max_tokens)
+        longer_request = build_request(longer, prompt, first, questions, context)
+        call, call_answers = ask(client, longer_request, question_keys(questions))
+        trace.add("call", tracing.call_data(LONGER_CALL, longer, first, questions), call.duration_ms)
+        count_call(result, LONGER_CALL, call, request_for_trace(longer_request))
     if call.error:
         result.error = call.error
         return None

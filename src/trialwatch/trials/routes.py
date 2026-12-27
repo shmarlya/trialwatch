@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
-from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex, item_views
+from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex, item_views, kinds_read
 from trialwatch.db import core, overview
 from trialwatch.db import items as items_db
 from trialwatch.db import numbers as numbers_db
@@ -303,6 +303,7 @@ def trial_page(
     for step in steps:
         if step.name == "call":
             calls[step.seq] = call_view(step.data)
+    read = kinds_read(steps)
     # a check again uses the setup of the judgement shown, by default
     judgement_config = None
     if prompt_params:
@@ -317,6 +318,8 @@ def trial_page(
         "judgement": chosen,
         "requirements": default_settings().requirements,
         "can_be_checked": can_be_checked(documents),
+        "study_report_read": "study-report" in read,
+        "only_study_report": read == {"study-report"},
         "items": items,
         "questions": questions,
         "steps": steps,

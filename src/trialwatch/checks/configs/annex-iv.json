@@ -1,5 +1,5 @@
 {
-  "description": "The 24 items of Annex IV: results summaries read whole, every item and every registered end point asked",
+  "description": "The 24 items of Annex IV: the results summary read whole, then study reports in parts for what it lacks",
   "model": "claude-haiku-5-5",
   "effort": "high",
   "method": "text",
@@ -9,11 +9,40 @@
   "fallbacks": true,
   "whole_pages": 150,
   "top_k": 4,
-  "max_text_chars": 1600000,
+  "max_text_chars": 200000,
   "unreadable_pages_allowed": 1,
-  "widen_top_k": 20,
-  "widen_max_chars": 400000,
+  "pages_in_parts": 600,
   "second_try_pages": 30,
   "mode": "batch",
-  "document_weights": []
+  "document_weights": [
+    {
+      "kind": "results-summary",
+      "title": "",
+      "weight": 2
+    },
+    {
+      "title": "synops",
+      "weight": 2
+    },
+    {
+      "title": "csr[-_ ]?body|report[-_ ]body",
+      "weight": 1
+    },
+    {
+      "title": "(?<![a-z])prot(ocol)?(?![a-z])|amendment|app[-_ ]?16[-_.]?1[-_.]?1(?![0-9])|(?<![0-9])16[-_.]1[-_.]1(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "(?<![a-z])sap(?![a-z])|statistical analysis plan|stat[-_ ]?method|app[-_ ]?16[-_.]?1[-_.]?9(?![0-9])|(?<![0-9])16[-_.]1[-_.]9(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "(?<![a-z])crf(?![a-z])|case report form|app[-_ ]?16[-_.]?1[-_.]?2(?![0-9])|(?<![0-9])16[-_.]1[-_.]2(?![0-9])",
+      "weight": 0.1
+    },
+    {
+      "title": "narrativ|listing|app[-_ ]?16[-_.]?2(?![0-9])|(?<![0-9])16[-_.]2(?![0-9])",
+      "weight": 0.3
+    }
+  ]
 }

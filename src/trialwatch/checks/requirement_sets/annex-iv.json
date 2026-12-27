@@ -1,8 +1,9 @@
 {
   "name": "annex-iv",
   "title": "Results reported in full: the 24 items of Annex IV",
-  "description": "Whether a trial's results summary contains each of the 24 items that Annex IV of Regulation (EU) No 536/2014 lists (A1 to F4). Annex IV names the items and says little about what each needs, so the questions are TrialWatch's reading of it. Each item is reported, partly reported, missing, not applicable or undecided. Missing needs the whole document read; anything the rules can't settle is undecided, for a person. A trial in which nobody took part has a label of its own and is not counted.",
-  "document_kinds": ["results-summary"],
+  "description": "Whether a trial's results summary contains each of the 24 items that Annex IV of Regulation (EU) No 536/2014 lists (A1 to F4). Annex IV names the items and says little about what each needs, so the questions are TrialWatch's reading of it. Each item is reported, partly reported, missing, not applicable or undecided. What the summary lacks is looked for in the trial's study reports, if it has any: an item found only there counts, and the trial's page says so. Missing needs the whole summary read; anything the rules can't settle is undecided, for a person. A trial in which nobody took part has a label of its own and is not counted.",
+  "document_kinds": ["results-summary", "study-report"],
+  "read_last": ["study-report"],
   "not_reported_kinds": ["narrative_only", "chart_only", "redacted", "not_analysed", "partial_result"],
   "left_out_kinds": ["not_conducted"],
   "item_answers": true,

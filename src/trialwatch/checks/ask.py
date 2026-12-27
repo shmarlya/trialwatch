@@ -29,6 +29,12 @@ FOUND_ANSWERS = ("yes", "no", "dont_know")
 # The line before a request's questions, and what each of them starts with
 ASKED = "Answer each of these questions once, by its key:"
 QUESTION_MARK = "- "
+# Said before the questions when the pages are one part of documents read part by part (checks/parts.py)
+ONE_PART = (
+    "These pages are one part of longer documents, which are read part by part. Where a question says what was "
+    "found on other pages, quote what these pages add to it, with the kind of both together; if they add "
+    "nothing, answer no."
+)
 # Output tokens an answer takes with its thinking, to estimate a batch: measured 300 to 350 for the 24 items'
 # many questions (2026-12-24); a few questions take more each, which the usual allowance covers
 TOKENS_PER_ANSWER = 400
@@ -110,13 +116,21 @@ def describe_trial(context: dict) -> str:
 
 
 def build_request(
-    settings: Settings, prompt: Prompt, pages: list[Page], questions: list[Question], context: dict
+    settings: Settings,
+    prompt: Prompt,
+    pages: list[Page],
+    questions: list[Question],
+    context: dict,
+    found: dict[str, str] | None = None,
 ) -> dict:
-    """The text method's request: the trial, then its documents' page text, then the questions."""
+    """The text method's request: the trial, then its documents' page text, then the questions. For one part
+    of documents read part by part, `found` says what other pages gave for a question, by its key (may be
+    empty)."""
+    asked = f"{ASKED}\n{_questions_text(questions)}"
+    if found is not None:
+        asked = f"{ONE_PART}\n\n{ASKED}\n{_questions_text(questions, found)}"
     content = (
-        f"<trial>\n{describe_trial(context)}\n</trial>\n\n"
-        f"<documents>\n{render_pages(pages)}\n</documents>\n\n"
-        f"{ASKED}\n{_questions_text(questions)}"
+        f"<trial>\n{describe_trial(context)}\n</trial>\n\n<documents>\n{render_pages(pages)}\n</documents>\n\n{asked}"
     )
     return _request(settings, prompt, questions, content)
 
@@ -157,12 +171,14 @@ def expected_output_tokens(request: dict) -> int:
     return max(batching.OUTPUT_ALLOWANCE, questions * TOKENS_PER_ANSWER)
 
 
-def _questions_text(questions: list[Question]) -> str:
+def _questions_text(questions: list[Question], found: dict[str, str] | None = None) -> str:
     question_lines = []
     for question in questions:
         line = f"{QUESTION_MARK}{question.key}: {question.text}"
         if question.guidance:
             line = f"{line}\n  ({question.guidance})"
+        if found is not None and question.key in found:
+            line = f"{line}\n  Found on other pages so far: {fenced(found[question.key])}"
         question_lines.append(line)
     return "\n".join(question_lines)
 
@@ -257,19 +273,16 @@ def ask(client: MessagesClient, request: dict, keys: list[str]) -> tuple[CallRes
                 answers[key] = answer
             elif _differs(answers[key], answer):
                 # two different answers to one question: neither is settled by its position, a person looks
-                answers[key] = {
-                    "key": key,
-                    "found": "dont_know",
-                    "quote": "",
-                    "document": 0,
-                    "page": 0,
-                    "kind": "other",
-                    "note": "the model answered this question twice, differently",
-                }
+                answers[key] = no_clear_answer(key, "the model answered this question twice, differently")
     except (ValueError, KeyError, TypeError) as exc:
         result.error = f"invalid answer: {type(exc).__name__}: {exc}"
         answers = {}
     return result, answers
+
+
+def no_clear_answer(key: str, why: str) -> dict:
+    """An answer that settles nothing, in the model's format, for a question it did not answer clearly."""
+    return {"key": key, "found": "dont_know", "quote": "", "document": 0, "page": 0, "kind": "other", "note": why}
 
 
 def _differs(first: dict, second: dict) -> bool:

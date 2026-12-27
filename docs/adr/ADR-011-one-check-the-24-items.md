@@ -74,8 +74,10 @@ baseline of the short evaluation was made with the three questions and must be a
 
 ## Revisit when · Lab
 
-**Revisit when:** a dataset asks something the 24 items don't hold; study reports are read (then the trials with only
-a report are checked again).
+**Revisit when:** a dataset asks something the 24 items don't hold.
+
+**Study reports are read again:** the check looks in them for what a trial's summary lacks, part by part, and judges a
+trial that has no summary on its report alone ([checks](../checks.md)). So the last drawback of option B is gone.
 
 **Lab:** `tests/test_gold_readings.py` (what each answer gives) and the count above, on the published answers of
 2026-12-27.

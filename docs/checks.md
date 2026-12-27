@@ -43,10 +43,11 @@ flowchart TB
     whole --> model_call
     model_call --> verify["Verify quotes<br>on or near the cited page, as whole words"]
     verify --> widen{"answered from<br>retrieved pages only?"}
-    widen -- "unanswered, or not reported" --> again["Ask again with every page"] --> verify
+    widen -- "unanswered, or not reported" --> again["Ask again with every page,<br>in parts when they are too long"] --> verify
     widen -- "settled" --> second{"undecided<br>by the rules?"}
     second -- "yes, once" --> pictures["Second try<br>only the open questions, with up to 30 pages<br>of the PDF itself"] --> verify
-    second -- "no" --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
+    second -- "no" --> last["Read last, part by part<br>study reports, for what the summary lacks"]
+    last --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
     rules --> judgement["Judgement<br>every item's answer, the share reported in full,<br>and the trace"]
     judgement --> published["Published"]
 ```
@@ -73,8 +74,8 @@ flowchart TB
   against the trial; with no endpoint left, the trial is undecided). The last two are asked again with every page
   when first seen on retrieved pages. The web interface's Requirements page shows every set.
 - **The 24 items of Annex IV.** The set asks a results summary for each of the 24 items that Annex IV of the
-  Clinical Trials Regulation lists. It reads no other document: a trial with only a study report is not checked.
-  Each item is a part, so the set has `item_answers`: a part is `reported`, `partly reported` (something the item
+  Clinical Trials Regulation lists, then the trial's study reports for what the summary lacks (below, "Study
+  reports, read last"). Each item is a part, so the set has `item_answers`: a part is `reported`, `partly reported` (something the item
   asks for is missing, not all of it), `missing`, `not applicable` or `undecided`.
   - **The trial's result** is the percentage of its items reported in full, among those with a decided answer
     (`checks.items_reported`); undecided items and those that don't apply are left out. The pages show only this
@@ -141,14 +142,26 @@ flowchart TB
   document. The trial page shows which pages had no text. Documents of a few words and nothing else ("The trial ended
   before any patient was included") are asked about too, once OCR found no page of them is a picture.
 - **An answer cut off.** With many registered end points an answer can reach the setup's `max_tokens`, its thinking
-  included. It is no answer; the same questions are asked once more with twice the room (call 4 on the trial page).
+  included. It is no answer; the same questions are asked once more with twice the room (call 4 on the trial page;
+  for a part of a long document, the call after it).
 - **Don't know, and widening.** The model may answer `dont_know` (stored as `checks.answer.found` NULL) when it
   can't tell. A question not answered from retrieved pages, or an endpoint found there only as not reported, is
-  asked again with every page, so a retrieval miss never becomes "not reported". When every page is too long to
-  send (`max_text_chars`, e.g. a study report of thousands of pages), it is asked again with the `widen_top_k`
-  best pages per question and their neighbours, up to `widen_max_chars` of text: a result found there counts,
-  "not found" there is still not the whole document. What the rules still can't settle is **undecided**, never
-  a guess.
+  asked again with every page, so a retrieval miss never becomes "not reported". Pages too long for one request
+  are read in parts (next). What the rules still can't settle is **undecided**, never a guess.
+- **Long documents, part by part.** Documents with more text than one request takes (`max_text_chars`: 200,000
+  characters, so a request stays under the 100,000 tokens from which Haiku costs five times as much) are read in
+  parts (`checks/parts.py`), at most `pages_in_parts` pages for a trial (600). The next part has the best pages of
+  the search for the questions still open, with their neighbours, then the rest in order. Each question is sent with
+  the passage found for it so far, so an answer spread over two parts can be put together, and it is asked until the
+  rules settle it as reported. The best answer of all parts counts: a result, then a partial result, then another
+  passage, then "don't know". "Not found" is the whole document only when every page was read. Each part is a
+  request, so in batches a round, of its own.
+- **Study reports, read last.** A requirement set may name document kinds to read after the others (`read_last`),
+  part by part and only for what the others don't report. The 24 items do so with study reports: Annex IV is about
+  the results summary, and an answer found only in a study report counts and is labelled so ("only in the study
+  report", in the rule of its trace too). Nothing found there changes nothing: what the summary lacks stays
+  missing, whether or not every page of the report was read. A trial with no summary is judged on its study report
+  alone. Study reports get no second try with PDF pages.
 - **Second try, with the PDF pages.** Before a question is left undecided, it is asked once more with the pages
   themselves, cut out of the PDF (`checks/second_try.py`, setup value `second_try_pages`: 30 by default, 0 for
   none), so the model also sees tables whose text came out in pieces, charts and blacked-out results. A trial of

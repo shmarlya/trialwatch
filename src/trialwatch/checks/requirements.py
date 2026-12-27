@@ -108,6 +108,9 @@ class RequirementSet:
     title: str
     description: str
     document_kinds: tuple[str, ...]
+    # those of document_kinds that are read after the others, in parts, and only for what the others don't
+    # report: an answer found there counts and says so, and finding nothing there changes nothing
+    read_last: tuple[str, ...]
     not_reported_kinds: frozenset[str]
     # kinds besides numeric_result that settle a numeric_result question as reported
     reported_kinds: frozenset[str]
@@ -122,6 +125,11 @@ class RequirementSet:
     # the file as read, and its sha256: stored with every run that uses it
     text: str
     sha256: bytes
+
+    @property
+    def read_first(self) -> tuple[str, ...]:
+        """The document kinds a trial is judged on first: all but those of read_last."""
+        return tuple(kind for kind in self.document_kinds if kind not in self.read_last)
 
 
 @dataclass(frozen=True)
@@ -181,7 +189,7 @@ def load(name: str) -> RequirementSet:
         kinds.append(kind)
     return RequirementSet(
         name=data["name"], title=data["title"], description=data["description"], document_kinds=tuple(kinds),
-        not_reported_kinds=frozenset(data["not_reported_kinds"]),
+        read_last=tuple(data.get("read_last", [])), not_reported_kinds=frozenset(data["not_reported_kinds"]),
         left_out_kinds=frozenset(data.get("left_out_kinds", [])),
         reported_kinds=frozenset(data.get("reported_kinds", [])),
         requirements=tuple(requirements),
@@ -227,6 +235,11 @@ def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
         if requirement.rule == "count_stated":
             counts.append(requirement.key)
     check_labels(name, data.get("labels", []), list(data["parts"]), counts)
+    for kind in data.get("read_last", []):
+        if kind not in data["document_kinds"]:
+            raise ValueError(f"{name}: read_last names {kind!r}, which is not one of its document_kinds")
+    if set(data.get("read_last", [])) == set(data["document_kinds"]):
+        raise ValueError(f"{name}: read_last names every document kind, so nothing is read first")
     meanings = {"reported_kinds": "reported", "not_reported_kinds": "not reported", "left_out_kinds": "left out"}
     for field_name in meanings:
         for kind in data.get(field_name, []):
@@ -509,6 +522,18 @@ def counts_of_people(item: Any) -> list[int]:
 # Added to the rule of an answer whose words the page's text lacks, and both the model and OCR read from its
 # picture (checks/second_try.py)
 FROM_PICTURE = ", read from the page's picture"
+# Added to the rule of an answer found in the documents read last and not in the others, with their kind
+# (RequirementSet.read_last): ", found only in a study report"
+ONLY_IN = ", found only in a "
+
+
+def only_in(rule: str) -> str | None:
+    """The kind of document an answer was found in alone, in words ("study report"), from its rule; None when
+    the documents read first have it."""
+    kind = rule.partition(ONLY_IN)[2]
+    if not kind:
+        return None
+    return kind
 
 
 def settle(trace: dict[str, dict], key: str, value: bool | None, rule: str) -> bool | None:
@@ -528,11 +553,13 @@ def is_left_out(requirement_set: RequirementSet, question: Question, item: Any) 
 def settle_question(requirement_set: RequirementSet, question: Question, item: Any,
                     trace: dict[str, dict]) -> bool | None:
     """The value of one question under its rule. `item` is its evidence (found: True, False or None
-    for "I don't know"; verified, kind, quote, around, whole, from_picture) or None when the model gave no
-    answer."""
+    for "I don't know"; verified, kind, quote, around, whole, from_picture, only_in) or None when the model
+    gave no answer."""
     value = _settled_by_rule(requirement_set, question, item, trace)
     if item is not None and item.from_picture:
         trace[question.key]["rule"] += FROM_PICTURE
+    if item is not None and item.only_in is not None:
+        trace[question.key]["rule"] += ONLY_IN + item.only_in.replace("-", " ")
     return value
 
 

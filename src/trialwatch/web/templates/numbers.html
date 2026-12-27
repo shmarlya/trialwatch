@@ -12,8 +12,8 @@
     ("trials", "Trials we follow", "Every trial a source lists, whatever its status.", "/trials" if can("view") else none),
     ("recruiting", "Recruiting now", "Looking for participants: the trials you can find a place in.", "/find"),
     ("with_results", "With a results document", "Its registry holds a summary of results or a study report.", none),
-    ("with_summary", "With a summary of results", "The document EU law asks for. Only these can be checked.", none),
-    ("checked", "Checked", "Its summary of results was read and the result published.", "/checked"),
+    ("with_summary", "With a summary of results", "The document EU law asks for.", none),
+    ("checked", "Checked", "Its results were read and what they report is published.", "/checked"),
   ] %}
   <div class="table-wrap">
   <table class="numbers-table">
@@ -30,9 +30,9 @@
   </div>
   <p class="small muted">Most trials are still running, so their registry has no results yet; a trial that recruits now is
     still running too, so it is rarely checked.{% if total.with_results > total.with_summary %}
-    {{ "{:,}".format(total.with_results - total.with_summary) }} trials have only a study report, which is not
-    checked.{% endif %}{% if total.with_summary > total.checked %}
-    {{ "{:,}".format(total.with_summary - total.checked) }} trials with a summary are not checked yet: no readable
-    text in it, or their check is still to come.{% endif %}{% if sources | length > 1 %} A trial two sources hold counts once in all.{% endif %}</p>
+    {{ "{:,}".format(total.with_results - total.with_summary) }} trials have no summary but a study report, which is
+    read instead.{% endif %}{% if total.with_results > total.checked %}
+    {{ "{:,}".format(total.with_results - total.checked) }} trials with a results document are not checked yet: no
+    readable text in it, or their check is still to come.{% endif %}{% if sources | length > 1 %} A trial two sources hold counts once in all.{% endif %}</p>
 </details>
 {% endmacro %}

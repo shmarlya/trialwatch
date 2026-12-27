@@ -328,7 +328,7 @@ def test_the_trial_page_shows_the_answer_to_each_item(admin_client, app_conn):
 
 def test_the_setup_of_the_24_items_reads_a_results_summary_whole():
     settings = check_settings.load("annex-iv")
-    assert settings.requirements == "annex-iv" and ANNEX.document_kinds == ("results-summary",)
+    assert settings.requirements == "annex-iv" and ANNEX.read_first == ("results-summary",)
     assert settings.whole_pages >= 100
 
 

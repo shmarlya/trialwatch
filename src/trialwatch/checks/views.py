@@ -11,6 +11,7 @@ from trialwatch.checks.requirements import (
     REPORTED,
     UNDECIDED,
     RequirementSet,
+    only_in,
 )
 from trialwatch.db import overview
 
@@ -21,6 +22,7 @@ STEP_TITLES = {
     "retrieval": "Retrieval: what the model is shown",
     "call": "Model call",
     "widening": "Widening",
+    "parts": "Long documents, read part by part",
     "second_try": "Second try, with the PDF pages",
     "verification": "Quote verification",
     "rules": "Rules",
@@ -110,6 +112,30 @@ def call_view(data: dict) -> CallView:
     return CallView(data.get("call", 0), asked, message, schema, settings, answer_text, answers, answer_error)
 
 
+def has_only(kind: str, steps: list[overview.StepRow]) -> bool:
+    """Whether every document a judgement was made on is of this kind, from its trace. Not when the text of
+    another one was not extracted yet: the trace doesn't say of what kind that is."""
+    kinds = set()
+    for step in steps:
+        if step.name != "pages":
+            continue
+        if step.data.get("documents_without_text"):
+            return False
+        for document in step.data["documents"]:
+            kinds.add(document["kind"])
+    return kinds == {kind}
+
+
+def kinds_read_in_parts(steps: list[overview.StepRow]) -> set[str]:
+    """The kinds of documents a judgement really read part by part, such as study reports: not one that is a
+    scan without text, nor one it had no question left for."""
+    kinds = set()
+    for step in steps:
+        if step.name == "parts":
+            kinds.update(step.data.get("kinds", []))
+    return kinds
+
+
 # --- the 24 items of Annex IV ---------------------------------------------------------------------
 
 
@@ -128,6 +154,11 @@ class FactView:
         """Whether its quote was read from the page's picture, because the page's text lacks it."""
         return self.rule.endswith(FROM_PICTURE)
 
+    @property
+    def only_in(self) -> str | None:
+        """The kind of document that alone has it ("study report"); None when the results summary does."""
+        return only_in(self.rule)
+
 
 @dataclass(frozen=True)
 class ItemView:
@@ -138,6 +169,11 @@ class ItemView:
     answer: str
     lacking: list[FactView]
     facts: list[FactView]
+
+    @property
+    def only_elsewhere(self) -> list[FactView]:
+        """The questions answered in full, but not by the results summary."""
+        return [fact for fact in self.facts if fact.only_in is not None and fact.answer == REPORTED]
 
 
 def item_views(

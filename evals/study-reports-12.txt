@@ -1,0 +1,14 @@
+# The 12 labelled items of bruckner/2026-03-16 that have a study report in the frozen snapshot, to test reading long
+# documents in parts (checks/parts.py): 9 with real reports of up to thousands of pages, 3 with a one-page statement
+2022-500350-42-01
+2022-501988-40-00
+2023-503420-19-00
+2023-504711-32-00
+2023-504978-38-00
+2023-505786-88-00
+2023-505787-11-00
+2023-506236-32-00
+2023-507682-25-00
+2024-512554-15-00
+2024-513568-24-00
+2024-516111-25-00

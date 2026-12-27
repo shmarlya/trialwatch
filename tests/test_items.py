@@ -166,7 +166,7 @@ def test_the_report_shows_what_is_missing_most_often_and_what_each_trial_lacks(a
 
 def test_the_report_without_any_judgement_says_so(app_conn):
     page = TestClient(web.app).get("/reports/items")
-    assert page.status_code == 200 and "No summary has been checked yet." in page.text
+    assert page.status_code == 200 and "No trial has been checked yet." in page.text
 
 
 def test_the_trial_page_shows_each_item_and_what_it_lacks(app_conn, trials):

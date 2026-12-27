@@ -17,13 +17,14 @@
   {% endcall %}
 </div>
 
-{{ summary(total, "Summaries checked", "of trials running in " ~ country if country else "of trials in the EU register", every_item=true) }}
+{{ summary(total, "Trials checked", "of trials running in " ~ country if country else "of trials in the EU register", every_item=true) }}
 
 <h2 id="items">Which items are missing most often</h2>
 <p class="small muted">Annex IV says little about what each item needs, so this is TrialWatch's reading of it, checked by an AI
-  that must quote the page. Choose an item to see the trials that lack it.</p>
+  that must quote the page. What a summary lacks counts when the trial's study report has it. Choose an
+  item to see the trials that lack it.</p>
 {% call data_table(class="stack", legend=[
-  ("Lacking", "The share of summaries without the item or with only a part of it. Those not settled and those the item doesn't apply to are left out."),
+  ("Lacking", "The share of trials without the item or with only a part of it. Those not settled and those the item doesn't apply to are left out."),
   ("Partly", "Something the item asks for is there, but not all of it."),
   ("Doesn't apply", "The trial can't have it, for example the results of secondary end points when none were registered."),
   ("Not settled", "The check could not decide it. It never counts as missing."),
@@ -41,7 +42,7 @@
     <td class="num" data-label="Not settled">{{ "{:,}".format(row.undecided) }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="muted">No summary has been checked yet.</td></tr>
+  <tr><td colspan="8" class="muted">No trial has been checked yet.</td></tr>
   {% endfor %}
 {% endcall %}
 

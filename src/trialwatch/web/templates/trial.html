@@ -106,7 +106,7 @@
 </div>
 {% endif %}
 
-<h2 id="items">What its results summary reports</h2>
+<h2 id="items">What its results report</h2>
 {% if judgements | length > 1 %}
 <div class="tabs">
   {% for other in judgements %}
@@ -115,7 +115,7 @@
 </div>
 {% endif %}
 {% if not judgement %}
-<p class="muted">{% if not can_be_checked %}Not checked: the register has no summary of results for this trial, and that is the document EU law asks for{% if documents %}. Other documents, such as study reports, are not checked{% endif %}.{% else %}Not checked yet.{% endif %}</p>
+<p class="muted">{% if not can_be_checked %}Not checked: the register has no summary of results and no study report for this trial.{% else %}Not checked yet.{% endif %}</p>
 {% if judgements | length == 1 %}<p class="small"><a href="/trials/{{ row.id }}?run={{ judgements[0].run_id }}#items">What an earlier check found →</a> <span class="muted">it asked other questions and no longer counts</span></p>{% endif %}
 {% else %}
 {% if judgement.withdrawn_at %}<div class="alert">Withdrawn {{ when(judgement.withdrawn_at) }} by {{ who(judgement.withdrawn_by) }}: {{ judgement.withdrawn_note }}. Kept here as published.</div>{% endif %}
@@ -123,11 +123,12 @@
 {% if judgement.error %}
 <div class="alert">{{ judgement.error }}</div>
 {% elif judgement.requirements == requirements %}
-<p class="small muted">EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of trial results must contain. This
-  is what the summary of this trial has, as TrialWatch reads the list. An AI looked for each answer, and code checked
-  that its quote is on the page. <a href="/reports/items">All trials</a></p>
+<p class="small muted">EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of trial results must contain. {% if only_study_report %}This
+  trial has no summary, so this is what its study report has{% else %}This is what the summary of this trial has{% endif %}, as
+  TrialWatch reads the list.{% if study_report_read and not only_study_report %} What the summary lacks was looked for in the study report too, and counts when it is there.{% endif %}
+  An AI looked for each answer, and code checked that its quote is on the page. <a href="/reports/items">All trials</a></p>
 {% set reported = items_reported(judgement.parts) %}
-<p class="verdict">{% if judgement.label == "nobody took part" %}The summary says that nobody took part, so most items make no sense here and none is held against the trial.{% elif reported.share is none %}No item could be settled.{% else %}<b>{{ percentage(judgement) }}</b> of the items are reported in full: {{ reported.reported }} of {{ reported.settled }}.{% if reported.undecided %} {{ reported.undecided }} more could not be settled.{% endif %}{% endif %} <span class="small muted">Checked {{ when(judgement.started_at) }}</span></p>
+<p class="verdict">{% if judgement.label == "nobody took part" %}Its results say that nobody took part, so most items make no sense here and none is held against the trial.{% elif reported.share is none %}No item could be settled.{% else %}<b>{{ percentage(judgement) }}</b> of the items are reported in full: {{ reported.reported }} of {{ reported.settled }}.{% if reported.undecided %} {{ reported.undecided }} more could not be settled.{% endif %}{% endif %} <span class="small muted">Checked {{ when(judgement.started_at) }}</span></p>
 {% if judgement.label != "nobody took part" %}
 {% call data_table(class="stack items") %}
   <tr><th>Item</th><th>What it asks</th><th>Answer</th><th data-sort="none">What we found</th></tr>
@@ -138,10 +139,11 @@
     <td data-label="Answer">{{ item_answer(item.answer) }}</td>
     <td class="small" data-label="What we found">
       {% for fact in item.lacking %}<div>{{ "Only in part" if fact.answer == "partly reported" else "Missing" }}: {{ fact.text }}</div>{% endfor %}
+      {% for fact in item.only_elsewhere if not only_study_report %}<div>From the {{ fact.only_in }}, not from the summary: {{ fact.text }}</div>{% endfor %}
       <details><summary>{{ item.facts | length }} question{% if item.facts | length != 1 %}s{% endif %} asked</summary>
         <ul>{% for fact in item.facts %}<li>{{ fact.text }} {{ item_answer(fact.answer) }}
           {% set found = fact.evidence %}
-          {% if found and found.found and found.quote %}<br>“{{ found.quote }}”{% if found.file_sha256 %} <a href="/files/{{ found.file_sha256.hex() }}?page={{ found.page_no }}&quote={{ found.quote | urlencode }}#p{{ found.page_no }}">page {{ found.page_no }} →</a>{% endif %}{% if fact.from_picture %} <span class="muted">(read from the page's picture)</span>{% endif %}{% if not found.verified %} <span class="muted">(this quote was not accepted)</span>{% endif %}{% endif %}
+          {% if found and found.found and found.quote %}<br>“{{ found.quote }}”{% if found.file_sha256 %} <a href="/files/{{ found.file_sha256.hex() }}?page={{ found.page_no }}&quote={{ found.quote | urlencode }}#p{{ found.page_no }}">page {{ found.page_no }} →</a>{% endif %}{% if fact.from_picture %} <span class="muted">(read from the page's picture)</span>{% endif %}{% if fact.only_in and not only_study_report %} <span class="muted">(from the {{ fact.only_in }})</span>{% endif %}{% if not found.verified %} <span class="muted">(this quote was not accepted)</span>{% endif %}{% endif %}
           {% if found and found.note %}<br><span class="muted">{{ found.note }}</span>{% endif %}</li>{% endfor %}</ul>
       </details>
     </td>
@@ -279,7 +281,10 @@
             <details class="sent"><summary><b>Raw answer</b> <span class="small muted">exactly as received{% if call.answers %}, formatted{% endif %}</span></summary>
               <pre class="json">{{ call.answer_text or "(no text)" }}</pre></details>
           {% elif step.name == "widening" %}
-            <p class="small">{{ step.data.skipped }}: {{ step.data.questions | join(", ") }}</p>
+            <p class="small">{% if step.data.skipped %}{{ step.data.skipped }}{% else %}{{ step.data.budgeted }}{% endif %}: {{ step.data.questions | join(", ") }}</p>
+          {% elif step.name == "parts" %}
+            <p class="small">Read part by part, the best pages for the open questions first: {{ "{:,}".format(step.data.pages_read) }} of {{ "{:,}".format(step.data.pages) }} pages in {{ step.data.parts }} part{% if step.data.parts != 1 %}s{% endif %}.{% if step.data.error %} It stopped at an error: {{ step.data.error }}.{% endif %}</p>
+            <p class="small">Asked: {{ step.data.questions | join(", ") }}.{% if step.data.open %} Not settled there: {{ step.data.open | join(", ") }}.{% endif %}</p>
           {% elif step.name == "second_try" %}
             <p class="small">Still undecided from the page text, so asked once more with {{ step.data.pages | length }} page{% if step.data.pages | length != 1 %}s{% endif %} of the PDF, which the model sees as pictures too: {{ step.data.questions | join(", ") }}</p>
           {% elif step.name == "verification" %}

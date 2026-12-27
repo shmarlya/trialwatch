@@ -227,7 +227,7 @@ setup, a bad API key) fails the job at once.
 batch it is **waiting** (not an attempt; its page says which batch, how many requests are answered so far, and when
 it is asked about next). Every minute the worker's housekeeping asks Anthropic about the batches that are due (every 2
 minutes for the first half hour, then every 10) and queues each job whose batch has ended; it goes on from the
-answers and may send another batch (widening, the second try), or finish. A batch not ended 25 hours after it was
+answers and may send another batch (widening, the second try, the next part of a study report), or finish. A batch not ended 25 hours after it was
 sent is cancelled at Anthropic (its unanswered requests come back canceled, and are sent again). A job whose batch can't be found with
 the API key fails at once; one that can't be reached for two days fails. Cancelling a waiting job cancels its batch
 at Anthropic; cancelling one queued or held between rounds lets it run once more: either way the answers it got are
@@ -261,7 +261,9 @@ downloaded when its version is new or missing), OCRs every file not looked at ye
 trial, then checks every trial ready for a check with the default setup and today's code (`src/trialwatch/jobs/refresh.py`).
 The check runs only while an admin has set a monthly cap at `/admin/spend`: without one the refresh's page says it
 was skipped. A change of the questions, the prompt, the model or how pages are read asks about every trial again
-(about $20 for all of them, December 2026); otherwise only new and changed trials cost anything.
+(about $20 for all of them, December 2026); otherwise only new and changed trials cost anything. Of a trial's study
+reports it reads up to 600 pages, in 5 to 10 parts, each a batch of its own, so a run that reads new study reports
+takes some rounds more.
 A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
 nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and
 published. Nothing is left out for an earlier result: no "stuck" trials, no failures left to a person, no "nothing

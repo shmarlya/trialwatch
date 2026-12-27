@@ -7,7 +7,8 @@ nothing twice.
 A part follows from:
 - `requirement`: a requirement of the set the reading reads (`requirements`), with every question it was asked
   as (one per primary end point, say). Yes when each is reported, in whole or in part; no when one is missing;
-  open when one is undecided or none was left to answer;
+  open when one is undecided or none was left to answer. The reviewers read results summaries only, so an answer
+  from a document read last (a study report) counts as what it was without that document;
 - `label`: yes when the judgement has this label; no when the part named by `unless`, one before it, is yes;
   else open.
 """
@@ -124,7 +125,7 @@ def _answers_to(reading: Reading, requirement: str, trace: dict) -> list[str]:
     for key, settled in trace.items():
         # a part's entry has no answer
         if "answer" in settled and _asked_as(reading, requirement, key):
-            answers.append(settled["answer"])
+            answers.append(settled.get("first_answer", settled["answer"]))
     return answers
 
 

@@ -138,7 +138,7 @@ See [checks](checks.md).
 |---|---|
 | **Evidence-based judgement** | The evidence check: questions from a requirement set, pages from every current document of the kinds it reads, the model only finds and quotes evidence, code checks every quote, and the set's rules decide. What they can't settle is undecided, never a guess. |
 | **Requirement set** | What a trial must report and how "enough" is decided, as a data file (ADR-004). The one TrialWatch uses: `annex-iv.json`, the 24 items. |
-| **Annex IV items** | The 24 things a results summary must contain (Regulation (EU) No 536/2014, Annex IV, A1 to F4), asked by `annex-iv.json`; each is reported, partly reported, missing, not applicable or undecided. A trial in which nobody took part is counted apart. |
+| **Annex IV items** | The 24 things a results summary must contain (Regulation (EU) No 536/2014, Annex IV, A1 to F4), asked by `annex-iv.json`; each is reported, partly reported, missing, not applicable or undecided. An item found only in a study report counts and is labelled so. A trial in which nobody took part is counted apart. |
 | **Items reported (share)** | A trial's result: the percentage of its items reported in full, among those with a decided answer that apply to it (`checks.items_reported`). |
 | **Not settled** | On the pages: an item the check left undecided. It is left out of the percentage. |
 | **Complete / incomplete** | The label stored with a judgement: every item that applies is reported in full / one is missing or partly reported. No page shows it as a result (ADR-011). |
@@ -149,6 +149,7 @@ See [checks](checks.md).
 | **Effort** | How hard the model thinks before answering (low … max): more effort costs more tokens. |
 | **Refusal fallback** | If the model's safety checks decline a request, the API can re-run it on another recommended model; the answer stores which model served it. |
 | **Retrieval** | Picking the pages a question needs: full-text search per question; small documents are sent whole, and a miss is asked again with every page ("widening"). |
+| **Read in parts** | How documents too long for one request are read, such as study reports: the best pages for the open questions first, each part told what was found so far, up to 600 pages for a trial (`checks/parts.py`). |
 | **Verified quote** | Evidence whose quote really occurs, as whole words, on the page it cites (at least 10 characters), or a result whose numbers do. Only verified quotes count. Also called grounding. |
 | **Readable page** | A page whose text layer holds at least 200 letters. A document of fewer is read too when OCR found no page of it is a picture: a note such as "no patients were included". On an unreadable (scanned) page "not found" can't mean "not reported". |
 | **Don't know** | An answer the model may give when it can't tell; it never counts as "not reported". |

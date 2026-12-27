@@ -42,8 +42,7 @@ FIELDS = {
     "top_k": int,
     "max_text_chars": int,
     "unreadable_pages_allowed": int,
-    "widen_top_k": int,
-    "widen_max_chars": int,
+    "pages_in_parts": int,
     "second_try_pages": int,
     "mode": str,
     "document_weights": list,
@@ -89,17 +88,16 @@ class Settings:
     whole_pages: int
     # pages per question from the full-text search, each with its neighbours (text method)
     top_k: int
-    # widening sends every page only if their text fits (about 4 characters per token)
+    # the most page text in one request that asks again (1.7 to 4 characters per token): what is longer is read
+    # in parts of this size. Haiku costs five times as much per token over 100,000 tokens
     max_text_chars: int
     # text method: a trial's answers still count as reading the whole document when at most this many of
     # its pages have too few letters to have been read (a cover or signature page), so "not found"
     # can mean "not reported"
     unreadable_pages_allowed: int
-    # widening when every page is too long to send (max_text_chars): the widen_top_k best pages per
-    # question, each with its neighbours, up to widen_max_chars of text in all. A result found there
-    # counts; "not found" there still isn't the whole document
-    widen_top_k: int
-    widen_max_chars: int
+    # documents read in parts (checks/parts.py), the best pages for the open questions first: at most this
+    # many pages of a trial in all. "Not found" is the whole document only when every page was read
+    pages_in_parts: int
     # text method: what stays undecided is asked once more with at most this many PDF pages, which the model
     # sees as pictures too (checks/second_try.py); 0: no second try
     second_try_pages: int = 0
@@ -122,7 +120,7 @@ class Settings:
         return {"config": self.config, "method": self.method, "max_tokens": self.max_tokens,
                 "fallbacks": self.fallbacks, "whole_pages": self.whole_pages, "top_k": self.top_k,
                 "max_text_chars": self.max_text_chars, "unreadable_pages_allowed": self.unreadable_pages_allowed,
-                "widen_top_k": self.widen_top_k, "widen_max_chars": self.widen_max_chars,
+                "pages_in_parts": self.pages_in_parts,
                 "second_try_pages": self.second_try_pages, "mode": self.mode,
                 "document_weights": [_weight_data(rule) for rule in self.document_weights]}
 
@@ -209,7 +207,7 @@ def _problems(name: str, data: object) -> list[str]:
         problems.append(f"no prompt {data['prompt']!r} in checks/prompts/")
     if data["requirements"] not in set_names():
         problems.append(f"no requirement set {data['requirements']!r} in checks/requirement_sets/")
-    for field in ("max_tokens", "top_k", "max_text_chars", "widen_top_k", "widen_max_chars"):
+    for field in ("max_tokens", "top_k", "max_text_chars", "pages_in_parts"):
         if data[field] < 1:
             problems.append(f"{field} must be 1 or more")
     for field in ("whole_pages", "unreadable_pages_allowed", "second_try_pages"):
@@ -236,8 +234,8 @@ def load(name: str) -> Settings:
         method=data["method"], prompt=data["prompt"], requirements=data["requirements"],
         max_tokens=data["max_tokens"], fallbacks=data["fallbacks"], whole_pages=data["whole_pages"],
         top_k=data["top_k"], max_text_chars=data["max_text_chars"],
-        unreadable_pages_allowed=data["unreadable_pages_allowed"], widen_top_k=data["widen_top_k"],
-        widen_max_chars=data["widen_max_chars"], second_try_pages=data["second_try_pages"], mode=data["mode"],
+        unreadable_pages_allowed=data["unreadable_pages_allowed"], pages_in_parts=data["pages_in_parts"],
+        second_try_pages=data["second_try_pages"], mode=data["mode"],
         document_weights=_weights(data["document_weights"]),
     )
 

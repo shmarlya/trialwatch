@@ -16,20 +16,21 @@
     <p>From the EU Clinical Trials Information System (CTIS), the public register the European Medicines Agency runs
       for trials under the EU Clinical Trials Regulation (536/2014). TrialWatch reads its list of trials, each trial's
       record (its status, sponsor, sites and registered primary endpoints) and its results documents, of which it checks the summary of
-      results. Medical terms come from MeSH (U.S. National Library of
+      results and the study report. Medical terms come from MeSH (U.S. National Library of
       Medicine) and place names from GeoNames.</p>
   </details>
   <details>
     <summary>Which trials are checked?</summary>
-    <p>Every trial in CTIS with a published summary of results, the document EU law asks for. A trial without one has
-      nothing to check yet, also when it has a clinical study report. Lay summaries are not read. A trial is checked only when everything about it
+    <p>Every trial in CTIS with a published summary of results, the document EU law asks for, or a clinical study
+      report. Lay summaries are not read. A trial is checked only when everything about it
       came in completely and is current; until then it waits for the next run.</p>
   </details>
   <details>
     <summary>How does a check work?</summary>
     <ol>
       <li>The <a href="/requirements">questions</a> behind the 24 items, with the trial's own registered endpoints, are
-        asked about its summary of results.</li>
+        asked about its summary of results. What the summary lacks is looked for in the trial's study report, if it has
+        one: up to 600 of its pages, the most promising first.</li>
       <li>An AI model (Anthropic's Claude) finds the passage that answers each question and copies it word for word,
         or says it can't tell. Questions not settled are asked once more, with the pages as pictures.</li>
       <li>Code checks every quote is really on the page it cites. A quote that isn't counts for nothing.</li>
@@ -42,7 +43,8 @@
   <details>
     <summary>What does the percentage mean?</summary>
     <p>EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of results must contain. The
-      percentage is how many of them the trial's summary reports in full. Items that don't apply to the trial are left
+      percentage is how many of them the trial's results report in full. An item that only the study report has counts
+      too, and the trial's page says so. Items that don't apply to the trial are left
       out, and so are items the check could not settle. A trial in which nobody took part has no percentage.</p>
     <p>The <a href="/checked#checked">checked trials</a> page explains every flag and column, and the
       <a href="/reports/items">report on the 24 items</a> shows which are missing most often.</p>
@@ -50,7 +52,7 @@
   <details>
     <summary>Does a low percentage mean a sponsor broke the rules?</summary>
     <p>No. The law says little about what each item needs, so this is TrialWatch's reading of it, and it covers only
-      the published summary of results. It does not judge deadlines, legal exemptions or deferrals, whether results
+      the results documents published in CTIS. It does not judge deadlines, legal exemptions or deferrals, whether results
       were published elsewhere, or anyone's intent. A result may also be wrong (see below). Read the evidence on the
       trial's page before drawing conclusions.</p>
   </details>

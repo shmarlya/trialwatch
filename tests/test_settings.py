@@ -32,7 +32,7 @@ def test_a_name_is_never_a_path():
 def good_setup() -> dict:
     return {"description": "x", "model": "claude-test", "effort": "high", "method": "text", "prompt": "evidence",
             "requirements": "three-questions", "max_tokens": 100, "fallbacks": True, "whole_pages": 15, "top_k": 4,
-            "max_text_chars": 1000, "unreadable_pages_allowed": 1, "widen_top_k": 20, "widen_max_chars": 1000,
+            "max_text_chars": 1000, "unreadable_pages_allowed": 1, "pages_in_parts": 600,
             "second_try_pages": 30,
             "mode": "batch", "document_weights": [{"title": "protocol", "weight": 0.1}]}
 

@@ -909,28 +909,6 @@ def test_text_read_from_a_picture_is_what_a_check_reads_and_names_the_trial_to_c
     assert core.rank_pages(conn, [sha], ["colorectal"], 10)[0][1] == page
 
 
-def test_pages_too_long_to_send_whole_are_widened_within_a_budget(conn):
-    """Every page is too long to send (max_text_chars): the questions not settled are asked again with
-    more of the best pages, up to widen_max_chars. A result found there counts; "not found" there is no
-    more than in the retrieved pages."""
-    trial = seed(conn, pages_with(APPENDIX))
-    narrow = {"whole_pages": 0, "top_k": 1, "max_text_chars": 10, "widen_top_k": 3, "widen_max_chars": 100_000}
-    client = FakeClient(NOTHING, GOOD)
-    summary = ev.run(conn, client, [trial], small_settings(narrow), PROMPT)
-    assert len(client.requests) == 2
-    widening = conn.execute("SELECT data FROM checks.step WHERE run_id = %s AND name = 'widening'",
-                            (summary.run_id,)).fetchone()[0]
-    assert widening["budgeted"] and widening["pages"]
-    # participants and endpoint 11 found; endpoint 12 not_analysed, cancelled not found: not the whole document
-    assert summary.labels == {"undecided": 1}
-    nothing_more = FakeClient(NOTHING, NOTHING)
-    assert ev.run(conn, nothing_more, [trial], small_settings(narrow), PROMPT).labels == {"undecided": 1}
-    # no room in the budget for a single page: nothing is asked again
-    none_fit = FakeClient(NOTHING)
-    ev.run(conn, none_fit, [trial], small_settings({**narrow, "widen_max_chars": 1}), PROMPT)
-    assert len(none_fit.requests) == 1
-
-
 def test_ocr_past_its_time_leaves_the_files_for_another_pass(conn, monkeypatch):
     from trialwatch.trials import ocr, pages
 

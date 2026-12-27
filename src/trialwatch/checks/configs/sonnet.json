@@ -9,10 +9,9 @@
   "fallbacks": true,
   "whole_pages": 150,
   "top_k": 4,
-  "max_text_chars": 1600000,
+  "max_text_chars": 140000,
   "unreadable_pages_allowed": 1,
-  "widen_top_k": 20,
-  "widen_max_chars": 400000,
+  "pages_in_parts": 600,
   "second_try_pages": 0,
   "mode": "batch",
   "document_weights": []

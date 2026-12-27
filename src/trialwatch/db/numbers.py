@@ -1,7 +1,7 @@
 """How many trials TrialWatch follows, and how many of them each page counts: every trial (the trials page),
 recruiting now (patient search), with a results document, with a summary of results, and checked (the checked
 trials page). Per source and in all, so a person can see why the pages' numbers differ: most trials are still
-running, and only a trial whose registry holds a summary of results can be checked."""
+running, and only a trial whose registry holds a results document can be checked."""
 
 from dataclasses import dataclass
 
@@ -21,7 +21,7 @@ class TrialNumbers:
     recruiting: int
     # a document of a kind that holds results (core.document_kind.has_results)
     with_results: int
-    # a summary of results, the kind the check reads
+    # a summary of results, the kind the check reads first
     with_summary: int
     # a judgement under the requirement set, as the checked trials page lists them
     checked: int

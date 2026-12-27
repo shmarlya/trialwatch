@@ -15,7 +15,8 @@
 >
 > **Amended by ADR-011 (2026-12-27):** a judgement no longer records how often its kind agreed with gold. The
 > reviewers answered two of its 24 items, so a share next to the whole result would promise too much. The trial page
-> links to the comparison with them instead (`/comparison`), which counts every gold trial afresh.
+> linked to the comparison with them instead (`/comparison`), until that page was hidden from the public the same
+> day.
 
 ## Question
 

@@ -183,8 +183,7 @@
       {% if judgement.input_tokens %} · tokens in {{ "{:,}".format(judgement.input_tokens) }}, out {{ "{:,}".format(judgement.output_tokens) }}{% endif %}{% if judgement.cost_usd is not none and can("spend.view") %} · {{ dollars(judgement.cost_usd) }}{% endif %}
       {% if judgement.duration_ms %} · {{ "%.1f" | format(judgement.duration_ms / 1000) }} s{% endif %}</p>
     <p class="small muted">Read: trial record {{ judgement.trial_record_id or "—" }} and {{ judgement.document_versions | length }} document version{% if judgement.document_versions | length != 1 %}s{% endif %}.
-      {% if judgement.published %}Published when its run finished.{% elif judgement.error %}Not published: the check failed on this trial.{% else %}Not published yet: its run is still going.{% endif %}
-      {% if judgement.requirements == requirements %}<br><a href="/comparison">How often TrialWatch agrees with people who checked trials by hand →</a>{% endif %}</p>
+      {% if judgement.published %}Published when its run finished.{% elif judgement.error %}Not published: the check failed on this trial.{% else %}Not published yet: its run is still going.{% endif %}</p>
     {% if can("judgement.withdraw") and judgement.published and not judgement.withdrawn_at %}
     <form class="inline" method="post" action="/trials/{{ row.id }}/judgements/{{ judgement.run_id }}/withdraw">
       <input type="text" name="note" placeholder="why withdraw: the public sees this" required> <button class="secondary small">Withdraw</button>

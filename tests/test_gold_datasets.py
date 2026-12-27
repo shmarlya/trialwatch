@@ -185,40 +185,40 @@ def test_a_trial_page_lists_the_gold_items_naming_it(conn, tmp_path, monkeypatch
     assert (dataset.ref, item.key, ours.label, comparison.label) == ("test/v1", CT, "not full", "disagree")
 
 
-def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_result(app_conn, tmp_path,
-                                                                                    monkeypatch):
-    """Everyone sees each gold item, the hand-checked answer next to TrialWatch's published result, and how
-    often they agree; staff's gold pages stay staff's (ADR-007)."""
+def test_the_comparison_shows_the_peoples_answer_next_to_our_published_result(app_conn, admin_client, tmp_path,
+                                                                              monkeypatch):
+    """Staff see each gold item, the hand-checked answer next to TrialWatch's published result, and how often they
+    agree. The page is hidden for now: the public can't open it, and no menu names it (ADR-011)."""
     datasets.write_version(tmp_path, a_meta(), [an_item(label="full")])
     monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
-    public = TestClient(web.app)
-    before = public.get("/comparison").text
+    before = admin_client.get("/comparison").text
     assert CT in before and "not in TrialWatch</span>" in before
     trial = seed(app_conn)
     ev.run(app_conn, FakeClient(item_answers()), [trial], ITEMS_SETUP, PROMPT)
-    page = public.get("/comparison")
+    page = admin_client.get("/comparison")
     assert page.status_code == 200
     assert "How often TrialWatch agrees" in page.text and "Published here with the authors" not in page.text
     # ours reads as "not full": against people's "full" it disagrees, and is counted as such
     assert f'href="/trials/{trial}">evidence' in page.text and '<span class="badge not-full">disagree</span>' in page.text
     assert "<b><span class=\"flag\">1</span></b>" in page.text
-    assert CT not in public.get("/comparison", params={"ours": "agree"}).text
-    assert CT in public.get("/comparison", params={"ours": "false-accusation"}).text
-    assert '<a href="/comparison" aria-current="page">Compared with people</a>' in page.text
+    assert CT not in admin_client.get("/comparison", params={"ours": "agree"}).text
+    assert CT in admin_client.get("/comparison", params={"ours": "false-accusation"}).text
+    assert 'href="/comparison"' not in page.text.split("</nav>")[0]
+    public = TestClient(web.app)
+    assert public.get("/comparison").status_code == 401
     assert public.get("/gold").status_code == 401
 
 
-def test_the_comparison_offers_every_hand_checked_dataset_to_compare_with(app_conn, tmp_path, monkeypatch):
+def test_the_comparison_offers_every_hand_checked_dataset_to_compare_with(admin_client, tmp_path, monkeypatch):
     datasets.write_version(tmp_path, a_meta("v1"), [an_item(label="full")])
     datasets.write_version(tmp_path, a_meta("v2"), [an_item(label="not full")])
     monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
-    public = TestClient(web.app)
-    page = public.get("/comparison").text
+    page = admin_client.get("/comparison").text
     # one card per dataset, the newest shown below by default, the other offered
     assert page.count('class="panel dataset-card') == 2 and "Version v1" in page and "Version v2" in page
     assert 'href="/comparison?dataset=test/v1">Compare with this one →</a>' in page
-    chosen = public.get("/comparison", params={"dataset": "test/v1"}).text
+    chosen = admin_client.get("/comparison", params={"dataset": "test/v1"}).text
     assert 'href="/comparison?dataset=test/v2">Compare with this one →</a>' in chosen
     assert '<input type="hidden" name="dataset" value="test/v1">' in chosen
     # a dataset that doesn't exist shows the default one, never a path built from the request
-    assert public.get("/comparison", params={"dataset": "../../etc"}).status_code == 200
+    assert admin_client.get("/comparison", params={"dataset": "../../etc"}).status_code == 200

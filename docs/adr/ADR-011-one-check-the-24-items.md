@@ -59,7 +59,9 @@ We choose option B: clarity and cost decided, and the measure against people did
 - **Next to the percentage** stands how many items were not settled. A trial in which nobody took part has no
   percentage and says so.
 - **The comparison** uses the reviewers' words, `full` and `not full`, and says that they cover two of the 24 items.
-  An item partly reported counts as reported there, as the reviewers counted it.
+  An item partly reported counts as reported there, as the reviewers counted it. **Hidden from the public for now
+  (2026-12-27):** the share of agreement on two items reads like the share of answers that are right, which it isn't.
+  Staff can still open `/comparison`; no page links to it.
 - **The agreement stored with each judgement** (ADR-007) goes: it measured two items, not the result it stood next to.
 - **Earlier judgements stay** in the database with their trace, and their pages still open.
 

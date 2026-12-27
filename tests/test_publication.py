@@ -80,7 +80,7 @@ def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(
     # the trial page shows how the evidence was collected, step by step, but nothing of staff's work
     page = public.get(f"/trials/{trial}").text
     assert "How the evidence was collected" in page and QUOTE in page and "System prompt" in page
-    assert "Published when its run finished" in page and 'href="/comparison"' in page
+    assert "Published when its run finished" in page and "/comparison" not in page
     assert "Withdraw" not in page
     assert "$0.42" not in page  # what a call cost stays with staff who see spending
     assert public.get(f"/runs/{run_id}").status_code == 200

@@ -55,7 +55,6 @@
       {{ nav("/", "Workflow" if can("view.internal") else "Home") }}
       {{ nav("/reports", "Reports") }}
       {{ nav("/checked", "Trials") }}
-      {{ nav("/comparison", "Compared with people") }}
       {{ nav("/faq", "FAQ") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}

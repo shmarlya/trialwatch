@@ -90,8 +90,8 @@
 {% if runs %}
 {% call data_table(legend=CHECK_RUN_LEGEND) %}
   <tr><th>Run</th><th>Started</th><th>By</th><th>Model · effort</th><th>Prompt · requirements</th><th>Status</th>
-      <th class="num">Trials</th><th class="num">Full</th><th class="num">Not full</th><th class="num">Undecided</th>
-      <th class="num">Errors</th><th class="num">Tokens in</th><th class="num">Cost</th></tr>
+      <th class="num">Trials</th><th>Results</th><th class="num">Errors</th><th class="num">Tokens in</th>
+      <th class="num">Cost</th></tr>
   {% for run in runs %}
   <tr>
     <td><a href="/runs/{{ run.id }}">{{ run.id }}</a></td>
@@ -100,8 +100,9 @@
     <td class="small">{{ run.model }} · {{ run.effort }}</td>
     <td class="small">{{ run.prompt }} · {{ run.requirements }}</td>
     <td>{{ run_status(run.status) }}</td>
-    <td class="num">{{ run.trials }}</td><td class="num">{{ run.full }}</td><td class="num">{{ run.not_full }}</td>
-    <td class="num">{{ run.undecided }}</td><td class="num">{{ run.errors }}</td>
+    <td class="num">{{ run.trials }}</td>
+    <td class="small">{% for name, count in run.labels.items() %}{{ name }} {{ "{:,}".format(count) }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
+    <td class="num">{{ run.errors }}</td>
     <td class="num">{{ "{:,}".format(run.input_tokens) }}</td>
     <td class="num">{{ dollars(run.cost_usd) }}</td>
   </tr>

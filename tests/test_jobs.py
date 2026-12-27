@@ -12,11 +12,12 @@ import httpx
 import psycopg
 import pytest
 from test_cli import Calls
-from test_evidence import CT, CT_2, GOOD, PAGES, FakeClient, PageTexts, payload, seed
+from test_evidence import CT, CT_2, GOOD, PAGES, FakeClient, PageTexts, item_answers, payload, seed
 from test_sources_ctis import FakeCtis, listed_row
 from typer.testing import CliRunner
 
 from trialwatch import cli, db
+from trialwatch.checks import settings as check_settings
 from trialwatch.db import SESSION_OPTIONS, core
 from trialwatch.db import checks as checks_db
 from trialwatch.db import costs as costs_db
@@ -73,24 +74,28 @@ class ManyCtis(FakeCtis):
 
 
 class Model:
-    """The fake model the worker's checks call: GOOD answers, as many as asked."""
+    """The fake model the worker's checks call: the same answers, as many times as asked, to the questions of
+    the small check and to the 24 items."""
 
     def __init__(self):
         self.client = FakeClient()
-        self.client.replies = _endless_good()
+        self.client.replies = _endless(GOOD + item_answers())
 
     def __call__(self):
         return self.client
 
 
-class _endless_good(list):
+class _endless(list):
+    """A list of answers that is every reply there will be."""
+
     def pop(self, index=-1):
-        return GOOD
+        return list(self)
 
 
 @pytest.fixture
 def fake_world(app_conn, monkeypatch):
-    """CTIS lists CT and CT_2, each with a results summary whose pages read as PAGES; the model answers GOOD."""
+    """CTIS lists CT and CT_2, each with a results summary whose pages read as PAGES; a monthly spending limit
+    is set, without which the refresh checks nothing."""
     fake = ManyCtis({CT: payload(CT), CT_2: payload(CT_2)}, [listed_row(CT), listed_row(CT_2)])
 
     @contextlib.contextmanager
@@ -104,6 +109,7 @@ def fake_world(app_conn, monkeypatch):
     # the weekly schedule is not due in these tests
     core.act_as(app_conn, "test-person")
     app_conn.execute("UPDATE jobs.schedule SET enabled = false")
+    costs_db.set_monthly_cap(app_conn, Decimal("100"))
     return fake, model
 
 
@@ -130,7 +136,7 @@ def test_every_kind_the_database_allows_has_a_task(conn):
 def test_the_registry_checks_params_before_a_job_is_queued():
     assert tasks.problem("index", {}) == "unknown kind of job 'index'"
     assert tasks.problem("transfer", {"source": "ctis"}) == "choose trials, or which of the source's trials to transfer"
-    assert tasks.problem("check", {"config": "default"}) == "choose trials, or every trial ready for a check"
+    assert tasks.problem("check", {"config": "three-questions"}) == "choose trials, or every trial ready for a check"
     assert tasks.problem("refresh", {}) is None
     assert "no-such-setup" in tasks.problem("refresh", {"config": "no-such-setup"})
 
@@ -292,7 +298,7 @@ def test_cancelling_a_queued_job_ends_it_and_a_running_one_after_its_item(conn):
 
 def test_a_check_job_judges_its_trials_as_its_creator_and_records_the_job(app_conn, fake_world, monkeypatch):
     trial = seed(app_conn)
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor="ada@test.example")
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"}, actor="ada@test.example")
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "succeeded", job.last_error
@@ -311,7 +317,7 @@ def test_a_check_job_judges_its_trials_as_its_creator_and_records_the_job(app_co
 
 def test_a_check_job_asked_for_now_calls_the_model_directly(app_conn, fake_world, monkeypatch):
     trial = seed(app_conn)
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "mode": "direct"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions", "mode": "direct"})
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "succeeded", job.last_error
@@ -330,12 +336,12 @@ def test_a_check_retry_judges_only_trials_whose_call_failed_for_a_passing_reason
 
     replies = [GOOD, anthropic.InternalServerError("overloaded", response=overloaded, body=None)]
     model.client.replies = replies
-    job_id = queue(app_conn, "check", {"trial_ids": [first, second], "config": "default", "mode": "direct"})
+    job_id = queue(app_conn, "check", {"trial_ids": [first, second], "config": "three-questions", "mode": "direct"})
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
     assert (job.status, job.attempts) == ("queued", 1)
     assert "InternalServerError" in job.last_error
-    model.client.replies = _endless_good()
+    model.client.replies = _endless(GOOD)
     model.client.requests = []
     due_now(app_conn, job_id)
     work(app_conn, monkeypatch)
@@ -474,7 +480,7 @@ def test_the_refresh_takes_every_trial_and_pays_only_for_what_changed(app_conn, 
     assert job.result["transfer ctis"]["trials"] == 2 and job.result["check"]["trials"] == 2
     assert checked_trials(model) == 2
     check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
-    assert check_job.result["confirmed"] == 0 and check_job.result["labels"] == {"not full": 2}
+    assert check_job.result["confirmed"] == 0 and check_job.result["labels"] == {"incomplete": 2}
     assert app_conn.execute("SELECT count(*) FROM checks.judgement").fetchone()[0] == judgements + 2
     assert check_job.result["currency"]["not_current"] == 0
 
@@ -649,14 +655,14 @@ def test_an_automatic_check_over_the_cap_stops_and_a_persons_still_runs(app_conn
     trial = seed(app_conn)
     core.act_as(app_conn, "ada@test.example")
     costs_db.set_monthly_cap(app_conn, Decimal("0"))
-    automatic = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor=db.SYSTEM_ACTOR,
+    automatic = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"}, actor=db.SYSTEM_ACTOR,
                       automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, automatic)
     # it stops, it is not held to go on later (ADR-010)
     assert job.status == "failed" and job.last_error.startswith("stopped: this month's spend reached")
     assert checked_trials(model) == 0
-    manual = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor="ada@test.example")
+    manual = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"}, actor="ada@test.example")
     work(app_conn, monkeypatch)
     assert jobs_db.job(app_conn, manual).status == "succeeded"
     assert checked_trials(model) == 1
@@ -667,28 +673,6 @@ def test_an_automatic_check_over_the_cap_stops_and_a_persons_still_runs(app_conn
     assert checked_trials(model) == 1
 
 
-# --- automatic publishing is TrialWatch's --------------------------------------------------------
-
-def test_a_finished_runs_judgements_are_public_with_their_agreement(conn, monkeypatch):
-    from trialwatch.checks import publishing
-    from test_evidence import start_a_run
-
-    trial = seed(conn)
-    run_id = start_a_run(conn)
-    conn.execute("INSERT INTO checks.judgement (run_id, trial_id, label, parts) VALUES (%s, %s, 'full', '{}')",
-                 (run_id, trial))
-    conn.execute("UPDATE checks.run SET status = 'succeeded', finished_at = now() WHERE id = %s", (run_id,))
-    person = core.current_actor(conn)
-    assert publishing.publish_run(conn, run_id) == [trial]
-    # nobody publishes: the run's finishing does; it records how its kind agreed with gold labels
-    agreement = conn.execute("SELECT agreement->>'basis' FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchone()
-    assert "gold items agreed" in agreement[0]
-    # the session writes as before afterwards
-    assert core.current_actor(conn) == person
-    name = conn.execute("SELECT kind, name FROM core.actor WHERE id = 1").fetchone()
-    assert name == ("process", "trialwatch")
-
-
 # --- the pages -----------------------------------------------------------------------------------
 
 def test_staff_see_jobs_spend_and_costs_and_the_public_does_not(app_conn, fake_world, monkeypatch, admin_client):
@@ -697,7 +681,7 @@ def test_staff_see_jobs_spend_and_costs_and_the_public_does_not(app_conn, fake_w
     from trialwatch.web import app as web
 
     trial = seed(app_conn)
-    done = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "mode": "direct"},
+    done = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions", "mode": "direct"},
                  actor="admin@test.example")
     failed = queue(app_conn, "sync", {"source": "nowhere"}, actor="admin@test.example")
     work(app_conn, monkeypatch)
@@ -950,9 +934,9 @@ def test_a_check_and_a_refresh_name_their_failed_trials_to_look_at_and_redo(app_
 
     trial = seed(app_conn)
     name = core.trial_names(app_conn, [trial])[trial]
-    check = SimpleNamespace(kind="check", params={"config": "default"}, failures={name: "RateLimitError: busy"})
+    check = SimpleNamespace(kind="check", params={"config": "three-questions"}, failures={name: "RateLimitError: busy"})
     [item] = failures.failed_items(app_conn, check)
-    assert (item.trial_id, item.redo) == (trial, {"step": "evidence", "trial_ids": str(trial), "config": "default"})
+    assert (item.trial_id, item.redo) == (trial, {"step": "evidence", "trial_ids": str(trial), "config": "three-questions"})
     refresh = SimpleNamespace(kind="refresh", params={}, failures={
         "transfer ctis, 2025-000001-01-00/document a": "too large", "transfer ctis, 2025-000001-01-00/file b": "broken",
         "transfer ctis, 2025-000002-01-00/record": "down", "annotate": "OverloadedError",
@@ -964,6 +948,10 @@ def test_a_check_and_a_refresh_name_their_failed_trials_to_look_at_and_redo(app_
     refresh = SimpleNamespace(kind="refresh", params={}, failures={f"items, {name}": "RateLimitError: busy"})
     [item] = failures.failed_items(app_conn, refresh)
     assert item.redo == {"step": "evidence", "trial_ids": str(trial), "config": "annex-iv"}
+    # a job made for a setup that is gone is redone with today's
+    check = SimpleNamespace(kind="check", params={"config": "default"}, failures={name: "RateLimitError: busy"})
+    [item] = failures.failed_items(app_conn, check)
+    assert item.redo["config"] == "annex-iv"
     transfer = SimpleNamespace(kind="transfer", params={"source": "ctis"}, failures={
         "2025-000001-01-00/record": "down", "2025-000002-01-00/record": "down", "run": "interrupted"})
     assert failures.redo_all(transfer, failures.failed_items(app_conn, transfer))["key_text"] == (
@@ -1017,7 +1005,7 @@ def test_a_waiting_job_lets_the_worker_run_others(app_conn, fake_world, monkeypa
     fake, model = fake_world
     trial = seed(app_conn)
     model.client.batches.polls_before_end = 1
-    check = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    check = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     sync = queue(app_conn, "sync", {"source": "ctis"}, priority=200)
     assert worker.run(once=True) == 2
     assert jobs_db.job(app_conn, check).status == "waiting"
@@ -1040,7 +1028,7 @@ def test_a_waiting_job_cancelled_cancels_its_batch_and_keeps_what_was_answered(a
     fake, model = fake_world
     trial = seed(app_conn)
     model.client.batches.polls_before_end = 1
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     assert jobs_db.request_cancel(app_conn, job_id) == "waiting"
     answer_batches(app_conn)
@@ -1060,7 +1048,7 @@ def test_an_automatic_check_stops_before_a_batch_the_cap_cannot_pay(app_conn, fa
     fake, model = fake_world
     trial = seed(app_conn)
     costs_db.set_monthly_cap(app_conn, Decimal("0.000001"))
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor=db.SYSTEM_ACTOR,
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"}, actor=db.SYSTEM_ACTOR,
                    automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
@@ -1098,7 +1086,7 @@ def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_co
     # tried again: the same refresh (its `since` kept), its check job still waiting on its batch
     ctx = steps.Context(lambda line: None)
     ctx.job = job
-    params = {"trial_ids": [1, 2], "since": job.result["since"], "config": "default"}
+    params = {"trial_ids": [1, 2], "since": job.result["since"], "config": check_settings.DEFAULT}
     again = refresh.queue_step(ctx, app_conn, "check", params, 2)
     assert again.broken is None and again.result["queued_job"] == check_job
 
@@ -1106,44 +1094,28 @@ def test_a_refresh_retry_goes_on_with_the_jobs_its_earlier_attempt_queued(app_co
     assert other.broken is not None and "earlier refresh" in other.broken
 
 
-def test_the_refresh_asks_for_the_24_items_once_a_monthly_limit_is_set(app_conn, fake_world, monkeypatch):
+def test_the_refresh_checks_nothing_until_a_monthly_limit_is_set(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
+    costs_db.set_monthly_cap(app_conn, None)
     without = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, without)
-    assert job.result["items"] == {"trials": 0, "skipped": "no monthly spending limit"}
-    assert checked_trials(model) == 2
-    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
-    assert check_job.result["currency"]["items_asked"] is False
-    assert any("items: not asked" in line for line in line_texts(app_conn, check_job.id))
+    # the rest of the refresh runs all the same
+    assert job.status == "succeeded" and job.result["transfer ctis"]["trials"] == 2, job.last_error
+    assert job.result["check"] == {"trials": 0, "skipped": "no monthly spending limit"}
+    assert checked_trials(model) == 0
+    assert job.result["currency"]["trials_checked"] is False and job.result["currency"]["not_current"] == 0
+    assert any("nothing checked (no monthly spending limit is set)" in line for line in line_texts(app_conn, without))
 
     costs_db.set_monthly_cap(app_conn, Decimal("25"))
-    refresh_id = refresh_job(app_conn)
-    work(app_conn, monkeypatch)
-    job = jobs_db.job(app_conn, refresh_id)
-    assert job.status == "succeeded", job.last_error
-    items_job = jobs_db.job(app_conn, job.result["items"]["queued_job"])
-    assert items_job.id != job.result["check"]["queued_job"] and items_job.params["config"] == "annex-iv"
-    assert items_job.status == "succeeded" and items_job.automatic, items_job.last_error
-    # the default check was answered from its records; the 24 items are asked of both trials
-    asked = app_conn.execute("SELECT requirements, count(*) FROM checks.judgement_current GROUP BY 1 ORDER BY 1")
-    assert asked.fetchall() == [("annex-iv", 2), ("eu-ctr-results", 2)]
-    # whichever job ends last, the report is about both
-    check_job = jobs_db.job(app_conn, job.result["check"]["queued_job"])
-    last = items_job
-    if check_job.finished_at > items_job.finished_at:
-        last = check_job
-    report = last.result["currency"]
-    assert report["items_asked"] is True and report["items"]["not_current"] == 0 and report["check"]["not_current"] == 0
-
-    # the next one asks nothing again
-    before = checked_trials(model)
     refresh_job(app_conn)
     work(app_conn, monkeypatch)
-    assert checked_trials(model) == before
+    # one check, of the 24 items
+    asked = app_conn.execute("SELECT requirements, count(*) FROM checks.judgement_current GROUP BY 1")
+    assert asked.fetchall() == [("annex-iv", 2)]
 
 
-def test_the_24_items_stop_at_the_monthly_limit(app_conn, fake_world, monkeypatch):
+def test_the_check_of_a_refresh_stops_at_the_monthly_limit(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     costs_db.set_monthly_cap(app_conn, Decimal("0"))
     refresh_job(app_conn)
@@ -1184,7 +1156,7 @@ def test_a_refresh_check_job_that_fails_for_good_keeps_the_currency_report_in_it
 
     monkeypatch.setattr(evidence, "run_batched", bad_key)
     since = datetime.now(UTC).isoformat()
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "since": since},
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions", "since": since},
                    actor=db.SYSTEM_ACTOR, automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
@@ -1196,7 +1168,7 @@ def test_a_check_job_stopped_by_the_cap_still_writes_the_refreshs_currency_repor
     trial = seed(app_conn)
     costs_db.set_monthly_cap(app_conn, Decimal("0.000001"))
     since = datetime.now(UTC).isoformat()
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default", "since": since},
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions", "since": since},
                    actor=db.SYSTEM_ACTOR, automatic=True)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
@@ -1216,7 +1188,7 @@ def test_staff_see_a_waiting_job_its_batch_and_what_batches_saved(app_conn, fake
     now_job = jobs_db.recent_jobs(app_conn)[0]
     assert now_job.params["mode"] == "direct"
     jobs_db.finish(app_conn, now_job.id, "cancelled", {})
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     page = admin_client.get(f"/jobs/{job_id}").text
     assert "Waiting on Anthropic:" in page and "msgbatch_1" in page and "Cancel its batch" in page
@@ -1234,7 +1206,7 @@ def test_an_automatic_job_stopped_for_its_batch_estimate_is_not_resumed(app_conn
     trial = seed(app_conn)
     # room for something, not for this batch
     costs_db.set_monthly_cap(app_conn, Decimal("0.000001"))
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"}, actor=db.SYSTEM_ACTOR,
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"}, actor=db.SYSTEM_ACTOR,
                    automatic=True)
     worker.run(once=True)
     assert jobs_db.job(app_conn, job_id).status == "failed"
@@ -1250,7 +1222,7 @@ def test_a_failed_first_round_goes_on_with_the_same_run(app_conn, fake_world, mo
     trial = seed(app_conn)
     overloaded = httpx.Response(529, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages/batches"))
     model.client.batches.create_error = anthropic.InternalServerError("overloaded", response=overloaded, body=None)
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     job = jobs_db.job(app_conn, job_id)
     assert job.status == "queued" and "run_id" in job.result["batch"]
@@ -1265,7 +1237,7 @@ def test_a_failed_first_round_goes_on_with_the_same_run(app_conn, fake_world, mo
 def test_a_queued_batched_job_cancelled_still_records_its_answers(app_conn, fake_world, monkeypatch):
     fake, model = fake_world
     trial = seed(app_conn)
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     answer_batches(app_conn)
     assert jobs_db.job(app_conn, job_id).status == "queued"
@@ -1284,7 +1256,7 @@ def test_a_waiting_job_whose_batch_is_gone_fails_and_a_cancelled_one_ends(app_co
     fake, model = fake_world
     trial = seed(app_conn)
     model.client.batches.polls_before_end = 100
-    gone = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    gone = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     missing = httpx.Response(404, request=httpx.Request("GET", "https://api.anthropic.com/v1/messages/batches/x"))
     model.client.batches.retrieve_error = anthropic.NotFoundError("not found", response=missing, body=None)
@@ -1294,7 +1266,7 @@ def test_a_waiting_job_whose_batch_is_gone_fails_and_a_cancelled_one_ends(app_co
     # a passing error keeps a job waiting, unless a person cancelled it
     overloaded = httpx.Response(529, request=httpx.Request("GET", "https://api.anthropic.com/v1/messages/batches/x"))
     model.client.batches.retrieve_error = None
-    second = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    second = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     model.client.batches.retrieve_error = anthropic.InternalServerError("overloaded", response=overloaded, body=None)
     answer_batches(app_conn)
@@ -1308,7 +1280,7 @@ def test_a_batch_past_the_longest_is_cancelled_not_woken(app_conn, fake_world, m
     fake, model = fake_world
     trial = seed(app_conn)
     model.client.batches.polls_before_end = 100
-    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "default"})
+    job_id = queue(app_conn, "check", {"trial_ids": [trial], "config": "three-questions"})
     worker.run(once=True)
     app_conn.execute("UPDATE core.llm_batch SET submitted_at = now() - interval '26 hours'")
     assert answer_batches(app_conn) == []

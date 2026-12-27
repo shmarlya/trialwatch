@@ -1,6 +1,6 @@
 # ADR-007: What the public sees, and what only staff see
 
-**Status:** accepted · **Date:** 2026-11-21 · **Session:** — · **Cards:** — · **Exam:** — · **Supersedes:** ADR-001's publication rule · **Amended by:** ADR-008 · **Revised:** 2026-11-22
+**Status:** accepted · **Date:** 2026-11-21 · **Session:** — · **Cards:** — · **Exam:** — · **Supersedes:** ADR-001's publication rule · **Amended by:** ADR-008, ADR-011 · **Revised:** 2026-11-22
 
 > **The rule (revised 2026-11-22).** Every judgement without an error is published automatically by its run as
 > the run finishes, whatever its label (full, not full or undecided), with its agreement with the gold datasets
@@ -12,6 +12,10 @@
 >
 > **Amended by ADR-008 (2026-11-22):** the page of a trial that recruits now is public whether or not it has a
 > judgement (`view.recruiting`): who can join, what is tested, where it recruits.
+>
+> **Amended by ADR-011 (2026-12-27):** a judgement no longer records how often its kind agreed with gold. The
+> reviewers answered two of its 24 items, so a share next to the whole result would promise too much. The trial page
+> links to the comparison with them instead (`/comparison`), which counts every gold trial afresh.
 
 ## Question
 

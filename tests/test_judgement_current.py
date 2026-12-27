@@ -2,7 +2,7 @@
 finds it by index, by the same rule the view used to work out over the whole history each time: the newest
 judgement (by run id) without an error, in a finished run, per requirement set."""
 
-from test_evidence import PROMPT, SET, seed, start_a_run
+from test_evidence import ANNEX, PROMPT, seed, start_a_run
 from test_publication import judged
 
 from trialwatch.db import checks as checks_db
@@ -33,8 +33,8 @@ def run_under(conn, requirements):
         prompt_sha256=PROMPT.sha256,
         prompt_text=PROMPT.text,
         requirements=requirements,
-        requirements_sha256=SET.sha256,
-        requirements_text=SET.text,
+        requirements_sha256=ANNEX.sha256,
+        requirements_text=ANNEX.text,
         params={},
     )
 
@@ -61,50 +61,50 @@ def finish(conn, run_id):
 def test_the_kept_current_judgement_follows_the_rule_through_every_change(conn):
     trial = seed(conn)
     first = judged(conn, trial)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, first)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, first)}
 
     # a newer run that failed on the trial leaves the older judgement current
     judged(conn, trial, error="the model gave up")
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, first)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, first)}
 
     # a run still going is not current until it finishes
     going = judged(conn, trial, finished=False)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, first)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, first)}
     finish(conn, going)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, going)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, going)}
 
     # another requirement set has its own current judgement
     other = run_under(conn, "another-set")
     judge(conn, other, trial)
     finish(conn, other)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, going), (trial, "another-set", other)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, going), (trial, "another-set", other)}
 
     # runs that finish out of order: the newer run's judgement stays current
-    older, newer = start_a_run(conn), start_a_run(conn)
+    older, newer = start_a_run(conn, ANNEX), start_a_run(conn, ANNEX)
     judge(conn, older, trial)
     judge(conn, newer, trial)
     finish(conn, newer)
     finish(conn, older)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, newer), (trial, "another-set", other)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, newer), (trial, "another-set", other)}
 
     # a judgement added to a run that has finished is current at once
-    late = start_a_run(conn)
+    late = start_a_run(conn, ANNEX)
     finish(conn, late)
     judge(conn, late, trial)
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, late), (trial, "another-set", other)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, late), (trial, "another-set", other)}
 
     # if a judgement's error were set after all, the trial's current one is found again from the rest
     conn.execute(
         "UPDATE checks.judgement SET error = 'found later', label = NULL WHERE run_id = %s AND trial_id = %s",
         (late, trial),
     )
-    assert current(conn) == by_old_rule(conn) == {(trial, SET.name, newer), (trial, "another-set", other)}
+    assert current(conn) == by_old_rule(conn) == {(trial, ANNEX.name, newer), (trial, "another-set", other)}
 
 
 def test_a_confirmed_or_withdrawn_judgement_is_still_the_current_one(conn):
     trial = seed(conn)
     first = judged(conn, trial)
-    confirming = start_a_run(conn)
+    confirming = start_a_run(conn, ANNEX)
     checks_db.confirm(conn, confirming, trial, first)
     finish(conn, confirming)
     row = conn.execute(

@@ -166,12 +166,12 @@ def test_a_trial_waiting_on_a_batch_is_no_failed_span(traced_app, conn):
     from opentelemetry.trace import StatusCode
     from test_evidence import GOOD, PROMPT, FakeClient, seed
 
-    from conftest import default_settings
+    from conftest import small_settings
     from trialwatch.checks import evidence
 
     trial = seed(conn)
     SPANS.clear()
-    evidence.run_batched(conn, FakeClient(GOOD), [trial], default_settings(), {}, PROMPT)
+    evidence.run_batched(conn, FakeClient(GOOD), [trial], small_settings(), {}, PROMPT)
     spans = [span for span in SPANS.get_finished_spans() if span.name == "checks.trial"]
     assert len(spans) == 1
     assert spans[0].status.status_code != StatusCode.ERROR

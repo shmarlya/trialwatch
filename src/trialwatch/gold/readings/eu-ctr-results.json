@@ -1,0 +1,16 @@
+{
+  "name": "eu-ctr-results",
+  "title": "The three questions of Bruckner et al.'s reviewers, read from the 24 items",
+  "description": "Bruckner et al.'s reviewers answered three questions for each results document: how many participants took part, a result for every registered primary endpoint, and whether the trial enrolled nobody. Each follows from answers of the check of the 24 items, so nothing is asked twice. A result for some of an endpoint's components counts as reported, as the reviewers counted it.",
+  "requirements": "annex-iv",
+  "parts": {
+    "participants": {"requirement": "B1:recruited"},
+    "outcomes": {"requirement": "D2:{id}"},
+    "cancelled": {"label": "nobody took part", "unless": "participants"}
+  },
+  "labels": [
+    {"name": "not full", "means": "accusation", "when_any": {"false": ["participants", "outcomes"], "true": ["cancelled"]}},
+    {"name": "full", "means": "clears", "when_all": {"true": ["participants", "outcomes"], "false": ["cancelled"]}},
+    {"name": "undecided", "means": "open"}
+  ]
+}

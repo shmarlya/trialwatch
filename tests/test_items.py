@@ -2,20 +2,20 @@
 section, from judgements made with the setup's own rules (checks/requirement_sets/annex-iv.json)."""
 
 import pytest
-from conftest import default_settings
+from conftest import small_settings
 from fastapi.testclient import TestClient
-from test_evidence import CT, FakeClient, answer, readable, seed
-from test_publication import finish, judged
+from test_evidence import ANNEX, CT, FakeClient, answer, readable, seed, start_a_run
+from test_publication import finish
 
 from trialwatch.checks import evidence as ev
 from trialwatch.checks import requirements
 from trialwatch.checks.prompts import load_prompt
 from trialwatch.db import checks as checks_db
-from trialwatch.db import core
+from trialwatch.db import core, overview
 from trialwatch.db import items as items_db
+from trialwatch.db import reports as reports_db
 from trialwatch.web import app as web
 
-ANNEX = requirements.load("annex-iv")
 SECOND = "2023-500098-11-00"
 THIRD = "2023-500097-11-00"
 FOURTH = "2023-500096-11-00"
@@ -25,18 +25,16 @@ NOBODY = "0 participants were enrolled"
 PAGES = readable(["Results", f"{COUNT}. In the other trial, {NOBODY}."])
 
 
-def judged_items(conn, trial, lacking=(), recruited=COUNT):
-    """A finished run that asked the trial for the 24 items: every question answered with a quote on page 2,
-    except those `lacking`, which the document does not answer."""
+def judged_items(conn, trial, lacking=(), quote=COUNT):
+    """A finished run that asked the trial for the 24 items: every question answered with `quote` from page 2,
+    except those `lacking`, which the document does not answer. The reports count it."""
     answers = []
     for question in ev.preview_trial(conn, trial, ANNEX)[0]:
         if question.key in lacking:
             answers.append(answer(question.key, found=False, kind="other", note="not in the summary"))
-        elif question.key == "B1:recruited":
-            answers.append(answer(question.key, quote=recruited, page=2))
         else:
-            answers.append(answer(question.key, quote=COUNT, page=2))
-    settings = default_settings({"requirements": "annex-iv", "second_try_pages": 0})
+            answers.append(answer(question.key, quote=quote, page=2))
+    settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
     prompt = load_prompt("evidence")
     run_id = checks_db.start_run(
         conn,
@@ -53,6 +51,27 @@ def judged_items(conn, trial, lacking=(), recruited=COUNT):
     result = ev.check_trial(conn, FakeClient(answers), run_id, trial, settings, prompt, ANNEX)
     assert result.error is None
     finish(conn, run_id)
+    reports_db.refresh(conn)
+    return run_id
+
+
+def judged_with_other_questions(conn, trial):
+    """A finished run of a check with another requirement set, as the check before the 24 items was."""
+    run_id = start_a_run(conn)
+    checks_db.save_judgement(
+        conn,
+        run_id,
+        trial,
+        parts={"participants": True, "outcomes": False},
+        label="not full",
+        served_by=[],
+        record_id=None,
+        document_versions=[],
+        duration_ms=1,
+        error=None,
+    )
+    finish(conn, run_id)
+    reports_db.refresh(conn)
     return run_id
 
 
@@ -75,8 +94,10 @@ def trials(app_conn):
 
 
 def test_the_items_are_counted_over_every_trial_and_in_one_country(app_conn, trials):
-    total = items_db.totals(app_conn, "annex-iv")
-    assert (total.full, total.not_full, total.undecided, total.total, total.nobody) == (1, 2, 0, 3, 0)
+    total = reports_db.totals(app_conn, "annex-iv")
+    assert (total.complete, total.incomplete, total.undecided, total.total, total.nobody) == (1, 2, 0, 3, 0)
+    # each trial's share of its 23 items (D3 applies to none): all, 21 and 22 of them, on average
+    assert total.items_reported == pytest.approx(100 * (23 + 21 + 22) / 3 / 23)
     counts = {}
     for row in items_db.item_counts(app_conn, "annex-iv"):
         counts[row.code] = row
@@ -87,33 +108,34 @@ def test_the_items_are_counted_over_every_trial_and_in_one_country(app_conn, tri
     assert counts["D3"].not_applicable == 3 and counts["D3"].lacking is None
     # a trial counts once in each country it runs in
     by_country = {}
-    for row in items_db.by_country(app_conn, "annex-iv"):
-        by_country[row.name] = (row.full, row.not_full, row.total)
+    for row in overview.reported_by_country(app_conn, "annex-iv"):
+        by_country[row.name] = (row.complete, row.incomplete, row.total)
     assert by_country == {"Spain": (1, 1, 2), "Belgium": (0, 2, 2), "Canada": (0, 1, 1)}
-    assert items_db.totals(app_conn, "annex-iv", country="spain").total == 2
+    assert reports_db.totals(app_conn, "annex-iv", country="spain").total == 2
     in_spain = [row for row in items_db.item_counts(app_conn, "annex-iv", country="Spain") if row.code == "F4"]
     assert (in_spain[0].missing, in_spain[0].reported) == (1, 1)
 
 
 def test_a_newer_judgement_replaces_the_older_and_a_withdrawn_one_is_left_out(app_conn, trials):
     run_id = judged_items(app_conn, trials[2])
-    assert items_db.totals(app_conn, "annex-iv").full == 2
+    assert reports_db.totals(app_conn, "annex-iv").complete == 2
     checks_db.withdraw_judgement(app_conn, run_id, trials[2], "test")
-    total = items_db.totals(app_conn, "annex-iv")
-    assert (total.full, total.total) == (1, 2)
+    reports_db.refresh(app_conn)
+    total = reports_db.totals(app_conn, "annex-iv")
+    assert (total.complete, total.total) == (1, 2)
 
 
 def test_a_trial_in_which_nobody_took_part_is_in_no_share(app_conn, trials):
     empty = seed(app_conn, ct_number=FOURTH, pages=PAGES)
-    judged_items(app_conn, empty, lacking=("F4", "E4"), recruited=NOBODY)
-    total = items_db.totals(app_conn, "annex-iv")
+    judged_items(app_conn, empty, lacking=("F4", "E4"), quote=NOBODY)
+    total = reports_db.totals(app_conn, "annex-iv")
     assert (total.total, total.nobody) == (3, 1)
     assert sum(row.missing for row in items_db.item_counts(app_conn, "annex-iv") if row.code == "F4") == 2
     assert items_db.trial_count(app_conn, "annex-iv", item="F4") == 2
     public = TestClient(web.app)
     assert "In 1 more, nobody took part" in public.get("/reports/items").text
     page = public.get(f"/trials/{empty}").text
-    assert "none is held against the trial" in page and "items that apply are reported" not in page
+    assert "none is held against the trial" in page and "items are reported in full" not in page
     # what it lacks is not listed as missing
     assert "Missing:" not in page
 
@@ -123,7 +145,7 @@ def test_the_report_shows_what_is_missing_most_often_and_what_each_trial_lacks(a
     page = public.get("/reports/items").text
     assert "33%" in page and "<b>67%</b>" in page
     # the law's own countries only: the trial also runs in Canada
-    assert ">Belgium</a>" in page and "Canada" not in page
+    assert '<option value="Belgium"' in page and "Canada" not in page
     # the item lacking most often comes first
     assert page.index(">F4</a>") < page.index(">A5</a>") < page.index(">A1</a>")
     assert f'<a href="/trials/{trials[1]}#items">{SECOND}</a>' in page
@@ -140,25 +162,39 @@ def test_the_report_shows_what_is_missing_most_often_and_what_each_trial_lacks(a
 
 def test_the_report_without_any_judgement_says_so(app_conn):
     page = TestClient(web.app).get("/reports/items")
-    assert page.status_code == 200 and "No summary has been checked for the 24 items yet" in page.text
+    assert page.status_code == 200 and "No summary has been checked yet." in page.text
 
 
-def test_the_trial_page_shows_each_item_beside_the_check_of_its_results(app_conn, trials):
-    public = TestClient(web.app)
-    results_run = judged(app_conn, trials[1], label="not full")
-    items_run = judged_items(app_conn, trials[1], lacking=("F4", "A5:analysis_date"))
-    page = public.get(f"/trials/{trials[1]}").text
+def test_the_trial_page_shows_each_item_and_what_it_lacks(app_conn, trials):
+    page = TestClient(web.app).get(f"/trials/{trials[1]}").text
     # 24 items, D3 does not apply: A5 and F4 are lacking
-    assert "21 of the 23 items that apply are reported in full" in page
+    assert "21 of 23 items are reported in full (91%)" in page
     assert "Missing: What is the date of the analysis these results come from?" in page
     assert "Missing: Does the sponsor declare that the information in the document is accurate?" in page
     assert "“24 participants were randomised”" in page and "not in the summary" in page
-    # the newer run of the items does not take the place of the results check below it
-    assert f'Run <a href="/runs/{results_run}">{results_run}</a>' in page
-    # its own trace is a click away
-    assert f'href="/trials/{trials[1]}?run={items_run}"' in page
-    trace = public.get(f"/trials/{trials[1]}", params={"run": items_run}).text
-    assert f'Run <a href="/runs/{items_run}">{items_run}</a>' in trace
+
+
+def test_what_an_earlier_check_with_other_questions_found_is_kept_but_no_longer_counts(app_conn, trials):
+    public = TestClient(web.app)
+    [items_judgement] = overview.trial_judgements(app_conn, trials[1])
+    earlier = judged_with_other_questions(app_conn, trials[1])
+    page = public.get(f"/trials/{trials[1]}").text
+    # the newest check with the current questions is the one shown; the other is a click away, and marked
+    assert f'Run <a href="/runs/{items_judgement.run_id}">{items_judgement.run_id}</a>' in page
+    assert f"run {earlier} · not full · earlier check</a>" in page
+    old_page = public.get(f"/trials/{trials[1]}", params={"run": earlier}).text
+    assert "An earlier check, with other questions. It no longer counts" in old_page
+    assert "participants" in old_page and "What it asks" not in old_page
+    assert reports_db.totals(app_conn, "annex-iv").total == 3
+
+
+def test_a_trial_only_an_earlier_check_judged_shows_as_not_checked(app_conn):
+    trial = seed(app_conn, pages=PAGES)
+    earlier = judged_with_other_questions(app_conn, trial)
+    public = TestClient(web.app)
+    page = public.get(f"/trials/{trial}").text
+    assert "Not checked yet." in page and f'href="/trials/{trial}?run={earlier}#items"' in page
+    assert CT not in public.get("/checked").text
 
 
 def test_a_quote_read_from_the_page_s_picture_says_so(app_conn, trials):
@@ -171,9 +207,3 @@ def test_a_quote_read_from_the_page_s_picture_says_so(app_conn, trials):
     )
     page = TestClient(web.app).get(f"/trials/{trials[0]}").text
     assert page.count("(read from the page's picture)") == 1
-
-
-def test_a_trial_without_the_items_has_no_section_for_them(app_conn):
-    trial = seed(app_conn)
-    judged(app_conn, trial)
-    assert "The 24 items of Annex IV" not in TestClient(web.app).get(f"/trials/{trial}").text

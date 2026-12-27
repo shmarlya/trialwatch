@@ -26,10 +26,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # How a job sends the model's calls: in Message Batches, at half price, answered within 24 hours
 # (ADR-009); or directly, at list price, answered at once. A job may ask for the other (its params' mode)
 MODES = ("batch", "direct")
-# The setup a check uses unless another is chosen
-DEFAULT = "default"
-# The setup that asks for the 24 items of Annex IV; the weekly refresh runs it after the default one
-ITEMS = "annex-iv"
+# The setup a check uses unless another is chosen: it asks for the 24 items of Annex IV
+DEFAULT = "annex-iv"
 # Every field a setup file must have, with its type
 FIELDS = {
     "description": str,

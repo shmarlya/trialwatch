@@ -14,7 +14,7 @@ from trialwatch.db import overview
 from trialwatch.db import search as search_db
 from trialwatch.web import app as web
 
-SET = "eu-ctr-results"
+SET = "annex-iv"
 
 
 def by_source(rows):

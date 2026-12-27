@@ -5,9 +5,9 @@ TrialWatch reads the EU Clinical Trials Information System (CTIS) and does two t
 
 - **Patient search** over the trials that recruit now: type a condition and a place in any EU language
   ("diabetes Paris") and find the trials recruiting near it.
-- **Automated checks** that a trial's results were reported completely. A model finds and quotes the evidence,
-  code checks every quote, and rules decide. Every judgement is published with its full trace and its agreement
-  with a gold dataset of hand-checked answers.
+- **Automated checks** that a trial's results were reported completely: does its summary of results hold the 24
+  items that EU law asks for? A model finds and quotes the evidence, code checks every quote, and rules decide.
+  Every judgement is published with its full trace, and compared with a gold dataset of hand-checked answers.
 
 Nothing runs in production yet.
 

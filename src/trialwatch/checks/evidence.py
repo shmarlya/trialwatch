@@ -21,7 +21,6 @@ run records the prompt and requirement set it used. On the autonomy ladder (card
 a fixed workflow with one LLM step inside. A run adds rows; nothing is updated.
 """
 
-import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -31,7 +30,7 @@ import psycopg
 from opentelemetry.trace import StatusCode
 
 from trialwatch import batching, fingerprint, llm, telemetry
-from trialwatch.checks import publishing, requirements
+from trialwatch.checks import requirements
 from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
                                    expected_output_tokens, found_value, is_pdf, question_keys, request_for_trace)
@@ -51,10 +50,6 @@ from trialwatch.llm import CallResult, MessagesClient
 from trialwatch.progress import Progress, report
 from trialwatch.progress import count as count_done
 from trialwatch.trials import readiness
-
-
-
-log = logging.getLogger("trialwatch.checks")
 
 # A trial's calls by number: 1 the first questions, 2 widening, 3 the second try with the PDF pages, and this one,
 # the first questions once more when their answer was cut off
@@ -831,8 +826,6 @@ class RunSummary:
     # what the run's model calls cost (priced ones), and how many ran on a model not in the price list
     cost_usd: Decimal = Decimal(0)
     unpriced_calls: int = 0
-    # trials whose judgement the run published by itself (checks/publishing.py)
-    published: list[int] = field(default_factory=list)
     # trials judged exactly as their current judgement, which the run confirmed instead (reuse)
     confirmed: int = 0
 
@@ -935,9 +928,6 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[in
     names = core.trial_names(conn, wanted)
     # runs whose process died are closed first, so they never look as if they were still going
     close_abandoned_runs(conn, client)
-    # their judgements are public now, and like every public judgement they show their gold agreement
-    for earlier_run in checks_db.runs_without_agreement(conn):
-        publishing.publish_run(conn, earlier_run)
     run_id =checks_db.start_run(
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name,
         prompt_sha256=prompt.sha256, prompt_text=prompt.text, requirements=requirement_set.name,
@@ -978,16 +968,8 @@ def run(conn: psycopg.Connection, client: MessagesClient, trial_ids: Iterable[in
         for count in summary.labels.values():
             judged += count
         trials = judged + summary.confirmed + len(summary.failed)
+        # every judgement it made is public now, also when the run stopped part-way (ADR-007)
         checks_db.finish_run(conn, run_id, status=status, error=stop_error, trials=trials, errors=len(summary.failed))
-        # every judgement it made goes public now, also when the run stopped part-way (ADR-007)
-        try:
-            summary.published = publishing.publish_run(conn, run_id)
-        except Exception:
-            if stop_error is None:
-                raise
-            # the run is already failing: its own error is the one to raise
-    report(progress, f"published {len(summary.published)} of {judged} judgements, each with how judgements "
-                     f"of its kind agreed with the gold datasets")
     return summary
 
 
@@ -1114,7 +1096,7 @@ def stop_run(conn: psycopg.Connection, client: MessagesClient, run_id: int, why:
 
 def _end_run_early(conn: psycopg.Connection, client: MessagesClient, run_id: int, why: str) -> None:
     """A batched run that ends before its rounds do: its ended batches are collected (billed), the others
-    cancelled; if it is still open, it is closed as stopped and its judgements published, as run() does
+    cancelled; if it is still open, it is closed as stopped, which makes its judgements public, as run() does
     with a run that stopped part-way."""
     batching.settle(conn, client, batches_db.batches_of_run(conn, check_run_id=run_id), OPERATION)
     if checks_db.resume_run(conn, run_id) is None:
@@ -1125,17 +1107,11 @@ def _end_run_early(conn: psycopg.Connection, client: MessagesClient, run_id: int
         if judgement.error:
             errors += 1
     checks_db.finish_run(conn, run_id, status="stopped", error=why, trials=len(judgements), errors=errors)
-    try:
-        publishing.publish_run(conn, run_id)
-    except Exception as exc:  # its judgements are published by the next run (runs_without_agreement)
-        log.warning("run %s: publishing failed (%s)", run_id, exc)
 
 
 def _start_batched_run(conn: psycopg.Connection, client: MessagesClient, settings: Settings, prompt: Prompt,
                        requirement_set: RequirementSet, wanted: list[int], state: dict, progress: Progress) -> None:
     close_abandoned_runs(conn, client)
-    for earlier_run in checks_db.runs_without_agreement(conn):
-        publishing.publish_run(conn, earlier_run)
     run_id = checks_db.start_run(
         conn, model=settings.model, effort=settings.effort, prompt=prompt.name,
         prompt_sha256=prompt.sha256, prompt_text=prompt.text, requirements=requirement_set.name,
@@ -1259,7 +1235,7 @@ def _send_portion(conn: psycopg.Connection, client: MessagesClient, run_id: int,
 
 def _finish_batched_run(conn: psycopg.Connection, run_id: int, state: dict, progress: Progress,
                         stopped: bool) -> RunSummary:
-    """Close the run and publish its judgements, as run() does; its summary is read from what it saved."""
+    """Close the run, which makes its judgements public, as run() does; its summary is read from what it saved."""
     summary = RunSummary(run_id)
     wanted = state["trials"]
     names = core.trial_names(conn, wanted)
@@ -1291,7 +1267,4 @@ def _finish_batched_run(conn: psycopg.Connection, run_id: int, state: dict, prog
         status = "failed"
     checks_db.finish_run(conn, run_id, status=status, error=None, trials=len(judgements) + summary.confirmed,
                          errors=len(summary.failed))
-    summary.published = publishing.publish_run(conn, run_id)
-    report(progress, f"published {len(summary.published)} of {len(judgements)} judgements, each with how "
-                     f"judgements of its kind agreed with the gold datasets")
     return summary

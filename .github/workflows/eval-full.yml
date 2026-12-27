@@ -8,7 +8,7 @@ on:
     inputs:
       config:
         description: "The check's setup (a file in src/trialwatch/checks/configs/, without .json)"
-        default: default
+        default: annex-iv
 
 permissions:
   contents: read

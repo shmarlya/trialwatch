@@ -17,12 +17,37 @@ import pytest
 from psycopg import sql
 
 from trialwatch import config, db
+from trialwatch.checks import requirements
 from trialwatch.checks import settings as check_settings
 from trialwatch.db import SESSION_OPTIONS
 from trialwatch.trials import pages
 
 ROOT = Path(__file__).parent.parent
 MIGRATIONS = ROOT / "db" / "migrations"
+# A small requirement set and its setup for the tests of the engine: three questions instead of the 24 items
+SMALL = "three-questions"
+
+
+class CheckFolder:
+    """A folder of the check (requirement_sets or configs) with the tests' small file next to the real ones."""
+
+    def __init__(self, package: str) -> None:
+        name = package.rsplit(".", 1)[1]
+        self.real = ROOT / "src" / "trialwatch" / "checks" / name
+        self.small = ROOT / "tests" / "checks" / name / f"{SMALL}.json"
+
+    def iterdir(self) -> list[Path]:
+        return [*self.real.iterdir(), self.small]
+
+    def joinpath(self, name: str) -> Path:
+        if name == self.small.name:
+            return self.small
+        return self.real / name
+
+
+# In place of importlib.resources.files, so that a test names the small check like any other
+requirements.files = CheckFolder
+check_settings.files = CheckFolder
 
 
 def server_url() -> str | None:
@@ -140,9 +165,9 @@ def other_session(database_url):
     connection.close()
 
 
-def default_settings(changes: dict | None = None) -> check_settings.Settings:
-    """The check's default setup (checks/configs/default.json), with some values changed for a test."""
-    chosen = check_settings.load(check_settings.DEFAULT)
+def small_settings(changes: dict | None = None) -> check_settings.Settings:
+    """The small check's setup (tests/checks/configs/three-questions.json), with some values changed for a test."""
+    chosen = check_settings.load(SMALL)
     if changes:
         # the prepared changes are passed as keyword arguments to the library call
         chosen = dataclasses.replace(chosen, **changes)

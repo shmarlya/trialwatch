@@ -8,10 +8,8 @@ from dataclasses import dataclass
 import psycopg
 from psycopg.rows import class_row
 
-from trialwatch.db.overview import _LATEST_REGISTERED, _LISTED_TITLE, _NAME
+from trialwatch.db.overview import _LATEST_REGISTERED, _LISTED_TITLE, _NAME, NOBODY
 
-# The label of a trial in which nobody took part (checks/requirement_sets/annex-iv.json)
-NOBODY = "nobody took part"
 # The answers that make a trial incomplete
 LACKING = ("missing", "partly reported")
 
@@ -23,24 +21,6 @@ _CURRENT = """
     JOIN core.trial t ON t.id = cur.trial_id AND t.merged_into IS NULL"""
 _COUNTED = """
    WHERE cur.requirements = %(requirements)s AND j.withdrawn_at IS NULL"""
-_LABEL_COUNTS = """count(*) FILTER (WHERE j.label = 'complete')::int AS full,
-       count(*) FILTER (WHERE j.label = 'incomplete')::int AS not_full,
-       count(*) FILTER (WHERE j.label = 'undecided')::int AS undecided,
-       count(*) FILTER (WHERE j.label <> %(nobody)s)::int AS total,
-       count(*) FILTER (WHERE j.label = %(nobody)s)::int AS nobody"""
-
-
-@dataclass(frozen=True)
-class ItemTotals:
-    """Checked trials by result, everywhere or in one country: complete (`full`), incomplete (`not_full`) and
-    undecided make the `total`; those in which nobody took part are beside it."""
-
-    name: str | None
-    full: int
-    not_full: int
-    undecided: int
-    total: int
-    nobody: int
 
 
 @dataclass(frozen=True)
@@ -78,30 +58,6 @@ class ItemTrial:
     label: str
     run_id: int
     parts: dict
-
-
-def totals(conn: psycopg.Connection, requirements: str, country: str | None = None) -> ItemTotals:
-    with conn.cursor(row_factory=class_row(ItemTotals)) as cur:
-        return cur.execute(
-            "SELECT %(country)s::text AS name, " + _LABEL_COUNTS + _CURRENT + _COUNTED + " AND " + _IN_COUNTRY,
-            {"requirements": requirements, "country": country, "nobody": NOBODY},
-        ).fetchone()
-
-
-def by_country(conn: psycopg.Connection, requirements: str) -> list[ItemTotals]:
-    """The same per country a trial runs in, most trials first; a trial counts once in each of its countries."""
-    with conn.cursor(row_factory=class_row(ItemTotals)) as cur:
-        return cur.execute(
-            "SELECT min(c.country) AS name, "
-            + _LABEL_COUNTS
-            + _CURRENT
-            + """
-            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country
-                            FROM core.trial_location l WHERE l.trial_id = t.id GROUP BY 1) c ON true"""
-            + _COUNTED
-            + " GROUP BY c.key ORDER BY total DESC, name",
-            {"requirements": requirements, "nobody": NOBODY},
-        ).fetchall()
 
 
 def item_counts(conn: psycopg.Connection, requirements: str, country: str | None = None) -> list[ItemCounts]:

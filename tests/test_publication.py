@@ -10,39 +10,49 @@ import pytest
 from calls import recorded_call
 from conftest import signed_in_client
 from fastapi.testclient import TestClient
-from test_evidence import CT, SET, seed, start_a_run
+from test_evidence import ANNEX, CT, seed, start_a_run
 from test_web import store_file
 
-from trialwatch.checks import publishing
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core, overview
 from trialwatch.db import jobs as jobs_db
 from trialwatch.web import app as web
 
 QUOTE = "Overall 24 participants were randomised and analysed."
+# What the items of a trial came to, by its label: two of the 24 are enough here
+PARTS = {
+    "complete": {"B1": "reported", "F4": "reported"},
+    "incomplete": {"B1": "reported", "F4": "missing"},
+    "undecided": {"B1": "reported", "F4": "undecided"},
+    "nobody took part": {"B1": "reported", "F4": "missing"},
+}
 
 
-def judged(conn, trial_id, label="not full", error=None, finished=True):
+def judged(conn, trial_id, label="incomplete", error=None, finished=True):
     """A run that judged the trial, quoting its results summary: finished, which makes what it judged
-    public with its agreement, or still going (`finished` False); returns the run id."""
-    run_id = start_a_run(conn)
+    public, or still going (`finished` False); returns the run id."""
+    run_id = start_a_run(conn, ANNEX)
     sha = conn.execute(
         "SELECT d.file_sha256 FROM core.trial_document l JOIN core.document_current d ON d.id = l.document_id "
         "WHERE l.trial_id = %s LIMIT 1", (trial_id,)).fetchone()[0]
     answer = checks_db.Answer(found=True, kind="numeric_result", quote=QUOTE, document_version_id=None, file_sha256=sha,
                               page_no=2, note="a secret model note", verified=True)
-    checks_db.save_answer(conn, run_id, trial_id, "participants", "How many took part?", [], False, answer)
+    checks_db.save_answer(conn, run_id, trial_id, "B1:recruited", "How many took part?", [], False, answer)
+    parts = PARTS[label]
     if error is not None:
         label = None
-    checks_db.save_judgement(conn, run_id, trial_id, parts={"participants": True}, label=label, served_by=[],
+    checks_db.save_judgement(conn, run_id, trial_id, parts=parts, label=label, served_by=[],
                              record_id=None, document_versions=[], duration_ms=10, error=error)
     call_id = recorded_call(conn, run_id, trial_id, input_tokens=123456, output_tokens=7, cost_usd="0.42")
     now = datetime.now(timezone.utc)
     checks_db.save_steps(conn, run_id, trial_id, [
+        {"name": "questions", "at": now, "data": {"questions": [
+            {"key": "B1:recruited", "part": "B1", "rule": "count_stated", "text": "How many took part?"}]}},
         {"name": "call", "at": now, "data": {"call": 1, "model": "claude-test", "effort": "low", "pages": [],
-                                             "questions": ["participants"], "llm_call": call_id}},
-        {"name": "rules", "at": now, "data": {"requirements": SET.name, "label": label, "parts": {"participants": True},
-                                              "trace": {"participants": {"value": True, "rule": "a verified count"}}}},
+                                             "questions": ["B1:recruited"], "llm_call": call_id}},
+        {"name": "rules", "at": now, "data": {"requirements": ANNEX.name, "label": label, "parts": parts,
+                                              "trace": {"B1:recruited": {"value": True, "answer": "reported",
+                                                                         "rule": "a verified count"}}}},
     ])
     if finished:
         finish(conn, run_id)
@@ -50,9 +60,8 @@ def judged(conn, trial_id, label="not full", error=None, finished=True):
 
 
 def finish(conn, run_id):
-    """The run ends: its judgements are public now, each with how its kind agreed with gold labels."""
+    """The run ends: its judgements are public now."""
     checks_db.finish_run(conn, run_id, status="succeeded", error=None, trials=1, errors=0)
-    publishing.publish_run(conn, run_id)
 
 
 @pytest.fixture
@@ -64,16 +73,14 @@ def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(
     public = TestClient(web.app)
     assert "No published results yet." in public.get("/checked").text
     run_id = judged(app_conn, trial)
-    # nobody published it by hand: its run finished, and recorded how judgements of its kind agreed with gold
-    basis = app_conn.execute("SELECT agreement->>'basis' FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchone()
-    assert "gold items agreed" in basis[0]
+    # nobody published it by hand: its run finished
     home = public.get("/checked").text
-    assert CT in home and '<span class="badge not-full">not full</span>' in home and "So far" not in home
-    assert f'href="/trials/{trial}?run={run_id}"' in home
+    assert CT in home and '<span class="badge not-full">incomplete</span>' in home and "So far" not in home
+    assert f'href="/trials/{trial}#items"' in home
     # the trial page shows how the evidence was collected, step by step, but nothing of staff's work
     page = public.get(f"/trials/{trial}").text
     assert "How the evidence was collected" in page and QUOTE in page and "System prompt" in page
-    assert "Published when its run finished" in page and "gold items agreed" in page
+    assert "Published when its run finished" in page and 'href="/comparison"' in page
     assert "Withdraw" not in page
     assert "$0.42" not in page  # what a call cost stays with staff who see spending
     assert public.get(f"/runs/{run_id}").status_code == 200
@@ -101,10 +108,10 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
     other = seed(app_conn, ct_number=other_ct)
     unpublished_ct = "2023-500077-22-00"
     unpublished = seed(app_conn, ct_number=unpublished_ct)
-    judged(app_conn, trial, label="full")
-    judged(app_conn, other, label="not full")
+    judged(app_conn, trial, label="complete")
+    judged(app_conn, other, label="incomplete")
     # as a run still going has
-    judged(app_conn, unpublished, label="full", finished=False)
+    judged(app_conn, unpublished, label="complete", finished=False)
     public = TestClient(web.app)
 
     def shown(query=""):
@@ -112,8 +119,8 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
         return {ct for ct in (CT, other_ct, unpublished_ct) if ct in home}
 
     assert shown() == {CT, other_ct}
-    assert shown("?result=full") == {CT}
-    assert shown("?result=not+full") == {other_ct}
+    assert shown("?result=complete") == {CT}
+    assert shown("?result=incomplete") == {other_ct}
     assert shown("?result=nonsense") == {CT, other_ct}
     assert shown(f"?q={other_ct}") == {other_ct}
     assert shown("?q=no-such-trial") == set()
@@ -123,8 +130,8 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
     assert shown(f"?checked_from={today + timedelta(days=1)}") == set()
     assert shown(f"?checked_to={today - timedelta(days=1)}") == set()
     assert shown("?checked_from=not-a-day") == {CT, other_ct}
-    assert overview.published_trial_count(app_conn, SET.name) == 2
-    for status in overview.published_trial_statuses(app_conn, SET.name):
+    assert overview.published_trial_count(app_conn, ANNEX.name) == 2
+    for status in overview.published_trial_statuses(app_conn, ANNEX.name):
         assert shown(f"?status={status}") <= {CT, other_ct}
     # staff still see the workflow, not the public table
     moderator = signed_in_client(app_conn, "moderator")
@@ -135,21 +142,8 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
 def test_a_judgement_with_an_error_is_not_published(app_conn, trial):
     run_id = judged(app_conn, trial, error="the model timed out")
     assert overview.trial_judgements(app_conn, trial)[0].published is False
-    assert not checks_db.set_agreement(app_conn, run_id, trial, None, "nothing to measure")
     assert not checks_db.withdraw_judgement(app_conn, run_id, trial, "nothing to withdraw")
     assert TestClient(web.app).get(f"/trials/{trial}").status_code == 404
-
-
-def test_a_run_that_ended_without_publishing_is_found_so_the_next_run_records_its_agreement(app_conn, trial):
-    run_id = judged(app_conn, trial, finished=False)
-    assert checks_db.runs_without_agreement(app_conn) == []  # still going: not public yet
-    # its process died, or its publishing failed, after the run was closed
-    checks_db.finish_run(app_conn, run_id, status="failed", error="abandoned", trials=1, errors=0)
-    assert checks_db.runs_without_agreement(app_conn) == [run_id]
-    publishing.publish_run(app_conn, run_id)
-    assert checks_db.runs_without_agreement(app_conn) == []
-    basis = app_conn.execute("SELECT agreement->>'basis' FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchone()
-    assert "gold items agreed" in basis[0]
 
 
 def test_nobody_publishes_by_hand_and_withdrawing_needs_staff(app_conn, trial):
@@ -161,15 +155,15 @@ def test_nobody_publishes_by_hand_and_withdrawing_needs_staff(app_conn, trial):
 
 
 def test_the_public_sees_the_newest_judgement_withdrawn_or_not_and_a_withdrawal_is_audited(app_conn, trial):
-    judged(app_conn, trial, label="full")
-    second = judged(app_conn, trial, label="not full")
-    assert overview.trial_row(app_conn, trial, SET.name, published_only=True).label == "not full"
+    judged(app_conn, trial, label="complete")
+    second = judged(app_conn, trial, label="incomplete")
+    assert overview.trial_row(app_conn, trial, ANNEX.name, published_only=True).label == "incomplete"
     core.act_as(app_conn, "pat@test.example")
     assert checks_db.withdraw_judgement(app_conn, second, trial, "wrong page")
     assert not checks_db.withdraw_judgement(app_conn, second, trial, "again")
     # the newest check is still the one shown, marked; the older one doesn't come back in its place
-    assert overview.trial_row(app_conn, trial, SET.name, published_only=True).label == "not full"
-    shown = overview.published_trial_rows(app_conn, SET.name)[0]
+    assert overview.trial_row(app_conn, trial, ANNEX.name, published_only=True).label == "incomplete"
+    shown = overview.published_trial_rows(app_conn, ANNEX.name)[0]
     assert (shown.run_id, shown.withdrawn_note) == (second, "wrong page") and shown.withdrawn_at is not None
     # the withdrawal is audited, with who did it; a judgement's other columns are written once, with its run
     audited = app_conn.execute(

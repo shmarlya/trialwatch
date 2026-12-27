@@ -1,5 +1,5 @@
 {
-  "name": "eu-ctr-results",
+  "name": "three-questions",
   "title": "Results reported as the EU Clinical Trials Regulation requires",
   "description": "Whether a trial's results documents report how many participants took part, give a result for every registered primary endpoint, and whether the trial enrolled nobody: the three questions Bruckner et al.'s reviewers answered for each results document (Regulation 536/2014). Not reported needs the whole document read; anything the rules can't settle is undecided, for a person.",
   "document_kinds": ["results-summary", "study-report", "publication"],

@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% from "staff_legends.html" import RUN_JUDGEMENTS_LEGEND, CONFIRMED_LEGEND %}
 {% from "components.html" import data_table %}
-{% from "macros.html" import label, part, when, run_status %}
+{% from "macros.html" import label, part, when, run_status, requirement_link %}
 {% block title %}Run {{ run.id }} · TrialWatch{% endblock %}
 {% block content %}
 <h1>Evidence run {{ run.id }}</h1>
-<p class="sub">{{ run.model }} · effort {{ run.effort }} · prompt <a href="/prompts?show={{ run.prompt }}#{{ run.prompt }}">{{ run.prompt }}</a> · requirements <a href="/requirements?show={{ run.requirements }}#{{ run.requirements }}">{{ run.requirements }}</a> · started {{ when(run.started_at) }} by {{ who(run.actor) }} · {{ run_status(run.status) }}</p>
+<p class="sub">{{ run.model }} · effort {{ run.effort }} · prompt <a href="/prompts?show={{ run.prompt }}#{{ run.prompt }}">{{ run.prompt }}</a> · requirements {{ requirement_link(run.requirements, requirements) }} · started {{ when(run.started_at) }} by {{ who(run.actor) }} · {{ run_status(run.status) }}</p>
 {% if run.error %}<div class="alert">Stopped: {{ run.error }}</div>{% endif %}
 
 <div class="grid">
   <div class="panel">
     <div class="stat"><span>Trials</span><b>{{ run.trials }}</b></div>
     {% if can("view.internal") %}
-    <div class="stat"><span>Full · not full · undecided</span><b>{{ run.full }} · {{ run.not_full }} · {{ run.undecided }}</b></div>
+    {% for name, count in run.labels.items() %}<div class="stat"><span>{{ label(name) }}</span><b>{{ "{:,}".format(count) }}</b></div>{% endfor %}
     <div class="stat"><span>Errors</span><b>{{ run.errors }}</b></div>
     {% else %}
     <div class="stat"><span>Published</span><b>{{ judgements | length }}</b></div>

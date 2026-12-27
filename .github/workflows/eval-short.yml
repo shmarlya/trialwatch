@@ -12,7 +12,7 @@ on:
     inputs:
       config:
         description: "The check's setup (a file in src/trialwatch/checks/configs/, without .json)"
-        default: default
+        default: annex-iv
       repeat:
         description: "How many times the check runs on the same evidence (each costs money); 3 to accept a baseline"
         type: number

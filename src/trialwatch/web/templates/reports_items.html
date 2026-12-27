@@ -1,32 +1,23 @@
 {% extends "base.html" %}
 {% from "components.html" import page_header, data_table, filter_bar, filter_select, pager %}
 {% from "macros.html" import label %}
-{% from "reports_macros.html" import report_tabs, share, bar %}
+{% from "reports_macros.html" import report_tabs, summary %}
 {% block title %}The 24 items{% if country %} in {{ country }}{% endif %} · Reports · TrialWatch{% endblock %}
 {% macro address(item=none, country=none, result=none) -%}
 /reports/items?{{ {"country": country or "", "result": result or "", "item": item or ""} | urlencode }}
 {%- endmacro %}
 {% block content %}
-{{ page_header("The 24 items" ~ (" in " ~ country if country else ""), "EU law (Annex IV of Regulation 536/2014) lists 24 items that every summary of trial results must contain. This is how many summaries contain them all, and what the others lack.") }}
+{{ page_header("The 24 items" ~ (" in " ~ country if country else ""), "EU law (Annex IV of Regulation 536/2014) lists 24 items that every summary of trial results must contain. This is which of them are missing most often, and what each trial lacks.") }}
 {{ report_tabs("/reports/items") }}
 <div class="row end report-nav">
-  {% if country %}<a class="small" href="/reports/items">← every country</a>{% endif %}
+  {% if country %}<a class="small" href="/reports/items">← every country</a>
+  <a class="small" href="/reports/countries/{{ country | urlencode }}">country report</a>{% endif %}
   {% call filter_bar("/reports/items", button="Show country") %}
     {{ filter_select("country", country_names, country or "", any="Every country", label="Country") }}
   {% endcall %}
 </div>
 
-<div class="grid glance report-summary">
-  <section class="panel"><h3 class="panel-title">Summaries checked</h3><p class="figure">{{ "{:,}".format(total.total) }}</p>
-    <p class="small muted">{% if country %}of trials running in {{ country }}{% else %}of trials in the EU register{% endif %}{% if total.nobody %}. In {{ "{:,}".format(total.nobody) }} more, nobody took part: they count in no percentage{% endif %}</p></section>
-  <section class="panel"><h3 class="panel-title">Contain all items</h3><p class="figure">{{ share(total) }}</p>
-    {{ bar(total) }}</section>
-  <section class="panel"><h3 class="panel-title">By result</h3>
-    <div class="stat"><span>{{ label("complete") }}</span><b>{{ "{:,}".format(total.full) }}</b></div>
-    <div class="stat"><span>{{ label("incomplete") }}</span><b>{{ "{:,}".format(total.not_full) }}</b></div>
-    <div class="stat"><span>{{ label("undecided") }}</span><b>{{ "{:,}".format(total.undecided) }}</b></div>
-  </section>
-</div>
+{{ summary(total, "Summaries checked", "of trials running in " ~ country if country else "of trials in the EU register") }}
 
 <h2 id="items">Which items are missing most often</h2>
 <p class="small muted">Annex IV says little about what each item needs, so this is TrialWatch's reading of it, checked by an AI
@@ -50,28 +41,9 @@
     <td class="num" data-label="Undecided">{{ "{:,}".format(row.undecided) }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="muted">No summary has been checked for the 24 items yet.</td></tr>
+  <tr><td colspan="8" class="muted">No summary has been checked yet.</td></tr>
   {% endfor %}
 {% endcall %}
-
-{% if not country and countries %}
-<h2 id="countries">By country</h2>
-<p class="small muted">The countries of the EU and the EEA, where this law applies. A trial counts in every country it runs in.
-  Choose a country to see what its national regulator could ask for.</p>
-{% call data_table(class="stack") %}
-  <tr><th>Country</th><th class="num">Checked</th><th class="num">Complete</th><th class="num">Incomplete</th><th class="num">Undecided</th><th class="num">% complete</th></tr>
-  {% for row in countries %}
-  <tr>
-    <td data-label="Country"><a href="{{ address(none, row.name) }}">{{ row.name }}</a></td>
-    <td class="num" data-label="Checked">{{ "{:,}".format(row.total) }}</td>
-    <td class="num" data-label="Complete">{{ row.full }}</td>
-    <td class="num" data-label="Incomplete">{{ row.not_full }}</td>
-    <td class="num" data-label="Undecided">{{ row.undecided }}</td>
-    <td class="num" data-label="% complete">{{ share(row) }}</td>
-  </tr>
-  {% endfor %}
-{% endcall %}
-{% endif %}
 
 <h2 id="trials">What each trial lacks</h2>
 {% call filter_bar("/reports/items", active=item or result) %}

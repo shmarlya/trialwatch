@@ -312,7 +312,6 @@ table.data-table td a[href*="?run="] { white-space: nowrap; }
 svg.result-bar { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; margin-top: var(--sp-1); }
 svg.result-bar rect.full { fill: var(--full); }
 svg.result-bar rect.not-full { fill: var(--notfull); }
-svg.result-bar rect.undecided { fill: var(--undecided); }
 td.bar-cell { width: 120px; vertical-align: middle; }
 .world-panel { margin-bottom: var(--sp-4); }
 .world-panel .row.end { flex-wrap: wrap; gap: var(--sp-2); }

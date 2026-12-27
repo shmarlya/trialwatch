@@ -19,7 +19,7 @@ from trialwatch.geo import countries
 from trialwatch.jobs import worker
 from trialwatch.web import app as web
 
-SET = "eu-ctr-results"
+SET = "annex-iv"
 
 
 def test_every_name_a_source_gives_a_country_has_the_code_the_map_knows():
@@ -33,16 +33,23 @@ def test_sponsors_and_their_countries_count_each_trials_current_published_result
     checked_trials(app_conn)
     [acme] = reports_db.sponsors(app_conn, SET)
     # three checked trials (the withdrawn one left out), in two countries
-    assert (acme.name, acme.full, acme.not_full, acme.undecided, acme.total, acme.countries) == ("Acme", 1, 1, 1, 3, 2)
+    assert (acme.name, acme.complete, acme.incomplete, acme.undecided, acme.total, acme.countries) == (
+        "Acme",
+        1,
+        1,
+        1,
+        3,
+        2,
+    )
     assert [row.total for row in reports_db.sponsors(app_conn, SET, country="Belgium")] == [2]
     assert reports_db.sponsors(app_conn, SET, search="nobody") == []
     by_country = {
-        row.name: (row.full, row.not_full, row.undecided)
+        row.name: (row.complete, row.incomplete, row.undecided)
         for row in reports_db.sponsor_countries(app_conn, SET, acme.id)
     }
     assert by_country == {"Spain": (1, 1, 0), "Belgium": (1, 0, 1)}
     spain = reports_db.totals(app_conn, SET, country="Spain", organisation_id=acme.id)
-    assert (spain.total, spain.full) == (2, 1)
+    assert (spain.total, spain.complete) == (2, 1)
 
 
 def test_the_country_report_draws_the_map_and_opens_each_countrys_report(app_conn):
@@ -52,7 +59,7 @@ def test_the_country_report_draws_the_map_and_opens_each_countrys_report(app_con
     values = json.loads(re.search(r'<script type="application/json" id="world-map-data">(.*?)</script>', page).group(1))
     assert (
         values["ES"]["total"] == 2
-        and values["ES"]["share"] == 50
+        and values["ES"]["share"] == 75
         and values["BE"]["link"] == "/reports/countries/Belgium"
     )
     # the library is served from here, and no flag image from another site

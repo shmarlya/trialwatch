@@ -29,7 +29,6 @@ from trialwatch.web.deps import (
     TEMPLATES,
     Requires,
     default_settings,
-    items_requirements,
     or_none,
     refresh_reports,
     running,
@@ -287,26 +286,17 @@ def trial_page(
             gold_items = gold_items_for(identifiers, judgements)
             default_set = requirement_sets.load(default_settings().requirements)
             blocked = readiness.not_ready(conn, [trial_id], default_set.document_kinds)
-        chosen = None
-        for judgement in judgements:
-            # the 24 items have a section of their own; their run's trace is shown when asked for
-            if run is None and judgement.requirements == items_requirements():
-                continue
-            if run is None or judgement.run_id == run:
-                chosen = judgement
-                break
-        items_judgement = newest_of_items(judgements)
+        chosen = shown_judgement(judgements, run)
         items = []
-        if items_judgement is not None:
-            asked = items_db.asked_questions(conn, items_judgement.run_id, trial_id)
-            evidence = overview.run_questions(conn, items_judgement.run_id, trial_id)
-            items = item_views(requirement_sets.load(items_requirements()), items_judgement, asked, evidence)
         questions = []
         steps = []
         prompt_text = None
         prompt_params = {}
         if chosen is not None:
             questions = overview.run_questions(conn, chosen.run_id, trial_id)
+            if chosen.requirements == default_settings().requirements:
+                asked = items_db.asked_questions(conn, chosen.run_id, trial_id)
+                items = item_views(requirement_sets.load(chosen.requirements), chosen, asked, questions)
             steps = overview.run_steps(conn, chosen.run_id, trial_id)
             prompt_text, prompt_params = overview.run_prompt(conn, chosen.run_id)
     calls = {}
@@ -325,8 +315,8 @@ def trial_page(
         "documents": documents,
         "judgements": judgements,
         "judgement": chosen,
-        "items_judgement": items_judgement,
-        "items_requirements": items_requirements(),
+        "requirements": default_settings().requirements,
+        "can_be_checked": can_be_checked(documents),
         "items": items,
         "items_reported": items_reported(items),
         "questions": questions,
@@ -354,12 +344,22 @@ def trial_page(
     return TEMPLATES.TemplateResponse(request, "trial.html", context)
 
 
-def newest_of_items(judgements: list[overview.JudgementRow]) -> overview.JudgementRow | None:
-    """The trial's newest published judgement of the 24 items of Annex IV, if it has one."""
+def shown_judgement(judgements: list[overview.JudgementRow], run: int | None) -> overview.JudgementRow | None:
+    """The judgement a trial's page shows: the one of the run asked for, else the newest against today's
+    requirement set. One of an earlier check (other requirements) no longer counts, so it shows only when asked
+    for."""
     for judgement in judgements:
-        if judgement.requirements == items_requirements() and judgement.published:
+        if judgement.run_id == run:
+            return judgement
+        if run is None and judgement.requirements == default_settings().requirements:
             return judgement
     return None
+
+
+def can_be_checked(documents: list[overview.DocumentRow]) -> bool:
+    """Whether the trial has a document of a kind the check reads."""
+    kinds = requirement_sets.load(default_settings().requirements).document_kinds
+    return any(document.kind in kinds for document in documents)
 
 
 def transferable(transfers: list[overview.TransferRow]) -> list[overview.TransferRow]:

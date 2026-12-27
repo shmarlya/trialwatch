@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from trialwatch.checks.requirements import (
     FROM_PICTURE,
     MISSING,
-    NOT_APPLICABLE,
     PARTLY_REPORTED,
     REPORTED,
+    UNDECIDED,
     RequirementSet,
 )
 from trialwatch.db import overview
@@ -167,8 +167,26 @@ def item_views(
     return views
 
 
-def items_reported(items: list[ItemView]) -> tuple[int, int]:
-    """How many of the items that apply to the trial it reports, and how many apply."""
-    applying = [item for item in items if item.answer != NOT_APPLICABLE]
-    reported = [item for item in applying if item.answer == REPORTED]
-    return len(reported), len(applying)
+@dataclass(frozen=True)
+class ItemsReported:
+    """How many of a trial's items came to what. Those that don't apply are in none."""
+
+    reported: int
+    # the items with a decided answer: reported, partly reported or missing
+    settled: int
+    undecided: int
+
+    @property
+    def share(self) -> float | None:
+        """The share of the settled items reported in full, 0 to 100, as the reports count it
+        (checks.items_reported)."""
+        if self.settled == 0:
+            return None
+        return 100 * self.reported / self.settled
+
+
+def items_reported(items: list[ItemView]) -> ItemsReported:
+    answers = [item.answer for item in items]
+    reported = answers.count(REPORTED)
+    settled = reported + answers.count(PARTLY_REPORTED) + answers.count(MISSING)
+    return ItemsReported(reported, settled, answers.count(UNDECIDED))

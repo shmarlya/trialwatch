@@ -18,6 +18,11 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# A judgement's requirement set: linked while it is the one checks use (`current`); an earlier check's is only named #}
+{% macro requirement_link(name, current) -%}
+  {%- if name == current -%}<a href="/requirements?show={{ name }}#{{ name }}">{{ name }}</a>{%- else -%}{{ name }} (an earlier check){%- endif -%}
+{%- endmacro %}
+
 {% macro part(value) -%}
   {%- if value is none -%}<span class="muted">?</span>
   {%- elif value is string -%}{{ value }}

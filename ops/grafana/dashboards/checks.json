@@ -1,7 +1,7 @@
 {
   "uid": "trialwatch-checks",
   "title": "TrialWatch · Checks",
-  "description": "Evidence checks: what they decided, how often they failed, their agreement with gold labels",
+  "description": "Evidence checks: what they decided, how often they failed",
   "tags": [
     "trialwatch"
   ],
@@ -23,7 +23,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 12,
+        "w": 24,
         "h": 8
       },
       "targets": [
@@ -46,41 +46,6 @@
         "overrides": []
       },
       "id": 1
-    },
-    {
-      "type": "timeseries",
-      "title": "Measured agreement with gold labels",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "trialwatch-db"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "trialwatch-db"
-          },
-          "rawSql": "SELECT $__timeGroupAlias(at, '1d'), avg(confidence) AS agreement FROM report.judgements WHERE $__timeFilter(at) AND confidence IS NOT NULL GROUP BY 1 ORDER BY 1",
-          "format": "time_series",
-          "rawQuery": true,
-          "editorMode": "code",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "description": "The confidence published with each judgement: how often judgements of its kind agreed with gold labels.",
-      "id": 2
     },
     {
       "type": "timeseries",

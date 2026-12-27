@@ -1,7 +1,7 @@
 """The check's named setups (src/trialwatch/checks/settings.py, checks/configs/*.json)."""
 
 import pytest
-from conftest import default_settings
+from conftest import small_settings
 from test_evidence import GOOD, PROMPT, FakeClient, seed
 
 from trialwatch.checks import evidence as ev
@@ -17,21 +17,21 @@ def test_every_setup_in_the_package_can_be_used():
         assert loaded.method in settings.METHODS
 
 
-def test_the_default_setup_reads_page_text_against_the_eu_ctr_set():
+def test_the_default_setup_reads_page_text_for_the_24_items():
     loaded = settings.load(settings.DEFAULT)
-    assert (loaded.method, loaded.prompt, loaded.requirements) == ("text", "evidence", "eu-ctr-results")
-    assert loaded.summary().startswith("default: ")
+    assert (loaded.method, loaded.prompt, loaded.requirements) == ("text", "evidence", "annex-iv")
+    assert loaded.summary().startswith("annex-iv: ")
 
 
 def test_a_name_is_never_a_path():
-    for name in ("../default", "/tmp/default", "nothing-here"):
+    for name in ("../annex-iv", "/tmp/annex-iv", "nothing-here"):
         with pytest.raises(FileNotFoundError):
             settings.load(name)
 
 
 def good_setup() -> dict:
     return {"description": "x", "model": "claude-test", "effort": "high", "method": "text", "prompt": "evidence",
-            "requirements": "eu-ctr-results", "max_tokens": 100, "fallbacks": True, "whole_pages": 15, "top_k": 4,
+            "requirements": "three-questions", "max_tokens": 100, "fallbacks": True, "whole_pages": 15, "top_k": 4,
             "max_text_chars": 1000, "unreadable_pages_allowed": 1, "widen_top_k": 20, "widen_max_chars": 1000,
             "second_try_pages": 30,
             "mode": "batch", "document_weights": [{"title": "protocol", "weight": 0.1}]}
@@ -58,7 +58,7 @@ def test_a_setup_with_a_missing_wrong_or_unknown_field_is_refused():
 
 
 def test_document_weights_take_the_first_rule_that_matches_and_refuse_bad_rules():
-    loaded = settings.load(settings.DEFAULT)
+    loaded = small_settings()
     assert loaded.document_weight("results-summary", "Summary of results") == 2.0
     assert loaded.document_weight("study-report", "CSR_SAP_2024-517436-22-00_v1-0_public") == 0.1
     assert loaded.document_weight("study-report", "m5351-p905v01mk3475-p-app1612-crf") == 0.1
@@ -94,7 +94,7 @@ def test_a_setup_naming_what_does_not_exist_is_refused():
 
 def test_a_run_records_the_setup_it_used(conn):
     trial = seed(conn)
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     params = conn.execute("SELECT params FROM checks.run WHERE id = %s", (summary.run_id,)).fetchone()[0]
-    assert params["config"] == "default"
+    assert params["config"] == "three-questions"
     assert params["method"] == "text"

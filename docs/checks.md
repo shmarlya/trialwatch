@@ -1,9 +1,10 @@
 # Automated checks
 
 A check judges whether a trial's results are reported completely. Every judgement without an error is published
-with its full trace and its agreement with the gold datasets ([ADR-007](adr/ADR-007-public-and-staff-data.md)).
+with its full trace ([ADR-007](adr/ADR-007-public-and-staff-data.md)).
 There is one check, the **evidence check**: a model finds and quotes evidence, code checks the quotes, rules
-decide ([ADR-004](adr/ADR-004-generic-check-requirements-as-data.md)). Bruckner et al.'s due-date rules are code too,
+decide ([ADR-004](adr/ADR-004-generic-check-requirements-as-data.md)). It asks one set of questions, the 24 items
+of Annex IV of the Clinical Trials Regulation ([ADR-011](adr/ADR-011-one-check-the-24-items.md)). Bruckner et al.'s due-date rules are code too,
 but they only build the gold data ([below](#due-date-rules)). Not built yet: the reviewers' per-part checks, the
 Europe PMC connector, the publication finder and the outcome-switch detector.
 
@@ -19,12 +20,13 @@ flowchart TB
     core -.-> finder["Publication finder,<br>outcome-switch detector (planned)"]
     evidence <--> llm["llm.call → Claude API<br>one core.llm_call row per call<br>priced from prices.json · monthly cap"]
     search <--> llm
-    evidence --> judgements["checks.judgement<br>label · answers · steps<br>published as the run finishes,<br>with gold agreement; staff may withdraw"]
+    evidence --> judgements["checks.judgement<br>label · answers · steps<br>published as the run finishes;<br>staff may withdraw"]
     finder -.-> judgements
     judgements --> web["Web interface<br>public: home + charts, trials, /find<br>staff: workflow, sources, jobs, gold<br>admin: users, spend, Grafana"]
     judgements -.-> planned["MCP server for AI agents,<br>reports, e.g. Poland (planned)"]
     gold["Gold datasets<br>data/gold/ (Bruckner + due-date rules)<br>frozen CTIS snapshot"] --> gold_eval["Gold evaluation in CI<br>gates: evals/gates/"]
-    gold -- "agreement" --> judgements
+    judgements -- "read as the reviewers' label<br>gold/readings/" --> comparison["Compared with people<br>/comparison"]
+    gold --> comparison
     worker -. "OTLP" .-> otel["OpenTelemetry → Grafana<br>traces · metrics · logs · report.* views"]
     web -. "OTLP" .-> otel
 ```
@@ -35,7 +37,7 @@ flowchart TB
 flowchart TB
     ready["A trial whose evidence is ready<br>every source complete and current"] --> questions["Questions<br>from the requirement set and the registered items,<br>e.g. one per primary endpoint"]
     questions --> pages{"method"}
-    pages -- "text" --> retrieval["Retrieval<br>full-text search per question;<br>documents of ≤ 15 pages whole"]
+    pages -- "text" --> retrieval["Pages<br>documents of ≤ 150 pages whole,<br>longer ones searched per question"]
     pages -- "files" --> whole["Each PDF sent whole"]
     retrieval --> model_call["Model call (Claude)<br>finds and quotes evidence,<br>or answers don't know"]
     whole --> model_call
@@ -45,22 +47,22 @@ flowchart TB
     widen -- "settled" --> second{"undecided<br>by the rules?"}
     second -- "yes, once" --> pictures["Second try<br>only the open questions, with up to 30 pages<br>of the PDF itself"] --> verify
     second -- "no" --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
-    rules --> judgement["Judgement<br>full · not full · undecided,<br>with its trace"]
-    judgement --> published["Published with its gold agreement"]
+    rules --> judgement["Judgement<br>complete · incomplete · nobody took part ·<br>undecided, with every item's answer and its trace"]
+    judgement --> published["Published"]
 ```
 
 - **Ready evidence only.** A check reads a trial only when every source that holds it gave its evidence
   completely and nothing changed at the source since (see [Sources](sources-and-gold.md#evidence-state)). A stale
   trial is transferred again first, so a sponsor's corrected document is never judged by its old copy; the CLI,
   the web interface and the jobs refuse the others and say why.
-- **Setup.** A check runs with a named setup, `--config` (default `default`): a file in
+- **Setup.** A check runs with a named setup, `--config` (default `annex-iv`): a file in
   `src/trialwatch/checks/configs/` holding the model and its effort (how hard it thinks: low … max), the system
   prompt, the requirement set, the check method and the retrieval settings. `check configs` lists them, the web
   forms offer them by name, and every run records the setup's name and every value it used, so editing a file
   never changes what an earlier run says. Trying other settings means adding a setup file (`whole-files` sends each
   PDF whole).
 - **Requirement set.** What a trial must report and how "enough" is decided, as data:
-  `src/trialwatch/checks/requirement_sets/eu-ctr-results.json`, read by `checks/requirements.py`. It names the
+  `src/trialwatch/checks/requirement_sets/annex-iv.json`, read by `checks/requirements.py`. It names the
   document kinds to read, the requirements (a question, or one per registered item such as each primary endpoint,
   with search hints and a rule type), the parts they count towards, and its labels: tried in order, the first
   whose condition on the parts holds (`when_any`, `when_all`; the last has none), each saying what it means next
@@ -69,21 +71,25 @@ flowchart TB
   it), mean "not reported" (`not_reported_kinds`) or take the question out of the judgement (`left_out_kinds`:
   `not_conducted`, a result of a stage of the trial that never started or enrolled nobody, counts neither for nor
   against the trial; with no endpoint left, the trial is undecided). The last two are asked again with every page
-  when first seen on retrieved pages. Gold scoring reads the labels' meanings, so a set with other labels is
-  scored the same way. The web interface's Requirements page shows every set.
-- **The 24 items of Annex IV.** `requirement_sets/annex-iv.json` (setup `annex-iv`) asks a results summary for
-  each of the 24 items that Annex IV of the Clinical Trials Regulation lists. Each item is a part, so the set has
-  `item_answers`: a part is `reported`, `partly reported` (something the item asks for is missing, not all of
-  it), `missing`, `not applicable` or `undecided`, and the trial is `complete`, `incomplete` or `undecided`. A
-  trial in which nobody took part has a label of its own, `nobody took part`: most items make no sense for it, so
-  the report counts it apart (`when_zero` in the set's labels: a verified quote gives zero as the number of people
-  recruited, and no other count). An item that asks for several facts has a question for each. A question about something a trial may not have (a
-  period before the assignment to a group, other baseline characteristics, background treatment) is `optional`:
-  nothing found in the whole document is not applicable. The secondary endpoints are asked about one by one, and
-  only when the trial registered some (`only_with`). Annex IV says little about what each item needs, so the
-  questions are our reading of it; no reviewer's answers exist for most of them. It is tried out with the short
-  evaluation (`docs/sources-and-gold.md`). The refresh asks for the items only while a monthly cap is set
-  (`docs/operations.md`). The answers are on each trial's page and in the report `/reports/items`.
+  when first seen on retrieved pages. The web interface's Requirements page shows every set.
+- **The 24 items of Annex IV.** The set asks a results summary for each of the 24 items that Annex IV of the
+  Clinical Trials Regulation lists. It reads no other document: a trial with only a study report is not checked.
+  Each item is a part, so the set has `item_answers`: a part is `reported`, `partly reported` (something the item
+  asks for is missing, not all of it), `missing`, `not applicable` or `undecided`.
+  - **The trial's label** is `complete`, `incomplete`, `undecided` or `nobody took part`. `complete` needs every
+    item that applies in full: one missing or partly reported item makes it `incomplete`.
+  - **Its share of items reported** is the items reported in full among those with a decided answer
+    (`checks.items_reported`); undecided items and those that don't apply are left out.
+  - **Nobody took part** (`when_zero` in the set's labels): most items make no sense for such a trial, so the
+    reports count it apart. A verified quote gives zero as the number of people recruited, in a number or in words
+    ("no patients were enrolled"), and no other item reports people: such a sentence may be about one country or
+    phase only.
+  - An item that asks for several facts has a question for each. A question about something a trial may not have (a
+    period before the assignment to a group, other baseline characteristics, background treatment) is `optional`:
+    nothing found in the whole document is not applicable. The secondary endpoints are asked about one by one, and
+    only when the trial registered some (`only_with`).
+  - Annex IV says little about what each item needs, so the questions are our reading of it; reviewers' answers
+    exist for two of them ([the comparison](#compared-with-people)).
 - **System prompt.** `src/trialwatch/checks/prompts/evidence.md`. It names no registry, document type or
   regulation; the trial, its documents and the questions are given per call from data, each fenced in tags. Text
   in a PDF that looks like one of those tags (`<page`, `</document`) has its `<` replaced, so a document can't end
@@ -100,12 +106,10 @@ flowchart TB
 - **Method.** `text`: the documents' extracted page text, searched per question with the words of the
   requirement's hints and of the registered item (Postgres full-text search, `checks/retrieval.py`). Each
   page's rank is multiplied by its document's weight, from the setup's `document_weights`: rules by kind
-  and title, the first that matches (1 when none does). The default setup weighs a results summary and a
-  study-report synopsis 2, a protocol, statistical analysis plan or case report form 0.1 and patient
-  narratives or listings 0.3, so a document that repeats an endpoint's words without its result no longer
-  crowds out the one that reports it; each retrieval hit in the trace shows its weight. `files`:
-  each document's file sent whole, so the model also reads scanned pages and charts. Both use the same
-  requirement set, prompt, answer format, quote verification (against the page text), rules, tables and trace.
+  and title, the first that matches (1 when none does), so a document that repeats an endpoint's words without its
+  result can't crowd out the one that reports it; each retrieval hit in the trace shows its weight. No setup gives
+  any today: the check reads one kind of document. `files`: each document's file sent whole, so the model also reads
+  scanned pages and charts. Both use the same requirement set, prompt, answer format, quote verification (against the page text), rules, tables and trace.
 - **Verified quotes only.** A quote counts only if it is at least 10 characters long and found on the page it
   cites as whole words, ignoring case, spacing, dash and quote-mark variants and line-end hyphens
   (`checks/verify.py`). Spacing inside words and numbers is ignored too (a table cell's text comes out of the PDF
@@ -167,14 +171,8 @@ flowchart TB
 ## Publication
 
 Every judgement without an error is published by its run as the run finishes (also when it stopped part-way),
-whatever its label (full, not full or undecided) and however well judgements of its kind agree with the gold
-datasets; nobody publishes by hand and nothing waits for review. Each publication records that agreement for
-everyone to see: the share of gold items that judgements of the same kind (model, prompt text, requirement set,
-label, quotes verified, asked again with every page, a question unanswered) agreed with, once at least 20 were
-compared, and in words how many agreed of how many, from which datasets (`src/trialwatch/checks/publishing.py`).
-A run is measured only by runs started before it, so a run that checks gold trials never counts its own
-judgements towards its own agreement. The trial page shows the agreement recorded at publication; it is not
-recomputed on each view.
+whatever its label; nobody publishes by hand and nothing waits for review. The trial page links to how often our
+results agree with people who checked trials by hand ([below](#compared-with-people)).
 
 A moderator or admin may withdraw a published judgement with a reason (`judgement.withdraw`); it stays public,
 marked withdrawn with that reason and the date, so nothing disappears silently. This is the only manual step.
@@ -183,21 +181,23 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
 - **The home page:** the search for trials that recruit now; when the last scheduled run was and the next is due;
   and how much the model calls have cost so far.
 - **Checked trials** (`/checked`): the table of trials with a published result (when it was checked and
-  published, by which model), searchable by identifier, title or sponsor and filtered by country, city, result,
-  registry status and the day it was checked. Above it: the charts of the share reported fully, and what every
-  result, flag and column means.
+  published, by which model) and its share of items reported, searchable by identifier, title or sponsor and filtered
+  by country, city, result, registry status and the day it was checked. Above it: the charts by country, and what
+  every result, flag and column means.
 - **Reports** (`/reports`):
-  - **by country:** a world map coloured by the share of checked trials reported fully (svgMap, vendored under
-    `web/static/vendor/`, with emoji flags so nothing is fetched from another site), every country in a table, and
-    each country's sponsors and trials;
+  - **the 24 items** (`/reports/items`): how many summaries hold every item, which items are missing most often, and
+    each trial's missing items, by EU/EEA country with its national regulators;
+  - **by country:** a world map coloured by the average share of items that a country's trials report (svgMap,
+    vendored under `web/static/vendor/`, with emoji flags so nothing is fetched from another site), every country in
+    a table, and each country's sponsors and trials;
   - **by sponsor:** every primary sponsor, and each sponsor's countries and trials, in one country or all.
 
   Counts are each trial's current published result, withdrawn ones left out (`db/reports.py`, `web/reports.py`).
   Countries are matched to the map by `geo/countries.py` `map_code` (`geo/world.json`, written from svgMap by
   `tools/world_names.py`).
 - **Compared with people** (`/comparison`): every gold item, the hand-checked answer (label and parts) next to
-  TrialWatch's published result, whether they agree, and how often (`gold/routes.py`). Staff's gold pages, with
-  reviewers' comments and the items' details, stay staff's.
+  what TrialWatch's published answers give for the same questions, whether they agree, and how often
+  (`gold/routes.py`). Staff's gold pages, with reviewers' comments and the items' details, stay staff's.
 - **The FAQ** (`/faq`).
 
 From the table, a trial with a published judgement: where it runs
@@ -207,6 +207,16 @@ and the exact message sent, the model's raw answer, each quote checked against i
 decided; with that run's page, the prompts, the requirement sets and the documents it quotes. Judgements of a run
 still going or one that failed, costs, staff names, sources and transfers stay with staff. Recruiting trials have
 public pages of their own ([search](search.md), ADR-008).
+
+## Compared with people
+
+The reviewers of a gold dataset answered a few questions of their own, not the 24 items. Bruckner et al.'s: how many
+people took part, a result for every primary endpoint, and whether the trial enrolled nobody. Theirs follow from
+answers the check already has, so nothing is asked twice. A **reading** (`gold/readings/<name>.json`, the name a
+dataset gives as its `requirements`) says how: which requirement each part follows from (reported, also in part, is
+yes; missing is no) and which label the parts give, `full`, `not full` or `undecided`. The comparison page, the
+staff's gold pages, `gold compare` and the gold evaluations all score that label
+([ADR-011](adr/ADR-011-one-check-the-24-items.md)).
 
 ## Due-date rules
 
@@ -263,8 +273,8 @@ why. With no trial left, no run is started.
 | `checks/prompts/` | the system prompts and loading them |
 | `llm.py` (shared) | the model call and its cost; Message Batches: sending, asking about, reading their answers (`BatchReplay`) |
 | `batching.py` (shared) | a run's rounds of batches: collecting and recording their answers, settling a run that ends early, the cost estimate checked against the cap, sending |
-| `checks/publishing.py` | publication and its gold agreement |
 | `checks/routes.py`, `checks/views.py` | the run, prompts and requirements pages, withdrawing a judgement; the trace as the trial page shows it |
+| `gold/readings/`, `gold/compare.py` | our answers read as the reviewers' questions and label, and scored |
 | `gold/converters/due_date.py` | due-date rules (the Bruckner converter uses them) |
 | `db/checks.py` | their SQL |
 
@@ -292,13 +302,13 @@ erDiagram
 | Table | What it holds |
 |---|---|
 | `checks.run` | one check run: who ran it, model, effort, prompt and requirement set (name, sha256, text as sent), params (method, top_k, mode, …), status (running, waiting on a batch, succeeded, failed, stopped) and why it ended early, counts, job; its tokens and cost are its calls' (`core.llm_call`) |
-| `checks.answer` | each question a run asked about a trial (`participants`, `cancelled`, `endpoint:<registered id>`, …): the registered item it is about, the pages shown, whether it was asked again with every page; and the model's answer, if it gave one (`evidence_id`, which the rules trace names): found (true, false, NULL = don't know), kind (numeric_result, narrative_only, chart_only, redacted, not_analysed, not_conducted, partial_result, other), the quote, document version, file sha256 and page, and whether the quote is really on that page |
-| `checks.judgement` | the rules' verdict per trial per run: label (full, not full, undecided; NULL only with an error), parts by name (NULL = undecided), the rule and evidence behind each, the inputs read (trial record, document versions), the models that served it (its rules' trace is its rules step; its tokens and cost its calls'); its `agreement` with gold labels, recorded as its run finished; and its withdrawal by staff (at, by, the reason shown to all; audited) |
+| `checks.answer` | each question a run asked about a trial (`B1:recruited`, `D2:<registered id>`, …): the registered item it is about, the pages shown, whether it was asked again with every page; and the model's answer, if it gave one (`evidence_id`, which the rules trace names): found (true, false, NULL = don't know), kind (numeric_result, narrative_only, chart_only, redacted, not_analysed, not_conducted, partial_result, other), the quote, document version, file sha256 and page, and whether the quote is really on that page |
+| `checks.judgement` | the rules' verdict per trial per run: label (complete, incomplete, nobody took part, undecided; NULL only with an error), parts by name (each item's answer), the rule and evidence behind each, the inputs read (trial record, document versions), the models that served it (its rules' trace is its rules step; its tokens and cost its calls'); `agreement`, how often its kind agreed with gold labels, only on judgements made before ADR-011; and its withdrawal by staff (at, by, the reason shown to all; audited) |
 | `checks.step` | the trace of one trial in one run: questions, pages, retrieval, call (naming its `core.llm_call`), widening, second_try, verification, rules, error, each with its data |
 | `checks.confirmation` | a run that judged a trial exactly as its current judgement, with no new model call: that judgement is current from the confirming run's start |
-| `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), when it was last made or confirmed (`checked_at`, `confirmed_by`), whether it is outdated since, its agreement and its withdrawal; it reads which one that is from `checks.judgement_latest` |
+| `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), when it was last made or confirmed (`checked_at`, `confirmed_by`), whether it is outdated since, and its withdrawal; it reads which one that is from `checks.judgement_latest` |
 | `checks.judgement_latest` | which judgement is current per trial and requirement set, kept by triggers as a run finishes (or a judgement is added to a finished run), so a page finds it by index instead of sorting every judgement |
-| `checks.reported_trial`, `_country`, `_sponsor` (materialized views) | what the public reports count: each checked trial's current result, not withdrawn, once in all, once per country it runs in (lower-cased: `key`) and once per primary sponsor; worked out again (`db/reports.refresh`, concurrently: pages keep reading) after each job, in the worker's housekeeping and a running job's heartbeat (so within a minute, even during a long job), and right after a withdrawal or a sponsor added or removed on the site (all three in one snapshot) |
+| `checks.reported_trial`, `_country`, `_sponsor` (materialized views) | what the public reports count: each checked trial's current result and share of items reported, not withdrawn, once in all, once per country it runs in (lower-cased: `key`) and once per primary sponsor; worked out again (`db/reports.refresh`, concurrently: pages keep reading) after each job, in the worker's housekeeping and a running job's heartbeat (so within a minute, even during a long job), and right after a withdrawal or a sponsor added or removed on the site (all three in one snapshot) |
 | `checks.report_change`, `checks.report_refresh` | a row per statement that changed what the reports count since they were last worked out (added by triggers on runs, judgements, trials, locations, sponsors and organisations); and when they were last worked out, in how many ms |
 
 ## Claude API

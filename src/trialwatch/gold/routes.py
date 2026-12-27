@@ -9,13 +9,14 @@ from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import overview
 from trialwatch.gold import datasets as gold_datasets
+from trialwatch.gold import readings
 from trialwatch.gold.views import (
     GOLD_OURS_FILTERS,
     comparable,
+    compared,
     gold_rows,
     gold_summary,
     keeps,
-    label_rules,
     set_aside,
     stored_identifiers,
 )
@@ -130,6 +131,7 @@ def gold_page(
         if keeps(row, q.strip(), label, reviewers, ours):
             shown.append(row)
     context["dataset"] = chosen
+    context["reading"] = readings.load(chosen.requirements)
     context["rows"] = shown
     context["summary"] = gold_summary(rows)
     return TEMPLATES.TemplateResponse(request, "gold.html", context)
@@ -161,27 +163,29 @@ def gold_item_page(
         if trial_id is not None:
             judgements = overview.trial_judgements(conn, trial_id)
             documents = overview.trial_documents(conn, trial_id)
-            kinds = requirement_sets.load(dataset.requirements).document_kinds
+            reads = readings.load(dataset.requirements).requirements
+            kinds = requirement_sets.load(reads).document_kinds
             ready = trial_id not in readiness.not_ready(conn, [trial_id], kinds)
-    compared = []
+    # (judgement, as the reviewers would have called it, compared with them)
+    shown = []
     for judgement in judgements:
         if not comparable(judgement, dataset):
             continue
+        ours = None
         comparison = None
         if not set_aside(dataset, judgement.latest_published_at):
-            comparison = gold_datasets.compare(
-                item, dataset.parts, judgement.parts, judgement.label, label_rules(dataset.requirements)
-            )
-        compared.append((judgement, comparison))
+            ours, comparison = compared(dataset, item, judgement)
+        shown.append((judgement, ours, comparison))
     ct_numbers = []
     for identifier in item.identifiers:
         if identifier.scheme == "eu-ct":
             ct_numbers.append(identifier.value)
     context = {
         "dataset": dataset,
+        "reading": readings.load(dataset.requirements),
         "item": item,
         "trial_id": trial_id,
-        "compared": compared,
+        "compared": shown,
         "documents": documents,
         "ct_numbers": ct_numbers,
         "running": running(),

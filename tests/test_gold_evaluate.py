@@ -7,18 +7,17 @@ from contextlib import contextmanager
 
 import anthropic
 from test_cli import Calls
-from conftest import default_settings
+from conftest import small_settings
 from test_evidence import (CT, CT_2, GOOD, PAGES, PROMPT, FakeClient, PageTexts, answer, appendix_pages, good_but,
-                           pages_with, payload, readable, seed)
+                           item_answers, pages_with, payload, readable, seed)
 from test_gold_compare import FULL, NOT_FULL, an_item, meta
 from test_sources_ctis import FakeCtis
 from typer.testing import CliRunner
 
 from trialwatch import cli
-from trialwatch.checks import requirements
 from trialwatch.checks import evidence as ev
 from trialwatch.db import core
-from trialwatch.gold import compare, datasets, evaluate
+from trialwatch.gold import compare, datasets, evaluate, readings
 from trialwatch.sources import ctis, registry
 from trialwatch.trials import ingest
 
@@ -54,7 +53,7 @@ def test_a_sample_keeps_only_its_items_and_names_unknown_keys():
 
 def scored_with(labels, not_in_run=0, errors=0, false_accusations=0):
     scored = compare.Scored(dataset="test/v1", run_id=1, model="m", effort="low", prompt="p", requirements="r",
-                            label_rules=requirements.load("eu-ctr-results").labels)
+                            label_rules=readings.load("eu-ctr-results").labels)
     scored.labels = labels
     scored.compared = sum(labels.values())
     scored.labelled = scored.compared + not_in_run + errors
@@ -166,7 +165,7 @@ def fake_workflow(conn, monkeypatch, tmp_path, label):
 
     monkeypatch.setattr(registry, "open_adapter", fake_adapter)
     monkeypatch.setattr(ingest, "transfer", transfer_with_page_text)
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **settings: FakeClient(GOOD))
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **settings: FakeClient(item_answers()))
     gates = tmp_path / "gates.json"
     gates.write_text(json.dumps({"min_label_agreement": 0.9, "max_false_accusations": 0, "min_decided": 0.8,
                                  "max_missing": 0.1}))
@@ -224,7 +223,7 @@ def test_the_report_counts_a_quote_the_search_missed(conn):
     first = good_but([answer("endpoint:12", found=False, kind="other")])
     second = [answer("cancelled", found=False, kind="other"),
               answer("endpoint:12", quote="Far appendix marker for the colorectal endpoint", page=far_page)]
-    summary = ev.run(conn, FakeClient(first, second), [trial], default_settings({"whole_pages": 0, "top_k": 1}),
+    summary = ev.run(conn, FakeClient(first, second), [trial], small_settings({"whole_pages": 0, "top_k": 1}),
                      PROMPT)
     found = evaluate.retrieval_measures(conn, summary.run_id)
     assert (found.trials_searched, found.trials_whole, found.questions) == (1, 0, 4)
@@ -233,7 +232,7 @@ def test_the_report_counts_a_quote_the_search_missed(conn):
     assert "1 found on a page the search missed" in found.line()
     # a small trial goes to the model whole: nothing searched, nothing counted as a miss
     small = seed(conn, ct_number=CT_2)
-    whole = ev.run(conn, FakeClient(GOOD), [small], default_settings(), PROMPT)
+    whole = ev.run(conn, FakeClient(GOOD), [small], small_settings(), PROMPT)
     measured = evaluate.retrieval_measures(conn, whole.run_id)
     assert (measured.trials_whole, measured.trials_searched, measured.questions) == (1, 0, 0)
     assert measured.search_hit_rate is None

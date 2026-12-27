@@ -23,7 +23,7 @@ on:
         default: ""
       config:
         type: string
-        default: default
+        default: annex-iv
       gates:
         description: "The gates file the evaluation must pass"
         type: string

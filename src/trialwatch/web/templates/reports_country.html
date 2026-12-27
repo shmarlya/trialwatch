@@ -3,7 +3,7 @@
 {% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, trials_list, RESULT_LEGEND %}
 {% block title %}{{ country }} · Reports · TrialWatch{% endblock %}
 {% block content %}
-{{ page_header(country, "Trials running in " ~ country ~ ", how completely they reported their results, and their sponsors.") }}
+{{ page_header(country, "Trials running in " ~ country ~ ", how much of what EU law asks for they report, and their sponsors.") }}
 {{ report_tabs("/reports/countries") }}
 <div class="row end report-nav">
   <a class="small" href="/reports/countries">← every country</a>
@@ -12,6 +12,8 @@
   {% endcall %}
 </div>
 {{ summary(total, "Checked trials running here") }}
+{% if under_eu_law %}<p class="small"><a href="/reports/items?country={{ country | urlencode }}">Which items these trials lack →</a>
+  <span class="muted">what the national regulator could ask for</span></p>{% endif %}
 
 <h2>Sponsors of these trials</h2>
 <p class="small muted">Each primary sponsor's checked trials that run in {{ country }}. Its report has all its countries.</p>

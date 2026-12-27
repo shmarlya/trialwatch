@@ -259,10 +259,9 @@ running. The first is `weekly-refresh`, every Monday at 03:00 UTC by default (da
 syncs every switched-on source's list, transfers every trial a source lists (its record fetched again; a document
 downloaded when its version is new or missing), OCRs every file not looked at yet, tags with AI every recruiting
 trial, then checks every trial ready for a check with the default setup and today's code (`src/trialwatch/jobs/refresh.py`).
-Last it asks every ready trial for the 24 items of Annex IV (its `items` step, setup `annex-iv`), a job of its own.
-That step runs only while an admin has set a monthly cap at `/admin/spend`: without one the refresh's page says it
-was skipped. The first time it asks about every trial (an estimated $10 to $15 for all of them); after that only
-new and changed ones cost anything.
+The check runs only while an admin has set a monthly cap at `/admin/spend`: without one the refresh's page says it
+was skipped. A change of the questions, the prompt, the model or how pages are read asks about every trial again
+(about $20 for all of them, December 2026); otherwise only new and changed trials cost anything.
 A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
 nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and
 published. Nothing is left out for an earlier result: no "stuck" trials, no failures left to a person, no "nothing
@@ -398,7 +397,7 @@ Once a day, or when an alert fires.
 | **Jobs** | Worker's last heartbeat; Failed, partial, held, or queued over an hour | heartbeat over 5 minutes; any row in the table (retry or cancel it on `/admin/jobs`) |
 | **Spend** | This month; Of the monthly cap; Costliest check runs | the cap above 80% (at 100% automatic checks and tags stop); one run costing far more than the others |
 | **HTTP** | Requests by status; 95th percentile latency by route; Warnings and errors | any 5xx (over 1% for 10 minutes alerts); a route over about 1 s; new error lines (each opens its trace) |
-| **Checks** | Judgements per day by label; Measured agreement with gold labels; Model calls by outcome | agreement dropping after a prompt, model or requirement change; model calls failing; no judgements after a refresh |
+| **Checks** | Judgements per day by label; Model calls by outcome | model calls failing; no judgements after a refresh |
 | **Sources** | Sources (last sync, last transfer, failed transfers); Records fetched by outcome | last sync older than the schedule (a week); failed transfers or fetch errors growing (CTIS changed or is down) |
 | **Search** | Searches by outcome; Found nothing, last 24 hours; duration | errors; the share finding nothing rising; 95th percentile over about 1 s |
 
@@ -410,7 +409,7 @@ error page shows its id), or Loki for its log lines.
 - **Dashboards** (folder TrialWatch, `ops/grafana/dashboards/`, changed only there): HTTP (requests, server
   errors, latency by route, warning and error logs), Jobs (heartbeat, queue, attempts, durations, what waits for a
   person), Spend (this month and the cap, per day by model and operation, the costliest runs), Checks (judgements by
-  label, agreement with gold, model calls), Sources (freshness, fetches, runs), Search (searches by outcome, empty
+  label, model calls), Sources (freshness, fetches, runs), Search (searches by outcome, empty
   share, duration). Explore searches traces (Tempo) and logs (Loki); a job's page links its trace.
 - **Alerts** (`ops/grafana/provisioning/alerting/trialwatch.yaml`): the worker stopped (no heartbeat for 5
   minutes), a job failed or is held, a job waits over an hour, spend at 80% of the cap, more than 1% server errors

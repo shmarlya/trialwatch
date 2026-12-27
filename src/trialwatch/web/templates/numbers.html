@@ -1,6 +1,6 @@
 {#- How many trials each page counts, per source and in all (db/numbers.py), so a person sees why the pages'
     numbers differ. numbers: TrialNumbers, each source's then the total; here: the row of the page it is on
-    (trials, recruiting, with_results, checked); open: shown unfolded. Imported `with context`: the trials
+    (trials, recruiting, with_results, with_summary, checked); open: shown unfolded. Imported `with context`: the trials
     page is linked only for those who may see it. -#}
 {% macro trial_numbers(numbers, here=none, open=false) %}
 {% set total = numbers[-1] %}
@@ -11,8 +11,9 @@
   {% set rows = [
     ("trials", "Trials we follow", "Every trial a source lists, whatever its status.", "/trials" if can("view") else none),
     ("recruiting", "Recruiting now", "Looking for participants: the trials you can find a place in.", "/find"),
-    ("with_results", "With a results document", "Its registry holds a summary of results or a study report. Only these can be checked.", none),
-    ("checked", "Checked", "Its results documents were read and the result published.", "/checked"),
+    ("with_results", "With a results document", "Its registry holds a summary of results or a study report.", none),
+    ("with_summary", "With a summary of results", "The document EU law asks for. Only these can be checked.", none),
+    ("checked", "Checked", "Its summary of results was read and the result published.", "/checked"),
   ] %}
   <div class="table-wrap">
   <table class="numbers-table">
@@ -28,8 +29,10 @@
   </table>
   </div>
   <p class="small muted">Most trials are still running, so their registry has no results yet; a trial that recruits now is
-    still running too, so it is rarely checked.{% if total.with_results > total.checked %}
-    {{ "{:,}".format(total.with_results - total.checked) }} trials with a results document are not checked yet: no
-    readable text in it, or their check is still to come.{% endif %}{% if sources | length > 1 %} A trial two sources hold counts once in all.{% endif %}</p>
+    still running too, so it is rarely checked.{% if total.with_results > total.with_summary %}
+    {{ "{:,}".format(total.with_results - total.with_summary) }} trials have only a study report, which is not
+    checked.{% endif %}{% if total.with_summary > total.checked %}
+    {{ "{:,}".format(total.with_summary - total.checked) }} trials with a summary are not checked yet: no readable
+    text in it, or their check is still to come.{% endif %}{% if sources | length > 1 %} A trial two sources hold counts once in all.{% endif %}</p>
 </details>
 {% endmacro %}

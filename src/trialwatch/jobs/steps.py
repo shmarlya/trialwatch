@@ -337,7 +337,7 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
                 ctx.hold_reason = f"{CAP_REACHED}; its next batch may cost {llm.dollars(found.estimated_usd)}"
                 ctx.add(ctx.hold_reason)
                 if ctx.automatic:
-                    # it stops here: its run ends and what it judged is published
+                    # it stops here: its run ends and what it judged is public
                     evidence.stop_run(conn, anthropic_client(), state["run_id"], ctx.hold_reason)
                 return Outcome({"batch": state})
             summary = found
@@ -363,8 +363,7 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
         ctx.add(f"  left to a person, {name}: {error}")
     result = {"check_run": summary.run_id, "summary": summary.summary(), "trials": len(trial_ids),
               "labels": summary.labels, "confirmed": summary.confirmed, "left_to_people": left_to_people,
-              "published": len(summary.published), "cost_usd": str(summary.cost_usd),
-              "cost": llm.dollars(summary.cost_usd)}
+              "cost_usd": str(summary.cost_usd), "cost": llm.dollars(summary.cost_usd)}
     return Outcome(result, passing, left_to_people)
 
 

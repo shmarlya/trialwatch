@@ -1,7 +1,7 @@
 """How many trials TrialWatch follows, and how many of them each page counts: every trial (the trials page),
-recruiting now (patient search), with a results document, and checked (the checked trials page). Per source
-and in all, so a person can see why the pages' numbers differ: most trials are still running, and only a
-trial whose registry holds a results document can be checked."""
+recruiting now (patient search), with a results document, with a summary of results, and checked (the checked
+trials page). Per source and in all, so a person can see why the pages' numbers differ: most trials are still
+running, and only a trial whose registry holds a summary of results can be checked."""
 
 from dataclasses import dataclass
 
@@ -21,6 +21,8 @@ class TrialNumbers:
     recruiting: int
     # a document of a kind that holds results (core.document_kind.has_results)
     with_results: int
+    # a summary of results, the kind the check reads
+    with_summary: int
     # a judgement under the requirement set, as the checked trials page lists them
     checked: int
 
@@ -35,17 +37,18 @@ def trial_numbers(conn: psycopg.Connection, requirements: str) -> list[TrialNumb
                 SELECT d.trial_id FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING}
             ),
             with_results AS (
-                SELECT DISTINCT l.trial_id FROM core.trial_document l
+                SELECT l.trial_id, bool_or(d.kind = 'results-summary') AS summary FROM core.trial_document l
                 JOIN core.document d ON d.id = l.document_id
                 JOIN core.document_kind k ON k.code = d.kind AND k.has_results
                 WHERE l.removed_at IS NULL
+                GROUP BY l.trial_id
             ),
             checked AS (
                 SELECT DISTINCT trial_id FROM checks.judgement_current WHERE requirements = %(requirements)s
             ),
             t AS (
                 SELECT t.id, ts.source_id, r.trial_id IS NOT NULL AS recruiting,
-                       w.trial_id IS NOT NULL AS with_results, c.trial_id IS NOT NULL AS checked
+                       w.trial_id IS NOT NULL AS with_results, w.summary AS with_summary, c.trial_id IS NOT NULL AS checked
                 FROM core.trial t
                 LEFT JOIN core.trial_source ts ON ts.trial_id = t.id
                 LEFT JOIN recruiting r ON r.trial_id = t.id
@@ -57,6 +60,7 @@ def trial_numbers(conn: psycopg.Connection, requirements: str) -> list[TrialNumb
                    count(DISTINCT t.id)::int AS trials,
                    count(DISTINCT t.id) FILTER (WHERE t.recruiting)::int AS recruiting,
                    count(DISTINCT t.id) FILTER (WHERE t.with_results)::int AS with_results,
+                   count(DISTINCT t.id) FILTER (WHERE t.with_summary)::int AS with_summary,
                    count(DISTINCT t.id) FILTER (WHERE t.checked)::int AS checked
             FROM t LEFT JOIN core.source s ON s.id = t.source_id
             GROUP BY GROUPING SETS ((s.id, s.code, s.name), ())

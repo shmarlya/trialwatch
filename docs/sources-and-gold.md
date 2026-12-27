@@ -396,8 +396,8 @@ Response
 ## Gold datasets
 
 A gold dataset is a named, versioned set of hand-checked answers per trial, kept as files in
-`data/gold/<name>/<version>/` (ADR-003), never in the database: `dataset.json` says what it is, which requirement
-set its labels answer and which documents its reviewers read (the evidence scope, with the day they read them);
+`data/gold/<name>/<version>/` (ADR-003), never in the database: `dataset.json` says what it is, which reading
+gives its labels from our answers ([checks](checks.md#compared-with-people)) and which documents its reviewers read (the evidence scope, with the day they read them);
 `items.jsonl` holds one **gold item** per line: its identifiers (any scheme), the expected parts and label, each
 reviewer's answers and comments, and the source's own details. An item without a label (e.g. no document to read)
 stays searchable but is not compared. Bruckner et al. is the first ([their data](../data/bruckner/README.md)):
@@ -411,7 +411,7 @@ their final verdicts and each reviewer's answers per part, in `bruckner/2026-03-
   or larger dataset is a new version. The one exception to "no versioning before production".
 - **List** with `uv run trialwatch gold datasets`; the web interface's Gold page searches them (identifiers,
   titles, reviewers' comments; filters by gold label, reviewer disagreement and our result) and puts our newest
-  judgement next to each item's expected answers, with false accusations flagged. A gold item whose evidence is
+  answers, read as the reviewers' questions, next to each item's expected ones, with false accusations flagged. A gold item whose evidence is
   not here yet can be transferred from its page, and a trial page shows the gold items that name it.
 - **Score a run** with `uv run trialwatch gold compare --run N` (`--dataset bruckner/2026-03-16` picks which;
   `gold/compare.py`). A **false accusation** (ours not full, theirs full) is the costliest error and counted
@@ -437,11 +437,11 @@ from the Actions tab and cost API money; they need the `ANTHROPIC_API_KEY` repos
   "not full" in one of the three runs and "full" in another (items moving between a label and "undecided" are
   listed, not gated), at most 10% not compared. To try a setup out, start it with `config` and `repeat` 1: one
   run costs a third, but can't show which items move between runs. `sample` names another list of items, and
-  `unscored` is for a setup the reviewers gave no labels for (`evals/annex-iv-10.txt` with `annex-iv`): nothing
-  is compared or gated, and the answers are in the run's artifact to be read by a person.
+  `unscored` compares and gates nothing: all 24 items' answers are in the run's artifact to be read by a person
+  (`evals/annex-iv-10.txt`), since the reviewers' labels say something about two of them only.
 
 **Measures.** A false accusation (ours not full, theirs full) is **clear** when no reviewer's own reading of the
-item (their parts, under the requirement set's label rules) was an accusation, and **contested** when at least
+item (their parts, under the reading's label rules) was an accusation, and **contested** when at least
 one reviewer read it as we did; both are counted, the gates name which they limit. The report also counts the
 decided items that agree with the final label or with at least one reviewer. With repeated runs (`--repeat N`),
 shares are the runs' median, accusations the worst run's, and the items whose label changed between runs are

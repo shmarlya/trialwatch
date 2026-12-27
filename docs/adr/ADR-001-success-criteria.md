@@ -9,6 +9,7 @@
 > agreed of how many, from which datasets. Nobody approves or publishes by hand. Staff (moderators and admins)
 > may only withdraw a published judgement, with a reason; it stays public, marked withdrawn, with that reason.
 > ADR-008 amends ADR-007 for recruiting trials: their pages are public whether or not they have a judgement.
+> ADR-011 (2026-12-27) replaces the agreement shown next to each result by a link to the comparison page.
 >
 > **Still standing from this ADR:** our results are measured against Bruckner et al.'s reviewers, and every
 > disagreement is explained (our bug, data changed since their review, or a likely labelling error). That gate

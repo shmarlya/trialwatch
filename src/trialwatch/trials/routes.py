@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.checks import settings as check_settings
-from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex, item_views, items_reported
+from trialwatch.checks.views import STEP_TITLES, call_view, files_by_hex, item_views
 from trialwatch.db import core, overview
 from trialwatch.db import items as items_db
 from trialwatch.db import numbers as numbers_db
@@ -318,7 +318,6 @@ def trial_page(
         "requirements": default_settings().requirements,
         "can_be_checked": can_be_checked(documents),
         "items": items,
-        "items_reported": items_reported(items),
         "questions": questions,
         "steps": steps,
         "step_titles": STEP_TITLES,

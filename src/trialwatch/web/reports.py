@@ -1,6 +1,6 @@
-"""The public reports: checked trials by result per country (a world map, every country, and one country's
-sponsors and trials) and per primary sponsor (every sponsor, and one sponsor's countries and trials, in one
-country or all). Published results only, as on every public page (ADR-007)."""
+"""The public reports: how much of the 24 items the checked trials report, per country (a world map, every
+country, and one country's sponsors and trials) and per primary sponsor (every sponsor, and one sponsor's
+countries and trials, in one country or all). Published results only, as on every public page (ADR-007)."""
 
 from urllib.parse import quote
 
@@ -50,9 +50,6 @@ def countries_report(request: Request, country: str = "") -> HTMLResponse:
         values[code] = {
             "share": round(row.items_reported),
             "total": row.total,
-            "complete": row.complete,
-            "incomplete": row.incomplete,
-            "undecided": row.undecided,
             "link": f"/reports/countries/{quote(row.name, safe='')}",
         }
     context = {"rows": rows, "total": total, "values": values, "unmapped": unmapped}

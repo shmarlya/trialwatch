@@ -10,7 +10,7 @@ from psycopg.rows import class_row
 
 from trialwatch.db.overview import _LATEST_REGISTERED, _LISTED_TITLE, _NAME, NOBODY
 
-# The answers that make a trial incomplete
+# The answers of an item a trial lacks, as a whole or in part
 LACKING = ("missing", "partly reported")
 
 _IN_COUNTRY = """(%(country)s::text IS NULL OR EXISTS (
@@ -87,16 +87,14 @@ _TRIALS = (
     + " AND "
     + _IN_COUNTRY
     + """
-     AND (%(label)s::text IS NULL OR j.label = %(label)s)
      AND (%(item)s::text IS NULL OR (j.parts->>%(item)s = ANY(%(lacking)s) AND j.label <> %(nobody)s))"""
 )
 
 
-def _trial_params(requirements: str, country: str | None, label: str | None, item: str | None) -> dict:
+def _trial_params(requirements: str, country: str | None, item: str | None) -> dict:
     return {
         "requirements": requirements,
         "country": country,
-        "label": label,
         "item": item,
         "lacking": list(LACKING),
         "nobody": NOBODY,
@@ -107,10 +105,9 @@ def trial_count(
     conn: psycopg.Connection,
     requirements: str,
     country: str | None = None,
-    label: str | None = None,
     item: str | None = None,
 ) -> int:
-    params = _trial_params(requirements, country, label, item)
+    params = _trial_params(requirements, country, item)
     return conn.execute("SELECT count(*)::int" + _TRIALS, params).fetchone()[0]
 
 
@@ -118,13 +115,12 @@ def trials(
     conn: psycopg.Connection,
     requirements: str,
     country: str | None = None,
-    label: str | None = None,
     item: str | None = None,
     offset: int = 0,
     limit: int | None = None,
 ) -> list[ItemTrial]:
-    """The checked trials (in one country, with one label, or lacking one item), the newest judged first."""
-    params = _trial_params(requirements, country, label, item)
+    """The checked trials (in one country, or lacking one item), the newest judged first."""
+    params = _trial_params(requirements, country, item)
     params.update({"offset": offset, "limit": limit})
     with conn.cursor(row_factory=class_row(ItemTrial)) as cur:
         return cur.execute(

@@ -5,7 +5,7 @@
 {% block content %}
 <h1>Requirements</h1>
 <p class="sub">What a trial must report, and how "enough" is decided.</p>
-<p class="small muted">Rule types: {% for rule in rule_types %}<code>{{ rule }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. "Not found" means not reported only if the whole document was read; otherwise it is undecided.</p>
+<p class="small muted">Rule types: {% for rule in rule_types %}<code>{{ rule }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. "Not found" means not reported only if the whole document was read; otherwise the item is not settled.</p>
 
 {% for set in sets %}
 <details class="panel prompt" id="{{ set.name }}" {% if show == set.name or sets | length == 1 %}open{% endif %}>
@@ -25,12 +25,14 @@
     </tr>
     {% endfor %}
   {% endcall %}
-  <h3 class="section">How parts combine into a label</h3>
+  <h3 class="section">How the answers give the percentage</h3>
   <ul class="small">
-    {% for part, settings in set.parts.items() %}<li><b>{{ part }}</b>: {{ settings.combine }} of its questions (none: {{ settings.empty }})</li>{% endfor %}
-    {% for inference in set.inferences %}<li>inference <code>{{ inference.type }}</code>: {{ inference }}</li>{% endfor %}
-    {% for rule in set.labels %}<li><b>{{ rule.name }}</b> ({{ rule.means }}){% if rule.when == "any" %} when any of: {% for part in rule.false %}{{ part }} is no{% if not loop.last or rule.true %}, {% endif %}{% endfor %}{% for part in rule.true %}{{ part }} is yes{% if not loop.last %}, {% endif %}{% endfor %}{% elif rule.when == "all" %} when all of: {% for part in rule.true %}{{ part }} is yes{% if not loop.last or rule.false %}, {% endif %}{% endfor %}{% for part in rule.false %}{{ part }} is no{% if not loop.last %}, {% endif %}{% endfor %}{% else %} otherwise{% endif %}</li>
-    {% endfor %}
+    <li>An item is <b>reported</b> when every one of its questions is answered in full, <b>partly reported</b> when only
+      some are, and <b>missing</b> when none is.</li>
+    <li>An item that doesn't apply to the trial is left out, and so is one the check could not settle.</li>
+    <li>The percentage is how many of the others are reported in full.</li>
+    <li>A trial in which nobody took part has no percentage: a verified quote says so, and nothing else in the summary
+      reports people.</li>
   </ul>
   <details class="sent"><summary><b>The file</b></summary><pre class="json">{{ set.text }}</pre></details>
 </details>

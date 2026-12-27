@@ -295,7 +295,7 @@ def test_the_trial_page_shows_the_answer_to_each_item(admin_client, app_conn):
     settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
     ev.check_trial(app_conn, FakeClient(nothing), run_id, trial, settings, load_prompt("evidence"), ANNEX)
     page = admin_client.get(f"/trials/{trial}?run={run_id}").text
-    assert "F4 missing" in page and '<span class="badge not-full">incomplete</span>' in page
+    assert "F4 missing" in page and "of the items are reported in full" in page
     assert "Results reported in full: the 24 items of Annex IV" in admin_client.get("/requirements").text
 
 

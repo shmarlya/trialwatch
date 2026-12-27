@@ -1,26 +1,23 @@
 {#- What the report pages share: their tabs, the summary cards, the result columns and the trials list -#}
 {% from "components.html" import tabs, data_table %}
-{% from "macros.html" import label %}
+{% from "macros.html" import items_share %}
 
 {% macro report_tabs(current) -%}
 {{ tabs([("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor"), ("/reports/items", "The 24 items")], current) }}
 {%- endmacro %}
 
-{# The average share of a trial's items reported, as a figure #}
+{# The average share of items that a group's trials report, as a figure #}
 {% macro share(row) -%}{% if row.items_reported is not none %}{{ "%.0f" | format(row.items_reported) }}%{% else %}—{% endif %}{%- endmacro %}
 
-{# Cards: checked trials, the share of items they report, and the trials by result #}
-{% macro summary(total, what="Checked trials", where=none) %}
+{# Cards: checked trials, the share of items they report and, with `every_item`, how many report them all #}
+{% macro summary(total, what="Checked trials", where=none, every_item=false) %}
 <div class="grid glance report-summary">
   <section class="panel"><h3 class="panel-title">{{ what }}</h3><p class="figure">{{ "{:,}".format(total.total) }}</p>
     <p class="small muted">with a published result{% if where %}, {{ where }}{% endif %}{% if total.nobody %}. In {{ "{:,}".format(total.nobody) }} more, nobody took part: they count in no percentage{% endif %}</p></section>
   <section class="panel"><h3 class="panel-title">Items reported</h3><p class="figure">{{ share(total) }}</p>
     <p class="small muted">of the items the law asks for, for an average trial</p></section>
-  <section class="panel"><h3 class="panel-title">By result</h3>
-    <div class="stat"><span>{{ label("complete") }}</span><b>{{ "{:,}".format(total.complete) }}</b></div>
-    <div class="stat"><span>{{ label("incomplete") }}</span><b>{{ "{:,}".format(total.incomplete) }}</b></div>
-    <div class="stat"><span>{{ label("undecided") }}</span><b>{{ "{:,}".format(total.undecided) }}</b></div>
-  </section>
+  {% if every_item %}<section class="panel"><h3 class="panel-title">Every item reported</h3><p class="figure">{{ "{:,}".format(total.complete) }}</p>
+    <p class="small muted">of these {{ "{:,}".format(total.total) }} report all the items that apply to them, in full</p></section>{% endif %}
 </div>
 {% endmacro %}
 
@@ -35,13 +32,10 @@
 
 {# The result columns: their headers, and one row's cells #}
 {% macro result_headers() -%}
-<th class="num">Checked</th><th class="num">Complete</th><th class="num">Incomplete</th><th class="num">Undecided</th><th class="num">Items reported</th><th data-sort="none"></th>
+<th class="num">Checked</th><th class="num">Items reported</th><th data-sort="none"></th>
 {%- endmacro %}
 {% macro result_cells(row) -%}
 <td class="num" data-label="Checked">{{ "{:,}".format(row.total) }}</td>
-<td class="num" data-label="Complete">{{ row.complete }}</td>
-<td class="num" data-label="Incomplete">{{ row.incomplete }}</td>
-<td class="num" data-label="Undecided">{{ row.undecided }}</td>
 <td class="num" data-label="Items reported" data-sort="{{ '%.4f' | format(row.items_reported) if row.items_reported is not none else '' }}">{{ share(row) }}</td>
 <td class="bar-cell hide-phone">{{ bar(row) }}</td>
 {%- endmacro %}
@@ -49,21 +43,19 @@
 {# What the result columns mean #}
 {% set RESULT_LEGEND = [
   ("Checked", "Trials with a published result. Left out: trials in which nobody took part, and results withdrawn by staff. A trial counts in every country it runs in."),
-  ("Complete · Incomplete · Undecided", "Those trials by result: see What the results mean on the checked trials page."),
-  ("Items reported", "How much of what the law asks for an average trial reports: of the 24 items that apply to it, those reported in full. Undecided items are left out. With few trials, one more or less moves it a lot."),
+  ("Items reported", "How much of what the law asks for an average trial reports: of the 24 items that apply to it, those reported in full. Items the check could not settle are left out. With few trials, one more or less moves it a lot."),
 ] %}
 
 {# A report's trials: the newest published first, the first TRIALS_SHOWN; the checked trials page has all #}
 {% macro trials_list(trials, count, all_href) %}
 {% call data_table(class="stack") %}
-  <tr><th>Trial</th><th>Title</th><th>Result</th><th class="num">Items reported</th><th>Checked</th><th data-sort="none"></th></tr>
+  <tr><th>Trial</th><th>Title</th><th class="num">Items reported</th><th>Checked</th><th data-sort="none"></th></tr>
   {% for row in trials %}
   <tr>
     <td data-label="Trial" class="nowrap"><a href="/trials/{{ row.id }}">{{ row.name }}</a></td>
     <td class="small" data-label="Title">{{ (row.title or "")[:140] }}{% if row.title and row.title | length > 140 %}…{% endif %}
       {% if row.sponsor %}<br><span class="muted">{{ row.sponsor }}</span>{% endif %}</td>
-    <td data-label="Result">{{ label(row.label) }}{% if row.withdrawn_at %} <span class="badge error">withdrawn</span>{% endif %}{% if row.outdated %} <span class="flag">outdated</span>{% endif %}</td>
-    <td class="num" data-label="Items reported">{{ share(row) }}</td>
+    {% call items_share(row) %}{% if row.withdrawn_at %}<br><span class="badge error">withdrawn</span>{% endif %}{% if row.outdated %}<br><span class="flag">outdated</span>{% endif %}{% endcall %}
     <td class="small" data-label="Checked">{{ row.checked_at.strftime("%Y-%m-%d") }}</td>
     <td class="small"><a href="/trials/{{ row.id }}#items">evidence →</a></td>
   </tr>

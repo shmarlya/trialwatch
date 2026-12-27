@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from trialwatch import db
 from trialwatch.auth import actions, sessions
 from trialwatch.checks import settings as check_settings
+from trialwatch.checks.views import items_reported
 from trialwatch.db import auth as auth_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
@@ -112,6 +113,8 @@ def asset_version() -> str:
 
 
 TEMPLATES.env.globals["asset_version"] = asset_version()
+# a trial's percentage of the 24 items (macros.html items_share)
+TEMPLATES.env.globals["items_reported"] = items_reported
 
 
 def host_name(netloc: str) -> str:

@@ -1,4 +1,4 @@
-"""Queries behind the public reports (web/reports.py): checked trials by result, per country and per primary
+"""Queries behind the public reports (web/reports.py): the checked trials and what they report, per country and per primary
 sponsor, and sponsors within a country. Every count is of each trial's current published judgement, withdrawn
 ones left out, as on the checked trials page's charts (overview.reported_by_country)."""
 
@@ -15,7 +15,7 @@ from trialwatch.db.overview import _RESULT_COUNTS, ReportedRow, like_text
 
 @dataclass(frozen=True)
 class SponsorReportRow(ReportedRow):
-    """A primary sponsor's checked trials by result (in one country, or everywhere)."""
+    """A primary sponsor's checked trials and what they report (in one country, or everywhere)."""
 
     id: int
     country: str | None
@@ -134,7 +134,7 @@ def sponsor_count(
 
 
 def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_id: int) -> list[ReportedRow]:
-    """The countries a primary sponsor's checked trials run in, each with those trials by result (a trial counts
+    """The countries a primary sponsor's checked trials run in, each with what those trials report (a trial counts
     once per country), most first."""
     with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
@@ -154,7 +154,7 @@ def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_
 def totals(
     conn: psycopg.Connection, requirements: str, country: str | None = None, organisation_id: int | None = None
 ) -> ReportedRow:
-    """Checked trials by result: all, in a country, of a primary sponsor, or both."""
+    """The checked trials: all, in a country, of a primary sponsor, or both."""
     with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
             "SELECT '' AS name, "

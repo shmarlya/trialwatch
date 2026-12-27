@@ -185,8 +185,9 @@ class ItemsReported:
         return 100 * self.reported / self.settled
 
 
-def items_reported(items: list[ItemView]) -> ItemsReported:
-    answers = [item.answer for item in items]
+def items_reported(parts: dict) -> ItemsReported:
+    """What a trial's summary reports, from its judgement's parts (item -> its answer)."""
+    answers = list(parts.values())
     reported = answers.count(REPORTED)
     settled = reported + answers.count(PARTLY_REPORTED) + answers.count(MISSING)
     return ItemsReported(reported, settled, answers.count(UNDECIDED))

@@ -75,7 +75,7 @@ def test_a_run_publishes_what_it_judged_and_a_withdrawn_one_stays_public_marked(
     run_id = judged(app_conn, trial)
     # nobody published it by hand: its run finished
     home = public.get("/checked").text
-    assert CT in home and '<span class="badge not-full">incomplete</span>' in home and "So far" not in home
+    assert CT in home and "<b>50%</b>" in home and "So far" not in home
     assert f'href="/trials/{trial}#items"' in home
     # the trial page shows how the evidence was collected, step by step, but nothing of staff's work
     page = public.get(f"/trials/{trial}").text
@@ -119,9 +119,6 @@ def test_the_checked_trials_page_filters_the_published_trials(app_conn, trial):
         return {ct for ct in (CT, other_ct, unpublished_ct) if ct in home}
 
     assert shown() == {CT, other_ct}
-    assert shown("?result=complete") == {CT}
-    assert shown("?result=incomplete") == {other_ct}
-    assert shown("?result=nonsense") == {CT, other_ct}
     assert shown(f"?q={other_ct}") == {other_ct}
     assert shown("?q=no-such-trial") == set()
     assert "No trials match." in public.get("/checked?q=no-such-trial").text

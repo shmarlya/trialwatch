@@ -25,13 +25,16 @@ NOBODY = "0 participants were enrolled"
 PAGES = readable(["Results", f"{COUNT}. In the other trial, {NOBODY}."])
 
 
-def judged_items(conn, trial, lacking=(), quote=COUNT):
+def judged_items(conn, trial, lacking=(), unsettled=(), quote=COUNT):
     """A finished run that asked the trial for the 24 items: every question answered with `quote` from page 2,
-    except those `lacking`, which the document does not answer. The reports count it."""
+    except those `lacking`, which the document does not answer, and those `unsettled`, where the model can't tell.
+    The reports count it."""
     answers = []
     for question in ev.preview_trial(conn, trial, ANNEX)[0]:
         if question.key in lacking:
             answers.append(answer(question.key, found=False, kind="other", note="not in the summary"))
+        elif question.key in unsettled:
+            answers.append(answer(question.key, found=None, kind="other"))
         else:
             answers.append(answer(question.key, quote=quote, page=2))
     settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
@@ -95,7 +98,7 @@ def trials(app_conn):
 
 def test_the_items_are_counted_over_every_trial_and_in_one_country(app_conn, trials):
     total = reports_db.totals(app_conn, "annex-iv")
-    assert (total.complete, total.incomplete, total.undecided, total.total, total.nobody) == (1, 2, 0, 3, 0)
+    assert (total.total, total.complete, total.nobody) == (3, 1, 0)
     # each trial's share of its 23 items (D3 applies to none): all, 21 and 22 of them, on average
     assert total.items_reported == pytest.approx(100 * (23 + 21 + 22) / 3 / 23)
     counts = {}
@@ -109,8 +112,8 @@ def test_the_items_are_counted_over_every_trial_and_in_one_country(app_conn, tri
     # a trial counts once in each country it runs in
     by_country = {}
     for row in overview.reported_by_country(app_conn, "annex-iv"):
-        by_country[row.name] = (row.complete, row.incomplete, row.total)
-    assert by_country == {"Spain": (1, 1, 2), "Belgium": (0, 2, 2), "Canada": (0, 1, 1)}
+        by_country[row.name] = (row.total, row.complete)
+    assert by_country == {"Spain": (2, 1), "Belgium": (2, 0), "Canada": (1, 0)}
     assert reports_db.totals(app_conn, "annex-iv", country="spain").total == 2
     in_spain = [row for row in items_db.item_counts(app_conn, "annex-iv", country="Spain") if row.code == "F4"]
     assert (in_spain[0].missing, in_spain[0].reported) == (1, 1)
@@ -135,7 +138,7 @@ def test_a_trial_in_which_nobody_took_part_is_in_no_share(app_conn, trials):
     public = TestClient(web.app)
     assert "In 1 more, nobody took part" in public.get("/reports/items").text
     page = public.get(f"/trials/{empty}").text
-    assert "none is held against the trial" in page and "items are reported in full" not in page
+    assert "none is held against the trial" in page and "reported in full:" not in page
     # what it lacks is not listed as missing
     assert "Missing:" not in page
 
@@ -153,10 +156,11 @@ def test_the_report_shows_what_is_missing_most_often_and_what_each_trial_lacks(a
     # one country, and the trials that lack one item there
     spain = public.get("/reports/items", params={"country": "spain", "item": "A5"}).text
     assert "The 24 items in Spain" in spain and SECOND in spain and THIRD not in spain and CT not in spain
-    complete = public.get("/reports/items", params={"result": "complete"}).text
-    assert CT in complete and SECOND not in complete
+    # each trial's percentage: all of its 23 items, 21 and 22 of them
+    for percentage in ("100%", "91%", "96%"):
+        assert f"<b>{percentage}</b>" in page
     # filters that name nothing are not applied, and any page number is answered
-    odd = public.get("/reports/items", params={"country": "Atlantis", "item": "Z9", "result": "x", "page": 10**12})
+    odd = public.get("/reports/items", params={"country": "Atlantis", "item": "Z9", "page": 10**12})
     assert odd.status_code == 200 and "No trials match" in odd.text
 
 
@@ -168,7 +172,7 @@ def test_the_report_without_any_judgement_says_so(app_conn):
 def test_the_trial_page_shows_each_item_and_what_it_lacks(app_conn, trials):
     page = TestClient(web.app).get(f"/trials/{trials[1]}").text
     # 24 items, D3 does not apply: A5 and F4 are lacking
-    assert "21 of 23 items are reported in full (91%)" in page
+    assert "<b>91%</b> of the items are reported in full: 21 of 23." in page
     assert "Missing: What is the date of the analysis these results come from?" in page
     assert "Missing: Does the sponsor declare that the information in the document is accurate?" in page
     assert "“24 participants were randomised”" in page and "not in the summary" in page
@@ -207,3 +211,15 @@ def test_a_quote_read_from_the_page_s_picture_says_so(app_conn, trials):
     )
     page = TestClient(web.app).get(f"/trials/{trials[0]}").text
     assert page.count("(read from the page's picture)") == 1
+
+
+def test_a_trials_result_is_its_percentage_and_never_a_word(app_conn, trials):
+    judged_items(app_conn, trials[2], lacking=("F4",), unsettled=("A5:analysis_date",))
+    public = TestClient(web.app)
+    for address in ("/checked", "/reports/items", "/reports/countries", "/reports/countries/Belgium", "/faq"):
+        page = public.get(address).text
+        for word in ("ncomplete", ">complete", "ndecided"):
+            assert word not in page, (address, word)
+    # an item that could not be settled is in no percentage, and said to be open
+    assert '<b>95%</b><br><span class="small muted">1 not settled</span>' in public.get("/checked").text
+    assert "1 more could not be settled" in public.get(f"/trials/{trials[2]}").text

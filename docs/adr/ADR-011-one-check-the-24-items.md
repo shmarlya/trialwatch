@@ -52,9 +52,12 @@ questions follow from, and which label they give.
 
 We choose option B: clarity and cost decided, and the measure against people did not get worse.
 
-- **The result** is `complete`, `incomplete`, `nobody took part` or `undecided`. As one missing detail makes a
-  summary incomplete, each trial also shows the share of its items reported in full; the reports by country and
-  sponsor show the average share.
+- **The result** is a percentage: how many of the trial's items are reported in full. The reports by country and
+  sponsor show the average. No page calls a trial complete, incomplete or undecided: one missing detail makes a
+  summary incomplete, so nearly every trial (1,713 of 1,781) had the same word. The label stays stored, for the
+  rules, the logs and the metrics.
+- **Next to the percentage** stands how many items were not settled. A trial in which nobody took part has no
+  percentage and says so.
 - **The comparison** uses the reviewers' words, `full` and `not full`, and says that they cover two of the 24 items.
   An item partly reported counts as reported there, as the reviewers counted it.
 - **The agreement stored with each judgement** (ADR-007) goes: it measured two items, not the result it stood next to.

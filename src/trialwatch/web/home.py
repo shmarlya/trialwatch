@@ -25,7 +25,7 @@ TRIALS_PER_PAGE = 100
 # A page further than any list goes (an address someone typed): its offset must still fit the database
 LAST_PAGE = 10_000
 # The checked trials' filters: once on the home page, so a link with them goes to /checked
-CHECKED_FILTERS = ("q", "result", "status", "checked_from", "checked_to", "country", "city", "page")
+CHECKED_FILTERS = ("q", "status", "checked_from", "checked_to", "country", "city", "page")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -55,7 +55,6 @@ def home(request: Request, error: str | None = None) -> HTMLResponse:
 def checked(
     request: Request,
     q: str = "",
-    result: str = "",
     status: str = "",
     checked_from: str = "",
     checked_to: str = "",
@@ -63,7 +62,7 @@ def checked(
     city: str = "",
     page: int = 1,
 ) -> HTMLResponse:
-    return public_home(request, q, result, status, checked_from, checked_to, country, city, page)
+    return public_home(request, q, status, checked_from, checked_to, country, city, page)
 
 
 @router.get("/faq", response_class=HTMLResponse)
@@ -75,7 +74,6 @@ def faq(request: Request) -> HTMLResponse:
 def public_home(
     request: Request,
     q: str,
-    result: str,
     status: str,
     checked_from: str,
     checked_to: str,
@@ -98,7 +96,6 @@ def public_home(
             country=country if country in countries else None,
             city=city.strip() or None,
             search=q.strip() or None,
-            label=result if result in overview.PUBLIC_LABELS else None,
             status=status if status in statuses else None,
             checked_from=_day(checked_from),
             checked_to=_day(checked_to),
@@ -110,7 +107,6 @@ def public_home(
         )
     shown = {
         "q": q,
-        "result": found.label or "",
         "status": found.status or "",
         "checked_from": found.checked_from.isoformat() if found.checked_from else "",
         "checked_to": found.checked_to.isoformat() if found.checked_to else "",
@@ -121,7 +117,6 @@ def public_home(
         "rows": rows,
         "trial_numbers": trial_numbers,
         "shown": shown,
-        "results": overview.PUBLIC_LABELS,
         "statuses": statuses,
         "countries": countries,
         "filtered": found != overview.PublicFilter(),

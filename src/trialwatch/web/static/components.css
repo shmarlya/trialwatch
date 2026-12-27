@@ -194,6 +194,7 @@ td, dd, .result-card, .trace-body { overflow-wrap: anywhere; }
   table.stack tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
                    margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); }
   table.stack td { border: 0; padding: 3px 0; }
+  table.stack td.num { text-align: left; }
   table.stack td[data-label]::before { content: attr(data-label); display: block; font-size: var(--fs-xs);
                                        text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   table.stack td:empty, table.stack .hide-phone { display: none; }
@@ -300,6 +301,7 @@ form.filter-bar .filter-actions { display: inline-flex; gap: var(--sp-3); align-
 @media (max-width: 640px) {
   form.filter-bar { flex-direction: column; align-items: stretch; }
   form.filter-bar input[type=text], form.filter-bar select { width: 100%; }
+  form.filter-bar input.wide { flex: none; }
   form.filter-bar .filter-date { justify-content: space-between; }
 }
 /* In a table, a word breaks only when it alone is wider than its cell: columns keep their words whole (a

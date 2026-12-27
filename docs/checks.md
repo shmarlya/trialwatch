@@ -47,7 +47,7 @@ flowchart TB
     widen -- "settled" --> second{"undecided<br>by the rules?"}
     second -- "yes, once" --> pictures["Second try<br>only the open questions, with up to 30 pages<br>of the PDF itself"] --> verify
     second -- "no" --> rules["Rules of the requirement set<br>count_stated · statement_present · numeric_result"]
-    rules --> judgement["Judgement<br>complete · incomplete · nobody took part ·<br>undecided, with every item's answer and its trace"]
+    rules --> judgement["Judgement<br>every item's answer, the share reported in full,<br>and the trace"]
     judgement --> published["Published"]
 ```
 
@@ -76,10 +76,11 @@ flowchart TB
   Clinical Trials Regulation lists. It reads no other document: a trial with only a study report is not checked.
   Each item is a part, so the set has `item_answers`: a part is `reported`, `partly reported` (something the item
   asks for is missing, not all of it), `missing`, `not applicable` or `undecided`.
-  - **The trial's label** is `complete`, `incomplete`, `undecided` or `nobody took part`. `complete` needs every
-    item that applies in full: one missing or partly reported item makes it `incomplete`.
-  - **Its share of items reported** is the items reported in full among those with a decided answer
-    (`checks.items_reported`); undecided items and those that don't apply are left out.
+  - **The trial's result** is the percentage of its items reported in full, among those with a decided answer
+    (`checks.items_reported`); undecided items and those that don't apply are left out. The pages show only this
+    percentage, with the number of items not settled next to it.
+  - **Its label** (`complete`, `incomplete`, `undecided` or `nobody took part`) is stored for the rules, the logs
+    and the metrics. The pages show one of them only: a trial in which nobody took part has no percentage.
   - **Nobody took part** (`when_zero` in the set's labels): most items make no sense for such a trial, so the
     reports count it apart. A verified quote gives zero as the number of people recruited, in a number or in words
     ("no patients were enrolled"), and no other item reports people: such a sentence may be about one country or
@@ -171,7 +172,7 @@ flowchart TB
 ## Publication
 
 Every judgement without an error is published by its run as the run finishes (also when it stopped part-way),
-whatever its label; nobody publishes by hand and nothing waits for review. The trial page links to how often our
+whatever it found; nobody publishes by hand and nothing waits for review. The trial page links to how often our
 results agree with people who checked trials by hand ([below](#compared-with-people)).
 
 A moderator or admin may withdraw a published judgement with a reason (`judgement.withdraw`); it stays public,
@@ -182,8 +183,8 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
   and how much the model calls have cost so far.
 - **Checked trials** (`/checked`): the table of trials with a published result (when it was checked and
   published, by which model) and its share of items reported, searchable by identifier, title or sponsor and filtered
-  by country, city, result, registry status and the day it was checked. Above it: the charts by country, and what
-  every result, flag and column means.
+  by country, city, registry status and the day it was checked. Above it: what the percentage and every flag and
+  column mean.
 - **Reports** (`/reports`):
   - **the 24 items** (`/reports/items`): how many summaries hold every item, which items are missing most often, and
     each trial's missing items, by EU/EEA country with its national regulators;

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "staff_legends.html" import RUN_JUDGEMENTS_LEGEND, CONFIRMED_LEGEND %}
 {% from "components.html" import data_table %}
-{% from "macros.html" import label, part, when, run_status, requirement_link %}
+{% from "macros.html" import items_share, label, part, when, run_status, requirement_link %}
 {% block title %}Run {{ run.id }} · TrialWatch{% endblock %}
 {% block content %}
 <h1>Evidence run {{ run.id }}</h1>
@@ -12,7 +12,7 @@
   <div class="panel">
     <div class="stat"><span>Trials</span><b>{{ run.trials }}</b></div>
     {% if can("view.internal") %}
-    {% for name, count in run.labels.items() %}<div class="stat"><span>{{ label(name) }}</span><b>{{ "{:,}".format(count) }}</b></div>{% endfor %}
+    <div class="stat"><span>Judged</span><b>{{ "{:,}".format(run.judged) }}</b></div>
     <div class="stat"><span>Errors</span><b>{{ run.errors }}</b></div>
     {% else %}
     <div class="stat"><span>Published</span><b>{{ judgements | length }}</b></div>
@@ -32,14 +32,16 @@
   <pre>{{ prompt_text }}</pre>
 </details>
 
+{# a run of the earlier check gave labels, no percentage #}
+{% set of_items = run.requirements == requirements %}
 <h2>Judgements</h2>
 {% if not can("view.internal") %}<p class="small muted">A trial the check failed on has no judgement.</p>{% endif %}
 {% call data_table(legend=RUN_JUDGEMENTS_LEGEND) %}
-  <tr><th>Trial</th><th>Label</th><th>Parts</th><th class="num">Tokens in</th>{% if can("spend.view") %}<th class="num">Cost</th>{% endif %}<th class="num">Time</th><th></th></tr>
+  <tr><th>Trial</th>{% if of_items %}<th class="num">Items reported</th>{% else %}<th>Label</th>{% endif %}<th>Parts</th><th class="num">Tokens in</th>{% if can("spend.view") %}<th class="num">Cost</th>{% endif %}<th class="num">Time</th><th></th></tr>
   {% for j in judgements %}
   <tr>
     <td><a href="/trials/{{ j.trial_id }}?run={{ run.id }}">{{ j.name }}</a></td>
-    <td>{% if j.error %}<span class="badge error">error</span>{% else %}{{ label(j.label) }}{% endif %}</td>
+    {% if j.error %}<td><span class="badge error">error</span></td>{% elif of_items %}{{ items_share(j) }}{% else %}<td>{{ label(j.label) }}</td>{% endif %}
     <td class="small">{% for name, value in j.parts.items() %}{{ name }} {{ part(value) }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
     <td class="num small">{% if j.input_tokens %}{{ "{:,}".format(j.input_tokens) }}{% endif %}</td>
     {% if can("spend.view") %}<td class="num small">{% if j.cost_usd is not none %}{{ dollars(j.cost_usd) }}{% elif j.input_tokens %}<span class="muted">unpriced</span>{% endif %}</td>{% endif %}
@@ -54,11 +56,11 @@
 <p class="small muted">Trials this run judged exactly as before, from the model's recorded answers (no new call): it
   confirmed their judgement instead of saving the same one again, which is now current as of this run.</p>
 {% call data_table(legend=CONFIRMED_LEGEND) %}
-  <tr><th>Trial</th><th>Label</th><th>Judgement of</th></tr>
+  <tr><th>Trial</th>{% if of_items %}<th class="num">Items reported</th>{% else %}<th>Label</th>{% endif %}<th>Judgement of</th></tr>
   {% for c in confirmed %}
   <tr>
     <td><a href="/trials/{{ c.trial_id }}?run={{ c.judgement_run_id }}">{{ c.name }}</a></td>
-    <td>{{ label(c.label) }}</td>
+    {% if of_items %}{{ items_share(c) }}{% else %}<td>{{ label(c.label) }}</td>{% endif %}
     <td class="small"><a href="/runs/{{ c.judgement_run_id }}">run {{ c.judgement_run_id }}</a></td>
   </tr>
   {% endfor %}

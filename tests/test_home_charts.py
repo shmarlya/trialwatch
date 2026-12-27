@@ -43,13 +43,13 @@ def checked_trials(conn):
 def counts(rows):
     found = {}
     for row in rows:
-        found[row.name] = (row.complete, row.incomplete, row.undecided, row.total)
+        found[row.name] = (row.total, row.complete)
     return found
 
 
 def test_by_country_counts_a_trial_once_per_country_and_leaves_out_withdrawn_ones(app_conn):
     checked_trials(app_conn)
     rows = overview.reported_by_country(app_conn, "annex-iv")
-    assert counts(rows) == {"Spain": (1, 1, 0, 2), "Belgium": (1, 0, 1, 2)}
+    assert counts(rows) == {"Spain": (2, 1), "Belgium": (2, 1)}
     # each trial's share of the items reported, and their average: 100% and 50% in Spain, twice 100% in Belgium
     assert [row.items_reported for row in rows] == [100.0, 75.0]

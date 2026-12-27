@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components.html" import data_table, pager, filter_bar, filter_text, filter_select %}
-{% from "macros.html" import label, evidence_state %}
+{% from "macros.html" import items_share, evidence_state %}
 {% from "numbers.html" import trial_numbers as numbers_card with context %}
 {% block title %}Trials · TrialWatch{% endblock %}
 {% block content %}
@@ -15,12 +15,12 @@
 {% set trial_legend = [
   ("Status", "The trial's status in its registry, as the source gives it."),
   ("Evidence", "Whether its documents came in: complete, stale (changed at the source since), failed, or not transferred."),
-  ("Our label · Published result", "The result of its newest check: complete, incomplete, undecided, or nobody took part."),
+  ("Items reported", "How much of the 24 items that EU law asks for its summary of results reports, by its newest check."),
   ("Documents", "Its results documents of the kinds the check reads."),
   ("Readable summary pages", "Pages of its results summary with enough text to be read."),
   ("Added", "When TrialWatch first saw the trial.")] %}
 {% call data_table(legend=trial_legend) %}
-  <tr><th>Trial</th><th>Title</th><th>Status</th>{% if can("view.internal") %}<th>Evidence</th>{% endif %}<th>{% if can("view.internal") %}Our label{% else %}Published result{% endif %}</th>
+  <tr><th>Trial</th><th>Title</th><th>Status</th>{% if can("view.internal") %}<th>Evidence</th>{% endif %}<th class="num">Items reported</th>
       <th class="num">Documents</th><th class="num">Readable summary pages</th><th>Added</th></tr>
   {% for row in rows %}
   <tr>
@@ -30,7 +30,7 @@
       {% if row.sponsor %}<br><span class="muted">{{ row.sponsor }}</span>{% endif %}</td>
     <td class="small">{{ row.status or "—" }}</td>
     {% if can("view.internal") %}<td>{{ evidence_state(row.evidence) }}</td>{% endif %}
-    <td>{{ label(row.label) }}{% if row.label_outdated %} <span class="flag" title="Changed since judged">outdated</span>{% endif %}{% if row.label_run %} <a class="small muted" href="/runs/{{ row.label_run }}">run {{ row.label_run }}</a>{% endif %}</td>
+    {% call items_share(row) %}{% if row.label_outdated %}<br><span class="flag" title="Changed since judged">outdated</span>{% endif %}{% if row.label_run %}<br><a class="small muted" href="/runs/{{ row.label_run }}">run {{ row.label_run }}</a>{% endif %}{% endcall %}
     <td class="num">{{ row.documents }}</td>
     <td class="num">{% if row.pages and row.readable_pages < row.pages %}<span class="flag">{{ row.readable_pages }}</span>/{{ row.pages }}{% else %}{{ row.readable_pages }}{% endif %}</td>
     <td class="small muted">{{ row.created_at.strftime("%Y-%m-%d") }} · {{ who(row.created_by) }}</td>

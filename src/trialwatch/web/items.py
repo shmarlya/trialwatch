@@ -62,7 +62,7 @@ def most_lacking_first(counts: items_db.ItemCounts) -> float:
 
 
 @router.get("/reports/items", response_class=HTMLResponse)
-def items_report(request: Request, country: str = "", result: str = "", item: str = "", page: int = 1) -> HTMLResponse:
+def items_report(request: Request, country: str = "", item: str = "", page: int = 1) -> HTMLResponse:
     requirements = default_settings().requirements
     titles = {}
     for code, part in requirement_sets.load(requirements).parts.items():
@@ -74,15 +74,13 @@ def items_report(request: Request, country: str = "", result: str = "", item: st
         for name in country_names:
             if name.lower() == country.lower():
                 chosen_country = name
-        chosen_result = result if result in overview.PUBLIC_LABELS else None
         chosen_item = item if item in titles else None
-        count = items_db.trial_count(conn, requirements, chosen_country, chosen_result, chosen_item)
+        count = items_db.trial_count(conn, requirements, chosen_country, chosen_item)
         page = min(max(page, 1), LAST_PAGE)
         trials = items_db.trials(
             conn,
             requirements,
             chosen_country,
-            chosen_result,
             chosen_item,
             offset=(page - 1) * TRIALS_PER_PAGE,
             limit=TRIALS_PER_PAGE,
@@ -96,8 +94,6 @@ def items_report(request: Request, country: str = "", result: str = "", item: st
         "titles": titles,
         "country_names": country_names,
         "country": chosen_country,
-        "result": chosen_result,
-        "results": overview.PUBLIC_LABELS,
         "item": chosen_item,
         "item_options": item_options,
         "lines": lines_of(trials),

@@ -42,7 +42,7 @@ Abbreviations and terms used in this project, roughly grouped. Each part's page 
 | **CSR** | Clinical Study Report: the full, long report submitted to regulators; published in CTIS only in some cases (document type 45, our kind study-report). |
 | **Due** | A trial whose results deadline has passed. Bruckner et al.: completed more than 12 months (paediatric: 6) before the export day. |
 | **On time / late** | Results posted before / after the deadline. Bruckner et al. count days: within 365 (paediatric: 183) days of completion is on time. |
-| **Reported fully** | Not our checks' word (theirs is "complete", all 24 items). Bruckner et al.'s definition: a full scientific results document AND a layperson summary posted. **Days to results** = results publication date minus completion date, for trials reported fully. |
+| **Reported fully** | Not our checks' word (theirs is a percentage of the 24 items). Bruckner et al.'s definition: a full scientific results document AND a layperson summary posted. **Days to results** = results publication date minus completion date, for trials reported fully. |
 | **Not fully reported** | Results missing, or posted but missing required parts (e.g. participant numbers or primary outcome results). |
 | **Extended** | Deadline legitimately moved later (e.g. justified deferral). Not a violation. |
 | **Outcome switching** | Publishing different outcomes than were registered (dropping or adding primary outcomes) without saying so. |
@@ -139,8 +139,9 @@ See [checks](checks.md).
 | **Evidence-based judgement** | The evidence check: questions from a requirement set, pages from every current document of the kinds it reads, the model only finds and quotes evidence, code checks every quote, and the set's rules decide. What they can't settle is undecided, never a guess. |
 | **Requirement set** | What a trial must report and how "enough" is decided, as a data file (ADR-004). The one TrialWatch uses: `annex-iv.json`, the 24 items. |
 | **Annex IV items** | The 24 things a results summary must contain (Regulation (EU) No 536/2014, Annex IV, A1 to F4), asked by `annex-iv.json`; each is reported, partly reported, missing, not applicable or undecided. A trial in which nobody took part is counted apart. |
-| **Complete / incomplete** | The check's result: every item that applies is reported in full / one is missing or partly reported. |
-| **Items reported (share)** | The percentage of a trial's items reported in full, among those with a decided answer that apply to it (`checks.items_reported`). |
+| **Items reported (share)** | A trial's result: the percentage of its items reported in full, among those with a decided answer that apply to it (`checks.items_reported`). |
+| **Not settled** | On the pages: an item the check left undecided. It is left out of the percentage. |
+| **Complete / incomplete** | The label stored with a judgement: every item that applies is reported in full / one is missing or partly reported. No page shows it as a result (ADR-011). |
 | **Setup** | A named way of running the evidence check (`checks/configs/`): model, effort, prompt, requirement set, method, retrieval settings. |
 | **Check method** | How documents reach the model: `text` (page text, searched per question) or `files` (each PDF whole). |
 | **System prompt** | The fixed instructions sent with every call of the check (`checks/prompts/evidence.md`); not versioned, but every run stores the exact text with its sha256. |

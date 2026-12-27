@@ -33,21 +33,14 @@ def test_sponsors_and_their_countries_count_each_trials_current_published_result
     checked_trials(app_conn)
     [acme] = reports_db.sponsors(app_conn, SET)
     # three checked trials (the withdrawn one left out), in two countries
-    assert (acme.name, acme.complete, acme.incomplete, acme.undecided, acme.total, acme.countries) == (
-        "Acme",
-        1,
-        1,
-        1,
-        3,
-        2,
-    )
+    assert (acme.name, acme.total, acme.complete, acme.countries) == ("Acme", 3, 1, 2)
     assert [row.total for row in reports_db.sponsors(app_conn, SET, country="Belgium")] == [2]
     assert reports_db.sponsors(app_conn, SET, search="nobody") == []
     by_country = {
-        row.name: (row.complete, row.incomplete, row.undecided)
+        row.name: (row.total, row.complete, row.items_reported)
         for row in reports_db.sponsor_countries(app_conn, SET, acme.id)
     }
-    assert by_country == {"Spain": (1, 1, 0), "Belgium": (1, 0, 1)}
+    assert by_country == {"Spain": (2, 1, 75.0), "Belgium": (2, 1, 100.0)}
     spain = reports_db.totals(app_conn, SET, country="Spain", organisation_id=acme.id)
     assert (spain.total, spain.complete) == (2, 1)
 

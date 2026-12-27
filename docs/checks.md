@@ -25,7 +25,7 @@ flowchart TB
     judgements --> web["Web interface<br>public: home + charts, trials, /find<br>staff: workflow, sources, jobs, gold<br>admin: users, spend, Grafana"]
     judgements -.-> planned["MCP server for AI agents,<br>reports, e.g. Poland (planned)"]
     gold["Gold datasets<br>data/gold/ (Bruckner + due-date rules)<br>frozen CTIS snapshot"] --> gold_eval["Gold evaluation in CI<br>gates: evals/gates/"]
-    judgements -- "read as the reviewers' label<br>gold/readings/" --> comparison["Compared with people<br>/comparison"]
+    judgements -- "read as the reviewers' label<br>gold/readings/" --> comparison["Compared with people<br>/comparison, staff only for now"]
     gold --> comparison
     worker -. "OTLP" .-> otel["OpenTelemetry → Grafana<br>traces · metrics · logs · report.* views"]
     web -. "OTLP" .-> otel
@@ -173,8 +173,7 @@ flowchart TB
 ## Publication
 
 Every judgement without an error is published by its run as the run finishes (also when it stopped part-way),
-whatever it found; nobody publishes by hand and nothing waits for review. The trial page links to how often our
-results agree with people who checked trials by hand ([below](#compared-with-people)).
+whatever it found; nobody publishes by hand and nothing waits for review.
 
 A moderator or admin may withdraw a published judgement with a reason (`judgement.withdraw`); it stays public,
 marked withdrawn with that reason and the date, so nothing disappears silently. This is the only manual step.
@@ -197,9 +196,6 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
   Counts are each trial's current published result, withdrawn ones left out (`db/reports.py`, `web/reports.py`).
   Countries are matched to the map by `geo/countries.py` `map_code` (`geo/world.json`, written from svgMap by
   `tools/world_names.py`).
-- **Compared with people** (`/comparison`): every gold item, the hand-checked answer (label and parts) next to
-  what TrialWatch's published answers give for the same questions, whether they agree, and how often
-  (`gold/routes.py`). Staff's gold pages, with reviewers' comments and the items' details, stay staff's.
 - **The FAQ** (`/faq`).
 
 From the table, a trial with a published judgement: where it runs
@@ -211,6 +207,9 @@ still going or one that failed, costs, staff names, sources and transfers stay w
 public pages of their own ([search](search.md), ADR-008).
 
 ## Compared with people
+
+**Hidden for now** (2026-12-27): `/comparison` opens for staff only, and no page links to it. It covers two of the 24
+items, so its share of agreement doesn't say how many of our answers are right.
 
 The reviewers of a gold dataset answered a few questions of their own, not the 24 items. Bruckner et al.'s: how many
 people took part, a result for every primary endpoint, and whether the trial enrolled nobody. Theirs follow from

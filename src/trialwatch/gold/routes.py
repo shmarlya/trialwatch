@@ -1,6 +1,7 @@
-"""The gold pages: for staff, each dataset's items next to our judgements, and one item with every
-judgement of its trial; for everyone, the comparison (/comparison): every gold item's answer from the people
-who checked it by hand next to TrialWatch's published result, and how often they agree (ADR-007)."""
+"""The gold pages, for staff: each dataset's items next to our judgements, one item with every judgement of its
+trial, and the comparison (/comparison): every gold item's answer from the people who checked it by hand next to
+TrialWatch's published result, and how often they agree. The comparison was public until 2026-12-27; it is hidden
+for now, with no link to it (ADR-011)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -43,7 +44,7 @@ def _load_dataset(ref: str) -> gold_datasets.Dataset:
         raise HTTPException(404, str(exc)) from exc
 
 
-# What the public comparison's "TrialWatch" filter keeps (views.keeps)
+# What the comparison's "TrialWatch" filter keeps (views.keeps)
 PUBLIC_OURS_FILTERS = {
     "": "any TrialWatch result",
     "checked": "checked by TrialWatch",
@@ -55,10 +56,17 @@ PUBLIC_OURS_FILTERS = {
 
 
 @router.get("/comparison", response_class=HTMLResponse)
-def comparison_page(request: Request, dataset: str = "", q: str = "", label: str = "", ours: str = "") -> HTMLResponse:
-    """Public: every hand-checked (gold) dataset, each with how often TrialWatch agrees with it, to choose one;
+def comparison_page(
+    request: Request,
+    dataset: str = "",
+    q: str = "",
+    label: str = "",
+    ours: str = "",
+    user: auth_db.User = Depends(Requires("view.internal")),
+) -> HTMLResponse:
+    """Every hand-checked (gold) dataset, each with how often TrialWatch agrees with it, to choose one;
     and the chosen one's items, the people's answer next to TrialWatch's published result. Only published
-    judgements are shown (checks.judgement_current: runs that ended), as on every public page."""
+    judgements are shown (checks.judgement_current: runs that ended), as on the public pages."""
     refs = gold_datasets.dataset_refs()
     context = {
         "refs": refs,

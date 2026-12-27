@@ -16,6 +16,7 @@ from trialwatch.checks import parts, requirements
 from trialwatch.checks.requirements import Question
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core, overview
+from trialwatch.gold import readings
 from trialwatch.sources import ctis
 from trialwatch.trials import ingest
 
@@ -52,6 +53,9 @@ class Reader(FakeClient):
 
     def read(self, request):
         text = request["messages"][0]["content"]
+        if not isinstance(text, str):
+            # the files method: this model finds nothing in the files
+            return []
         answers = []
         for key in asked_in(request):
             found = answer(key, found=False, kind="other")
@@ -347,12 +351,88 @@ def test_a_summary_nobody_could_read_yet_is_never_missing_anything(conn):
     assert (judgement.parts["F4"], judgement.parts["F3"]) == ("reported", "undecided")
 
 
-def test_a_failed_part_leaves_what_the_summary_says(conn):
+def test_a_failed_part_never_makes_an_answer_missing(conn):
     trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: WITH_DECLARATION})
-    result, judgement, run_id = check(conn, Reader({"F4": [(DECLARATION, "other")]}, fail_at=2), trial, ANNEX)
-    assert result.error is None and judgement.label == "incomplete"
-    assert judgement.parts["F4"] == "missing"
-    assert steps(conn, run_id, "parts")[0]["error"] == "InternalServerError: overloaded"
+    settings = small_settings({**IN_PARTS, "requirements": "annex-iv"})
+    failing = Reader({"F4": [(DECLARATION, "other")]}, fail_at=3)
+    failed = ev.run(conn, failing, [trial], settings, PROMPT, reuse=True)
+    assert list(failed.failed.values()) == ["documents read last: InternalServerError: overloaded"]
+    assert steps(conn, failed.run_id, "parts")[0]["error"] == "InternalServerError: overloaded"
+    # the next refresh asks what failed, and the parts after it; what was answered is not asked again
+    again = Reader({"F4": [(DECLARATION, "other")]})
+    summary = ev.run(conn, again, [trial], settings, PROMPT, reuse=True)
+    assert summary.labels == {"incomplete": 1}
+    assert again.requests[0]["messages"] == failing.requests[2]["messages"]
+    assert checks_db.judgements(conn, summary.run_id)[trial].parts["F4"] == "reported"
+
+
+NOT_STARTED = "Part 2 of the study was never started"
+LATE_RESULT = readable(["Title page", NOT_STARTED, "Listing one", "Listing two", "Listing three", RESULT])
+
+
+def test_a_result_in_a_later_part_wins_over_words_that_there_is_none(conn):
+    trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: LATE_RESULT})
+    not_started = Reader({"D2:11": [(NOT_STARTED, "not_conducted")]})
+    _result, judgement, run_id = check(conn, not_started, trial, ANNEX)
+    # nothing else in the report: the end point is left out
+    assert rule_of(conn, run_id, "D2:11") == "verified not_conducted: left out, found only in a study report"
+    # the result comes last, so it is found only when the end point is still asked about then
+    both = Reader({"D2:11": [(NOT_STARTED, "not_conducted"), (RESULT, "numeric_result")]})
+    _result, _judgement, run_id = check(conn, both, trial, ANNEX)
+    assert rule_of(conn, run_id, "D2:11") == "verified numeric result, found only in a study report"
+
+
+def test_a_partial_result_in_the_summary_is_not_left_out_for_words_in_the_report(conn):
+    half = "Pain score at week twelve, group A: mean 3.1"
+    trial = seed_documents(conn, {SUMMARY: readable([half]), REPORT: LATE_RESULT})
+    client = Reader({"D2:11": [(half, "partial_result"), (NOT_STARTED, "not_conducted")]})
+    _result, judgement, run_id = check(conn, client, trial, ANNEX)
+    assert rule_of(conn, run_id, "D2:11") == "verified partial_result" and judgement.parts["D2"] == "partly reported"
+    # every later part is told both passages, so the halves of an answer can be put together
+    told = client.requests[-1]["messages"][0]["content"]
+    assert f'partial_result: "{half}"' in told and f'not_conducted: "{NOT_STARTED}"' in told
+
+
+def test_what_a_trial_may_not_have_is_looked_for_in_the_report_too(conn):
+    run_in = "A run-in period of two weeks came before randomisation"
+    trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: [*LONG_REPORT, *readable([run_in])]})
+    _result, judgement, run_id = check(conn, Reader({"B2": [(run_in, "other")]}), trial, ANNEX)
+    assert judgement.parts["B2"] == "reported"
+    assert rule_of(conn, run_id, "B2") == "verified quote, found only in a study report"
+    # neither has it: it does not apply to this trial
+    _result, judgement, _run_id = check(conn, Reader({}), trial, ANNEX)
+    assert judgement.parts["B2"] == "not applicable"
+
+
+def test_reviewers_who_read_summaries_are_compared_with_what_the_summary_says(conn):
+    trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: LONG_REPORT})
+    client = Reader({"B1:recruited": FACTS["participants"], "D2:11": FACTS["endpoint:11"]})
+    _result, judgement, run_id = check(conn, client, trial, ANNEX)
+    rules = steps(conn, run_id, "rules")[0]["trace"]
+    assert (rules["D2:11"]["answer"], rules["D2:11"]["first_answer"]) == ("reported", "missing")
+    assert "first_answer" not in rules["B1:recruited"]
+    ours = readings.read(readings.load("eu-ctr-results"), judgement.label, rules)
+    assert (ours.parts["participants"], ours.parts["outcomes"], ours.label) == (True, False, "not full")
+
+
+def test_whole_files_sends_the_summary_and_reads_the_report_by_its_text(conn):
+    trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: WITH_DECLARATION})
+    settings = small_settings({**IN_PARTS, "requirements": "annex-iv", "method": "files"})
+    client = Reader({"F4": [(DECLARATION, "other")]})
+    run_id = start(conn, ANNEX)
+    result = ev.check_trial(conn, client, run_id, trial, settings, PROMPT, ANNEX)
+    files = [block for block in client.requests[0]["messages"][0]["content"] if block["type"] == "document"]
+    assert [file["title"] for file in files] == ["Document 1: Document 103"]
+    assert "Document 2: Document 45 (study-report)" in client.requests[1]["messages"][0]["content"]
+    assert result.error is None and rule_of(conn, run_id, "F4") == "verified quote, found only in a study report"
+
+
+def test_whole_files_reads_a_report_without_a_summary_by_its_text(conn):
+    trial = seed_documents(conn, {REPORT: WITH_DECLARATION})
+    settings = small_settings({**IN_PARTS, "requirements": "annex-iv", "method": "files"})
+    client = Reader({"F4": [(DECLARATION, "other")]})
+    result = ev.check_trial(conn, client, start(conn, ANNEX), trial, settings, PROMPT, ANNEX)
+    assert result.error is None and isinstance(client.requests[0]["messages"][0]["content"], str)
 
 
 def test_a_part_whose_answer_was_cut_off_is_asked_again_with_twice_the_room(conn):
@@ -411,11 +491,22 @@ def test_the_trial_page_says_what_only_the_study_report_has(app_conn, admin_clie
     _result, _judgement, run_id = check(app_conn, Reader({"F4": [(DECLARATION, "other")]}), trial, ANNEX)
     page = admin_client.get(f"/trials/{trial}?run={run_id}").text
     assert "What the summary lacks was looked for in the study report too" in page
-    assert "Only in the study report, not in the summary: Does the sponsor declare" in page
-    assert "(only in the study report)" in page
+    assert "From the study report, not from the summary: Does the sponsor declare" in page
+    assert "(from the study report)" in page
     assert "Long documents, read part by part" in page and "9 of 9 pages in" in page
     assert overview.trial_judgements(app_conn, trial)[0].label == "incomplete"
     assert "for what those lack: <code>study-report</code>" in admin_client.get("/requirements").text
+
+
+def test_the_trial_page_does_not_say_that_a_report_without_text_was_searched(app_conn, admin_client):
+    # a scan: pages without letters
+    trial = seed_documents(app_conn, {SUMMARY: SHORT_SUMMARY, REPORT: ["", ""]})
+    client = Reader({})
+    _result, _judgement, run_id = check(app_conn, client, trial, ANNEX)
+    assert len(client.requests) == 1
+    page = admin_client.get(f"/trials/{trial}?run={run_id}").text
+    assert "This is what the summary of this trial has" in page
+    assert "What the summary lacks was looked for" not in page
 
 
 def test_the_trial_page_says_when_there_is_only_a_study_report(app_conn, admin_client):
@@ -425,7 +516,7 @@ def test_the_trial_page_says_when_there_is_only_a_study_report(app_conn, admin_c
     page = admin_client.get(f"/trials/{trial}").text
     assert "trial has no summary, so this is what its study report has" in page
     # it says so once, not at every answer
-    assert "only in the study report" not in page.lower()
+    assert "from the study report" not in page.lower()
     assert "What the summary lacks" not in page
 
 

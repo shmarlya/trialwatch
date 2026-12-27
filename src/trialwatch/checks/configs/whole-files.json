@@ -1,5 +1,5 @@
 {
-  "description": "Each PDF sent whole, so the model also reads scanned pages and charts",
+  "description": "The results summary's PDF sent whole, so the model also reads scanned pages and charts; study reports by their text, in parts",
   "model": "claude-haiku-5-5",
   "effort": "high",
   "method": "files",

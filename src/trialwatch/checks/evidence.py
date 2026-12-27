@@ -36,7 +36,7 @@ from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
                                    expected_output_tokens, found_value, is_pdf, no_clear_answer, question_keys,
                                    request_for_trace)
-from trialwatch.checks.parts import PartsRead, Place, best_places, next_part, places_of
+from trialwatch.checks.parts import PartsRead, Place, best_places, next_part, place_of, places_of
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
 from trialwatch.checks.retrieval import pages_to_send_first, search, search_query_for
@@ -409,8 +409,8 @@ def _ask_in_parts(conn: psycopg.Connection, client: MessagesClient, settings: Se
                   trace: "tracing.Trace") -> PartsRead:
     """Read documents part by part (checks/parts.py). Each part is asked the questions still open, with what
     was found for them so far, there or in the documents read before (`known`); a question is open until an
-    answer settles it as reported. Keeps the best answer to each. `items` has the registered item of each of
-    the trial's questions, by key."""
+    answer reports what it asks for (a passage saying that there is no result may be followed by the result).
+    Keeps the best answer to each. `items` has the registered item of each of the trial's questions, by key."""
     reading = PartsRead()
     pages_by_ref = _pages_by_ref(pages)
     best: dict[str, Evidence] = {}
@@ -438,12 +438,22 @@ def _ask_in_parts(conn: psycopg.Connection, client: MessagesClient, settings: Se
             if key not in best or _worth(requirement_set, question, found) > _worth(requirement_set, question, best[key]):
                 best[key] = found
                 reading.answers[key] = answer
-        still_open = _still_open(requirement_set, still_open, best)
+        still_open = _not_reported(requirement_set, still_open, best)
     every_page = places_of(pages)
     reading.whole = readable and read == every_page
     trace.add("parts", {"questions": question_keys(asked), "parts": parts, "pages_read": len(read),
-                        "pages": len(every_page), "open": question_keys(still_open), "error": reading.error})
+                        "pages": len(every_page), "kinds": _kinds_of(pages, read),
+                        "open": question_keys(still_open), "error": reading.error})
     return reading
+
+
+def _kinds_of(pages: list[Page], read: set[Place]) -> list[str]:
+    """The kinds of the documents with a page among those read, sorted."""
+    kinds = set()
+    for page in pages:
+        if place_of(page) in read:
+            kinds.add(page.kind)
+    return sorted(kinds)
 
 
 def _next_call_number(result: "TrialResult") -> int:
@@ -456,20 +466,26 @@ def _next_call_number(result: "TrialResult") -> int:
 
 def _found_so_far(questions: list[Question], known: dict[str, Evidence], best: dict[str, Evidence]) -> dict[str, str]:
     """What other pages gave for these questions, in words for the model, by key: the passages whose quote
-    was verified."""
+    was verified, of the documents read before and of the parts so far. Both are told: each may hold a half
+    of the answer."""
     found = {}
     for question in questions:
-        for item in (best.get(question.key), known.get(question.key)):
-            if item is None or not item.found or not item.verified or question.key in found:
+        passages = []
+        for item in (known.get(question.key), best.get(question.key)):
+            if item is None or not item.found or not item.verified:
                 continue
             words = f'{item.kind}: "{item.quote}" (page {item.page.page_no} of "{item.page.title}"). {item.note}'
-            found[question.key] = " ".join(words.split())
+            passages.append(" ".join(words.split()))
+        if passages:
+            found[question.key] = " ".join(passages)
     return found
 
 
-# How far an answer gets (_worth): it settles its question as reported, or leaves it out
-SETTLED = 4
-IN_PART = 3
+# How far an answer gets (_worth). One that leaves its question out (e.g. "this stage never started") says more
+# than one that finds no result, and less than data: that shows there was something to report
+REPORTS_IT = 5
+IN_PART = 4
+LEAVES_IT_OUT = 3
 OTHER_PASSAGE = 2
 UNSURE = 1
 NOTHING_FOUND = 0
@@ -477,9 +493,11 @@ NOTHING_FOUND = 0
 
 def _worth(requirement_set: RequirementSet, question: Question, item: Evidence) -> int:
     """How far an answer gets, to keep the best of several. What it means that nothing better was found is
-    left to the rules, so the answer counts here as one from some of the pages."""
-    if not _still_open(requirement_set, [question], {question.key: replace(item, whole=False)}):
-        return SETTLED
+    left to the rules."""
+    if not _not_reported(requirement_set, [question], {question.key: item}):
+        return REPORTS_IT
+    if requirements.is_left_out(requirement_set, question, item):
+        return LEAVES_IT_OUT
     if item.found is False:
         return NOTHING_FOUND
     if not item.found or not item.verified:
@@ -492,10 +510,10 @@ def _worth(requirement_set: RequirementSet, question: Question, item: Evidence) 
 def _ask_with_files(conn: psycopg.Connection, client: MessagesClient, settings: Settings, prompt: Prompt,
                     requirement_set: RequirementSet, trial_id: int, questions: list[Question], context: dict,
                     pages: list[Page], result: "TrialResult", trace: "tracing.Trace") -> "Asked | None":
-    """The files method: send every document's file whole in one call. The model reads every page of
+    """The files method: send the file of every document read first whole in one call. The model reads every page of
     every file sent (scanned ones too), so its answers count as the whole document unless a document
     could not be sent. Quotes are still verified against the extracted page text."""
-    files = core.trial_files(conn, trial_id, requirement_set.document_kinds)
+    files = core.trial_files(conn, trial_id, requirement_set.read_first)
     sendable = []
     not_sent = []
     size = 0
@@ -630,13 +648,14 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
     widened_keys = asked.widened_keys
     evidence = _verify(questions, asked.answers, inputs.pages, trace)
     shown.update(_second_try(conn, client, settings, prompt, requirement_set, questions, inputs, evidence, result, trace))
+    first_evidence = dict(evidence)
     shown.update(_read_last(conn, client, settings, prompt, requirement_set, questions, inputs, evidence, result, trace))
     # the calls of the second try and of the documents read last, if any
     record_calls(conn, run_id, trial_id, result, trace)
     if result.error:
         _finish_failed(conn, run_id, trial_id, result, trace, started)
         return result
-    judged, rules_trace = _judge(requirement_set, questions, evidence, result, trace)
+    judged, rules_trace = _judge(requirement_set, questions, evidence, first_evidence, result, trace)
     if confirm and _confirms(conn, trial_id, requirement_set, questions, evidence, widened_keys, judged, result):
         checks_db.confirm(conn, run_id, trial_id, result.confirmed)
         return result
@@ -678,14 +697,9 @@ def _gather(conn: psycopg.Connection, trial_id: int, settings: Settings, require
     """What the check reads at this moment: the latest trial record and the current document versions."""
     record = core.trial_current_record(conn, trial_id)
     kinds = requirement_set.read_first
-    last_kinds = requirement_set.read_last
-    if settings.method == "files":
-        # whole files go in one request, whatever their kind
-        kinds = requirement_set.document_kinds
-        last_kinds = ()
     pages = core.trial_pages(conn, trial_id, kinds)
     unread = core.unread_documents(conn, trial_id, kinds)
-    last = _gather_last(conn, trial_id, settings, last_kinds, record, pages)
+    last = _gather_last(conn, trial_id, settings, requirement_set.read_last, record, pages)
     if record is not None:
         result.record_id = record.id
     for page in pages + last.pages:
@@ -747,6 +761,8 @@ def _ask(conn: psycopg.Connection, client: MessagesClient, settings: Settings, p
          result: TrialResult, trace: tracing.Trace) -> Asked | None:
     """The model's answers, by the setup's method: page text (retrieved, widened) or whole files. None when a
     call failed; no answers when only the documents read last have text."""
+    if not inputs.pages and not inputs.unread and some_page_readable(inputs.last.pages):
+        return Asked()
     if settings.method == "files":
         return _ask_with_files(conn, client, settings, prompt, requirement_set, trial_id, questions, inputs.context,
                                inputs.pages, result, trace)
@@ -783,6 +799,21 @@ def _still_open(requirement_set: RequirementSet, questions: list[Question], evid
             continue
         still_open.append(question)
     return still_open
+
+
+def _not_reported(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Evidence]
+                  ) -> list[Question]:
+    """The questions whose answer does not report what they ask for. Nothing found for an optional question is
+    no report either: other pages may have it."""
+    lacking = []
+    for question in questions:
+        item = evidence.get(question.key)
+        if item is not None:
+            # judged as an answer from some of the pages: what "not found" means is not the question here
+            item = replace(item, whole=False)
+        if requirements.settle_question(requirement_set, question, item, {}) is not True:
+            lacking.append(question)
+    return lacking
 
 
 def _second_try(conn: psycopg.Connection, client: MessagesClient, settings: Settings, prompt: Prompt,
@@ -838,19 +869,20 @@ def _read_last(conn: psycopg.Connection, client: MessagesClient, settings: Setti
                evidence: dict[str, Evidence], result: TrialResult, trace: tracing.Trace) -> dict[str, list[Page]]:
     """Look in the documents the set reads last (e.g. study reports) for what the others don't report. A
     result found there takes its question's place in `evidence` and says where it is from; else the first
-    answer stays, also when a call fails. A trial with no other document is judged on these alone. Returns
-    the pages shown, by the key of each question answered from there."""
+    answer stays. A trial with no other document is judged on these alone. Returns the pages shown, by the key
+    of each question answered from there."""
     asked = []
-    for question in questions:
-        value = requirements.settle_question(requirement_set, question, evidence.get(question.key), {})
-        if value is not True and not requirements.is_left_out(requirement_set, question, evidence.get(question.key)):
+    for question in _not_reported(requirement_set, questions, evidence):
+        if not requirements.is_left_out(requirement_set, question, evidence.get(question.key)):
             asked.append(question)
     if not asked or not some_page_readable(inputs.last.pages):
         return {}
     items = {question.key: question.item_text for question in questions}
     reading = _ask_in_parts(conn, client, settings, prompt, requirement_set, asked, items, inputs.last.context,
                             inputs.last.pages, inputs.last.readable, evidence, result, trace)
-    if reading.error and not evidence:
+    if reading.error:
+        # as in widening: judging without the pages not read would call missing what may be on them, so the
+        # trial is stored as failed and can be run again
         result.error = f"documents read last: {reading.error}"
         return {}
     pages_by_ref = _pages_by_ref(inputs.last.pages)
@@ -864,7 +896,7 @@ def _read_last(conn: psycopg.Connection, client: MessagesClient, settings: Setti
         if inputs.pages:
             first = evidence.get(key)
             worth = _worth(requirement_set, question, found)
-            if worth < IN_PART or (first is not None and worth <= _worth(requirement_set, question, first)):
+            if worth < LEAVES_IT_OUT or (first is not None and worth <= _worth(requirement_set, question, first)):
                 continue
             # what the documents read first lack is still lacking there: only that decides what is missing
             whole = first is not None and first.whole
@@ -911,9 +943,15 @@ def _pages_by_ref(pages: list[Page]) -> dict[tuple, Page]:
 
 
 def _judge(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Evidence],
-           result: TrialResult, trace: tracing.Trace) -> tuple[dict, dict]:
-    """The requirement set's rules on the verified evidence: its parts and label, and how each was set."""
+           first_evidence: dict[str, Evidence], result: TrialResult, trace: tracing.Trace) -> tuple[dict, dict]:
+    """The requirement set's rules on the verified evidence: its parts and label, and how each was set. An
+    answer the documents read last changed also says what it was without them (`first_evidence`), as
+    `first_answer`: people who read only the others are compared with that (gold/readings)."""
     judged, rules_trace = requirements.judge(requirement_set, questions, evidence)
+    first_trace = requirements.judge(requirement_set, questions, first_evidence)[1]
+    for key, item in evidence.items():
+        if item.only_in is not None and requirement_set.item_answers:
+            rules_trace[key]["first_answer"] = first_trace[key]["answer"]
     trace.add("rules", {"requirements": requirement_set.name, "parts": judged["parts"], "label": judged["label"],
                         "trace": rules_trace})
     result.label = judged["label"]

@@ -139,11 +139,11 @@
     <td data-label="Answer">{{ item_answer(item.answer) }}</td>
     <td class="small" data-label="What we found">
       {% for fact in item.lacking %}<div>{{ "Only in part" if fact.answer == "partly reported" else "Missing" }}: {{ fact.text }}</div>{% endfor %}
-      {% for fact in item.only_elsewhere if not only_study_report %}<div>Only in the {{ fact.only_in }}, not in the summary: {{ fact.text }}</div>{% endfor %}
+      {% for fact in item.only_elsewhere if not only_study_report %}<div>From the {{ fact.only_in }}, not from the summary: {{ fact.text }}</div>{% endfor %}
       <details><summary>{{ item.facts | length }} question{% if item.facts | length != 1 %}s{% endif %} asked</summary>
         <ul>{% for fact in item.facts %}<li>{{ fact.text }} {{ item_answer(fact.answer) }}
           {% set found = fact.evidence %}
-          {% if found and found.found and found.quote %}<br>“{{ found.quote }}”{% if found.file_sha256 %} <a href="/files/{{ found.file_sha256.hex() }}?page={{ found.page_no }}&quote={{ found.quote | urlencode }}#p{{ found.page_no }}">page {{ found.page_no }} →</a>{% endif %}{% if fact.from_picture %} <span class="muted">(read from the page's picture)</span>{% endif %}{% if fact.only_in and not only_study_report %} <span class="muted">(only in the {{ fact.only_in }})</span>{% endif %}{% if not found.verified %} <span class="muted">(this quote was not accepted)</span>{% endif %}{% endif %}
+          {% if found and found.found and found.quote %}<br>“{{ found.quote }}”{% if found.file_sha256 %} <a href="/files/{{ found.file_sha256.hex() }}?page={{ found.page_no }}&quote={{ found.quote | urlencode }}#p{{ found.page_no }}">page {{ found.page_no }} →</a>{% endif %}{% if fact.from_picture %} <span class="muted">(read from the page's picture)</span>{% endif %}{% if fact.only_in and not only_study_report %} <span class="muted">(from the {{ fact.only_in }})</span>{% endif %}{% if not found.verified %} <span class="muted">(this quote was not accepted)</span>{% endif %}{% endif %}
           {% if found and found.note %}<br><span class="muted">{{ found.note }}</span>{% endif %}</li>{% endfor %}</ul>
       </details>
     </td>

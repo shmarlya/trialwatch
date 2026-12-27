@@ -38,7 +38,7 @@ flowchart TB
     ready["A trial whose evidence is ready<br>every source complete and current"] --> questions["Questions<br>from the requirement set and the registered items,<br>e.g. one per primary endpoint"]
     questions --> pages{"method"}
     pages -- "text" --> retrieval["Pages<br>documents of ≤ 150 pages whole,<br>longer ones searched per question"]
-    pages -- "files" --> whole["Each PDF sent whole"]
+    pages -- "files" --> whole["The summary's PDF sent whole"]
     retrieval --> model_call["Model call (Claude)<br>finds and quotes evidence,<br>or answers don't know"]
     whole --> model_call
     model_call --> verify["Verify quotes<br>on or near the cited page, as whole words"]
@@ -60,8 +60,8 @@ flowchart TB
   `src/trialwatch/checks/configs/` holding the model and its effort (how hard it thinks: low … max), the system
   prompt, the requirement set, the check method and the retrieval settings. `check configs` lists them, the web
   forms offer them by name, and every run records the setup's name and every value it used, so editing a file
-  never changes what an earlier run says. Trying other settings means adding a setup file (`whole-files` sends each
-  PDF whole).
+  never changes what an earlier run says. Trying other settings means adding a setup file (`whole-files` sends
+  the results summary's PDF whole).
 - **Requirement set.** What a trial must report and how "enough" is decided, as data:
   `src/trialwatch/checks/requirement_sets/annex-iv.json`, read by `checks/requirements.py`. It names the
   document kinds to read, the requirements (a question, or one per registered item such as each primary endpoint,
@@ -110,9 +110,9 @@ flowchart TB
   requirement's hints and of the registered item (Postgres full-text search, `checks/retrieval.py`). Each
   page's rank is multiplied by its document's weight, from the setup's `document_weights`: rules by kind
   and title, the first that matches (1 when none does), so a document that repeats an endpoint's words without its
-  result can't crowd out the one that reports it; each retrieval hit in the trace shows its weight. No setup gives
-  any today: the check reads one kind of document. `files`: each document's file sent whole, so the model also reads
-  scanned pages and charts. Both use the same requirement set, prompt, answer format, quote verification (against the page text), rules, tables and trace.
+  result can't crowd out the one that reports it; each retrieval hit in the trace shows its weight.
+  `files`: the file of each document read first sent whole, so the model also reads scanned pages and charts; what is
+  read last (study reports, too large for that) is read by its page text here too. Both use the same requirement set, prompt, answer format, quote verification (against the page text), rules, tables and trace.
 - **Verified quotes only.** A quote counts only if it is at least 10 characters long and found on the page it
   cites as whole words, ignoring case, spacing, dash and quote-mark variants and line-end hyphens
   (`checks/verify.py`). Spacing inside words and numbers is ignored too (a table cell's text comes out of the PDF
@@ -152,16 +152,21 @@ flowchart TB
   characters; pages full of numbers come to 2 characters a token or less, and from 100,000 tokens on Haiku costs
   five times as much) are read in parts (`checks/parts.py`), at most `pages_in_parts` pages for a trial (600). The
   next part has the best pages of the search for the questions still open, with their neighbours, then the rest in
-  order. Each question is sent with the passage found for it so far, so an answer spread over two parts can be put
-  together, and it is asked until the rules settle it as reported. The best answer of all parts counts: a result, then a partial result, then another
-  passage, then "don't know". "Not found" is the whole document only when every page was read. Each part is a
+  order. Each question is sent with the passages found for it so far, in the documents read before and in the parts, so
+  an answer spread over two of them can be put together, and it is asked until the rules settle it as reported. The
+  best answer of all parts counts: a result, then a partial result, then a passage that leaves the question out
+  ("this stage never started": a later part may still have the result), then another passage, then "don't know". "Not found" is the whole document only when every page was read. Each part is a
   request, so in batches a round, of its own.
 - **Study reports, read last.** A requirement set may name document kinds to read after the others (`read_last`),
   part by part and only for what the others don't report. The 24 items do so with study reports: Annex IV is about
-  the results summary, and an answer found only in a study report counts and is labelled so ("only in the study
-  report", in the rule of its trace too). Nothing found there changes nothing: what the summary lacks stays
-  missing, whether or not every page of the report was read. A trial with no summary is judged on its study report
-  alone. Study reports get no second try with PDF pages.
+  the results summary, and an answer found only in a study report counts and is labelled so ("from the study
+  report"; "found only in a study report" in the rule of its trace). Also asked are the questions about something a
+  trial may not have (a period before assignment, say) that the summary has nothing on. Nothing found there changes
+  nothing: what the summary lacks stays missing, whether or not every page of the report was read. When a request
+  fails the trial fails, as in widening: calling an answer missing would pass a failed call off as a search. Its
+  earlier result stays, and the next refresh asks again only what failed. A trial with no summary is judged on its
+  study report alone. Study reports get no second try with PDF pages. The trial page says that the study report was
+  searched only when pages of it were read.
 - **Second try, with the PDF pages.** Before a question is left undecided, it is asked once more with the pages
   themselves, cut out of the PDF (`checks/second_try.py`, setup value `second_try_pages`: 30 by default, 0 for
   none), so the model also sees tables whose text came out in pieces, charts and blacked-out results. A trial of

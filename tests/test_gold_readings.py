@@ -90,3 +90,15 @@ def test_a_reading_that_names_what_the_check_does_not_have_is_refused(tmp_path, 
     monkeypatch.setattr(readings, "files", FolderOf(tmp_path))
     with pytest.raises(ValueError, match=problem):
         readings.load("broken")
+
+
+def test_an_answer_from_a_study_report_counts_as_what_the_summary_said():
+    """The reviewers read results summaries only."""
+    trace = {
+        "B1:recruited": {"answer": "reported"},
+        "D2:11": {"answer": "reported", "first_answer": "missing"},
+        "D2:12": {"answer": "reported", "first_answer": "partly reported"},
+    }
+    assert readings.read(READING, "complete", trace).label == "not full"
+    del trace["D2:11"]
+    assert readings.read(READING, "complete", trace).label == "full"

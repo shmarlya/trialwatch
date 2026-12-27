@@ -197,13 +197,14 @@ A moderator or admin may withdraw a published judgement with a reason (`judgemen
 marked withdrawn with that reason and the date, so nothing disappears silently. This is the only manual step.
 
 **What the public sees** (`view.published`):
-- **The home page:** the search for trials that recruit now; when the last scheduled run was and the next is due;
+- **The home page:** the search for trials that recruit now; when the last scheduled run was and the next is due
+  (which run it was and how it ended is shown to staff only);
   and how much the model calls have cost so far.
 - **Checked trials** (`/checked`): the table of trials with a published result (when it was checked and
   published, by which model) and its share of items reported, searchable by identifier, title or sponsor and filtered
   by country, city, registry status and the day it was checked. Above it: what the percentage and every flag and
   column mean.
-- **Reports** (`/reports`):
+- **Reports** (`/reports`, which opens the 24 items):
   - **the 24 items** (`/reports/items`): how many summaries hold every item, which items are missing most often, and
     each trial's missing items, by EU/EEA country with its national regulators;
   - **by country:** a world map coloured by the average share of items that a country's trials report (svgMap,

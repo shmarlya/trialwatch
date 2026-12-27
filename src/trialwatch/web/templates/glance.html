@@ -1,7 +1,8 @@
 {% from "macros.html" import when, run_status %}
 {#- The schedule and the money, at a glance: on the public home page (with the trials recruiting now) and on
-    staff's workflow page. recruiting: how many trials search shows as recruiting (none: not shown). -#}
-{% macro at_a_glance(times, spend, recruiting=none) %}
+    staff's workflow page. recruiting: how many trials search shows as recruiting (none: not shown).
+    run_details: which scheduled run it was and how it ended, for staff only (the public sees just the times). -#}
+{% macro at_a_glance(times, spend, recruiting=none, run_details=false) %}
 <div class="grid glance">
   {% if recruiting is not none %}
   <a class="panel card-link" href="/find">
@@ -14,7 +15,9 @@
     <h3 class="panel-title">Scheduled runs</h3>
     <div class="stat"><span>Last</span><b>{% if times.last_name %}{{ when(times.last_finished_at or times.last_started_at) }} <span class="small muted">UTC</span>{% else %}—{% endif %}</b></div>
     <div class="stat"><span>Next</span><b>{% if times.next_run_at %}{{ when(times.next_run_at) }} <span class="small muted">UTC</span>{% else %}—{% endif %}</b></div>
-    <p class="small muted">{% if times.last_name %}{{ times.last_name }} · {{ run_status(times.last_status) }}{% elif times.next_run_at %}{{ times.next_name }}{% else %}No schedule is switched on.{% endif %}</p>
+    {% if run_details and times.last_name %}<p class="small muted">{{ times.last_name }} · {{ run_status(times.last_status) }}</p>
+    {% elif run_details and times.next_run_at %}<p class="small muted">{{ times.next_name }}</p>
+    {% elif not times.last_name and not times.next_run_at %}<p class="small muted">No schedule is switched on.</p>{% endif %}
   </div>
   <div class="panel">
     <h3 class="panel-title">Spent on AI so far</h3>

@@ -234,9 +234,11 @@ def test_the_home_page_shows_the_schedule_and_what_was_spent(app_conn, trial):
     core.act_as(app_conn, "test-person")
     schedule_id = jobs_db.schedules(app_conn)[0].id
     jobs_db.switch_schedule(app_conn, schedule_id, True)
-    assert "weekly-refresh" in TestClient(web.app).get("/").text
+    # the public sees when, not which run or how it ended: that is staff's
+    scheduled = TestClient(web.app).get("/").text
+    assert "No schedule is switched on." not in scheduled and "weekly-refresh" not in scheduled
     assert "Spent on AI so far" in home and "$0.00" in home
     staff = signed_in_client(app_conn, "moderator").get("/").text
-    assert "Scheduled runs" in staff and "Spent on AI so far" in staff
+    assert "Scheduled runs" in staff and "Spent on AI so far" in staff and "weekly-refresh" in staff
     # the trials recruiting now are on the public home page, not on staff's workflow
     assert "Looking for participants" in home and "Looking for participants" not in staff

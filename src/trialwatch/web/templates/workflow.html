@@ -10,7 +10,7 @@
 <p class="sub">{% if user %}Changes are recorded as <b>{{ user.email }}</b>.{% else %}<a href="/login">Sign in</a> to start a step.{% endif %}</p>
 
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-{{ at_a_glance(times, spend) }}
+{{ at_a_glance(times, spend, run_details=true) }}
 {% if running %}
 <div class="panel notice">
   Running: <a href="/jobs/{{ running.id }}">job {{ running.id }} · {{ steps[running.kind] }}</a>. Others wait in the <a href="/admin/jobs?tab=queued">queue</a>.

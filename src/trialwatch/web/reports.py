@@ -20,7 +20,8 @@ TRIALS_SHOWN = 100
 
 @router.get("/reports")
 def reports() -> RedirectResponse:
-    return see_other("/reports/countries")
+    """The reports open on the 24 items (web/items.py)."""
+    return see_other("/reports/items")
 
 
 @router.get("/reports/countries", response_class=HTMLResponse)

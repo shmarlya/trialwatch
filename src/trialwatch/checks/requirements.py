@@ -392,32 +392,38 @@ NUMBER_WORD = re.compile(rf"(?<!\bno\s)\b(?:({'|'.join(TENS)})[-\s]({'|'.join(UN
 
 
 # How a summary says in words that nobody took part. Each pattern names the trial's people, or the trial, and
-# what did not happen, so "no patients withdrew" is none of them
+# what did not happen, so "no patients withdrew" is none of them; and nothing after it may narrow it down to a
+# country, a phase or some of the people ("the study was not initiated in Poland")
 _TOOK_PART = (r"(?:enrol(?:l)?ed|included|recruited|randomi[sz]ed|screened|treated|dosed|exposed|analy[sz]ed|"
               r"entered|started|participated)")
+_TOOK_PART_LIST = rf"{_TOOK_PART}(?:\s*(?:/|,|\bor\b|\band\b)\s*{_TOOK_PART})*"
 _ENDED = r"(?:terminated|terminat(?:ed|ion)\)|ended|stopped|closed|cancell?ed|withdrawn|discontinued|halted)"
+_WHOLE_TRIAL = (r"\b(?:\s+(?:in|into|to|on|under)\s+(?:the|this|our)\s+(?:clinical\s+)?(?:trial|study)(?:\s+protocol)?)?"
+                r"(?=\s*(?:$|[.,;:)–—-]|nor\b|and\s+(?:no|therefore|thus)\b|because\b|due\s+to\b|"
+                r"as\s+(?:the|a|no|it|there)\b|(?:before|prior\s+to)\s+(?:the\s+)?(?:end|termination|closure)\b))")
 NOBODY_TOOK_PART = (
     # "No participants were enrolled", "no participants were screened or enrolled"
     re.compile(rf"\bno\s+{PEOPLE}\s+(?:was|were|has\s+been|have\s+been|had\s+been|could\s+be)\s+"
-               rf"(?:ever\s+|yet\s+|actually\s+)?{_TOOK_PART}\b", re.IGNORECASE),
-    # "No patients included/analysed." and nothing after it: not "no patients included in the study died"
-    re.compile(rf"\bno\s+{PEOPLE}\s+{_TOOK_PART}(?:\s*(?:/|or|and)\s*{_TOOK_PART})*\s*(?:[.;]|$)", re.IGNORECASE),
+               rf"(?:ever\s+|yet\s+|actually\s+)?{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "No patients included/analysed."; not "no patients included in the study died"
+    re.compile(rf"\bno\s+{PEOPLE}\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
     # "nobody was enrolled", "none were included"
-    re.compile(rf"\b(?:nobody|no[\s-]one|none)\s+(?:was|were)\s+{_TOOK_PART}\b", re.IGNORECASE),
+    re.compile(rf"\b(?:nobody|no[\s-]one|none)\s+(?:was|were)\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
     # "the study did not enroll any patients"
-    re.compile(rf"\bnot\s+(?:enrol(?:l)?|include|recruit|randomi[sz]e|treat)(?:e?d)?\s+(?:any|a\s+single)\s+{PEOPLE}\b",
-               re.IGNORECASE),
+    re.compile(rf"\bnot\s+(?:enrol(?:l)?|include|recruit|randomi[sz]e|treat)(?:e?d)?\s+(?:any|a\s+single)\s+"
+               rf"{PEOPLE}{_WHOLE_TRIAL}", re.IGNORECASE),
     # "terminated prior to any patients being enrolled", "ended (early termination) before any inclusion"
     re.compile(rf"\b{_ENDED}[^.;]{{0,60}}\b(?:before|prior\s+to)\s+(?:the\s+)?(?:any|first)\s+"
-               rf"(?:{PEOPLE}\s+(?:was|were|being|had\s+been|could\s+be)\s+{_TOOK_PART}|inclusions?|enrol(?:l)?ments?|"
-               rf"recruitment)\b", re.IGNORECASE),
+               rf"(?:{PEOPLE}\s+(?:was|were|being|had\s+been|could\s+be)\s+{_TOOK_PART_LIST}|"
+               rf"(?:inclusions?|enrol(?:l)?ments?|recruitment)(?:\s+(?:has|had|have)\s+been\s+\w+)?){_WHOLE_TRIAL}",
+               re.IGNORECASE),
     # "the trial could never be started", "the study was never started"; not "Part 2 of the study was not initiated"
     re.compile(r"(?:^|(?<!of )\b(?:the|this|our)\s+)(?:clinical\s+)?(?:trial|study)\s+"
                r"(?:could\s+never\s+be|was\s+never|has\s+never\s+been|never|did\s+not|was\s+not)\s+"
-               r"(?:start(?:ed)?|initiated|begun|begin)\b(?!\s+(?:until|before))", re.IGNORECASE),
+               rf"(?:start(?:ed)?|initiated|begun|begin){_WHOLE_TRIAL}", re.IGNORECASE),
     # "was cancelled before it started"
-    re.compile(rf"\b{_ENDED}\s+before\s+(?:it|the\s+(?:trial|study))\s+(?:was\s+|had\s+|even\s+)?(?:started|began|initiated)\b",
-               re.IGNORECASE),
+    re.compile(rf"\b{_ENDED}\s+before\s+(?:it|the\s+(?:trial|study))\s+(?:was\s+|had\s+|even\s+)?"
+               rf"(?:started|began|initiated){_WHOLE_TRIAL}", re.IGNORECASE),
 )
 
 
@@ -671,27 +677,31 @@ def _all_hold(parts: dict[str, bool | None], rule: LabelRule) -> bool:
 
 
 def _stated_as_zero(questions: list[Question], evidence: dict[str, Any]) -> list[str]:
-    """The questions for a count of people whose verified quote states zero and no other count, while no other
-    part of the trial reports people: "No patients were enrolled" may be about one country or phase."""
-    zero = {}
-    parts_with_people = []
+    """The questions for a count of people whose verified quote states zero and no other count. Zero in words
+    ("In Part 2 no participants were enrolled") may be about a part of the trial, so it needs that no other
+    verified quote counts people who took part."""
+    found = []
     for question in questions:
         item = evidence.get(question.key)
-        if item is None or not item.found or not item.verified:
-            continue
-        if question.rule not in ("count_stated", "numeric_result"):
+        if question.rule != "count_stated" or item is None or not item.found or not item.verified:
             continue
         counts = counts_of_people(item)
-        if counts and max(counts) > 0:
-            parts_with_people.append(question.part)
-        elif counts and question.rule == "count_stated":
-            zero[question.key] = question.part
-    found = []
-    for key, part in zero.items():
-        # its own part may count people who were screened and never took part
-        if all(other == part for other in parts_with_people):
-            found.append(key)
+        if not counts or max(counts) > 0:
+            continue
+        if participant_numbers(item.quote) or not _people_took_part(questions, evidence):
+            found.append(question.key)
     return found
+
+
+def _people_took_part(questions: list[Question], evidence: dict[str, Any]) -> bool:
+    """Whether a verified quote counts people above zero, other than people who were screened."""
+    for question in questions:
+        item = evidence.get(question.key)
+        if item is None or not item.found or not item.verified or "screen" in item.quote.lower():
+            continue
+        if question.rule in ("count_stated", "numeric_result") and max(counts_of_people(item), default=0) > 0:
+            return True
+    return False
 
 
 def label_for(labels: Sequence[LabelRule], parts: dict[str, bool | None], zero_counts: Sequence[str] = ()) -> str:

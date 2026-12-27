@@ -83,8 +83,9 @@ flowchart TB
     and the metrics. The pages show one of them only: a trial in which nobody took part has no percentage.
   - **Nobody took part** (`when_zero` in the set's labels): most items make no sense for such a trial, so the
     reports count it apart. A verified quote gives zero as the number of people recruited, in a number or in words
-    ("no patients were enrolled"), and no other item reports people: such a sentence may be about one country or
-    phase only.
+    ("no patients were enrolled"). Words about one country, phase or group of people ("not initiated in Poland")
+    don't count, and words count only when no other quote counts people who took part; people who were only
+    screened did not.
   - An item that asks for several facts has a question for each. A question about something a trial may not have (a
     period before the assignment to a group, other baseline characteristics, background treatment) is `optional`:
     nothing found in the whole document is not applicable. The secondary endpoints are asked about one by one, and

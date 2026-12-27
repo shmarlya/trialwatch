@@ -143,6 +143,20 @@ def test_a_judgement_with_an_error_is_not_published(app_conn, trial):
     assert TestClient(web.app).get(f"/trials/{trial}").status_code == 404
 
 
+def test_a_failed_check_does_not_hide_the_published_result_from_staff(app_conn, trial):
+    first_failure = judged(app_conn, trial, error="the first check failed")
+    staff = signed_in_client(app_conn, "moderator", "mona@test.example")
+    assert "the first check failed" in staff.get(f"/trials/{trial}").text
+    judged(app_conn, trial)
+    failure = judged(app_conn, trial, error="the model did not answer")
+    page = staff.get(f"/trials/{trial}").text
+    assert "<b>50%</b>" in page and "the model did not answer" not in page
+    # each failed check has its tab
+    for run_id in (first_failure, failure):
+        assert f"run {run_id} · error" in page
+    assert "the model did not answer" in staff.get(f"/trials/{trial}", params={"run": failure}).text
+
+
 def test_nobody_publishes_by_hand_and_withdrawing_needs_staff(app_conn, trial):
     run_id = judged(app_conn, trial)
     public = TestClient(web.app)

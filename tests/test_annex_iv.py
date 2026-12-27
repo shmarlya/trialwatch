@@ -204,6 +204,9 @@ def test_a_trial_in_which_nobody_took_part_gets_its_own_label():
         "No patients included/analysed.",
         "The trial could never be started because the financier discontinued the development of magrolimab",
         "No participants were enrolled in the trial nor received the investigational medicinal product ODM-111.",
+        "The clinical trial was cancelled before it started.",
+        "Consequently, the study was terminated before any participants were recruited or treated under the study protocol.",
+        "No study centers were initiated and no patients were enrolled in this study prior to the end-of-trial notification.",
         # and as others may
         "Nobody was enrolled.",
         "The study was cancelled before it started.",
@@ -223,6 +226,16 @@ def test_that_nobody_took_part_counts_when_it_is_said_in_words(quote):
         "Part B of this Clinical Trial was never initiated",
         "The Part 2 portion of the study was not initiated.",
         "The study was not initiated until March 2021.",
+        "The trial did not start as planned.",
+        # one country, phase or group of people only
+        "The study was not initiated in Poland.",
+        "No participants were enrolled in the study in Poland.",
+        "No patients were screened or enrolled in Poland",
+        "No patients were included in countries outside the EU",
+        "No subjects were enrolled in the Optimal Dose/Phase 3 Part of the study.",
+        "No participants were enrolled in Phase 3 base and extension period.",
+        "The study did not include any patients over 75.",
+        "No patients were treated with placebo.",
         "No participants had serious side effects.",
         "Treatment was stopped before the end of the study.",
     ],
@@ -232,15 +245,29 @@ def test_words_about_something_else_do_not_say_that_nobody_took_part(quote):
 
 
 def test_nobody_in_one_part_of_the_trial_is_not_nobody_in_the_trial():
-    # 2 of the trial's phases ran: another item counts the people of the first
-    one_part = _evidence(
-        "B1:recruited", quote="No subjects were enrolled in the Optimal Dose/Phase 3 Part of the study."
-    )
+    # another quote counts people who took part, also one of the same item
+    one_part = _evidence("B1:recruited", quote="In Part 2 no participants were enrolled.")
     side_effects = _evidence("E2", quote="12 participants had a side effect")
     assert judged_with_only({"B1:recruited": one_part, "E2": side_effects})["label"] == "incomplete"
+    withdrawn = _evidence("B1:withdrawn", quote="4 patients withdrew")
+    assert judged_with_only({"B1:recruited": one_part, "B1:withdrawn": withdrawn})["label"] == "incomplete"
     # a date is not a count of people
     end = _evidence("E2", quote="0 participants had a side effect until 20-OCT-2024")
     assert judged_with_only({"B1:recruited": one_part, "E2": end})["label"] == "nobody took part"
+
+
+@pytest.mark.parametrize("recruited", ["0 patients were enrolled", "No patients were enrolled."])
+def test_people_who_were_only_screened_did_not_take_part(recruited):
+    nobody = _evidence("B1:recruited", quote=recruited)
+    screened = _evidence("A7:countries", quote="12 patients were screened, 0 patients were enrolled")
+    assert judged_with_only({"B1:recruited": nobody, "A7:countries": screened})["label"] == "nobody took part"
+
+
+def test_nobody_outside_the_eu_does_not_say_how_many_took_part_in_each_country():
+    abroad = _evidence("A7:countries", quote="No patients were included in countries outside the EU")
+    questions = requirements.questions_for(ANNEX, WITH_SECONDARY)
+    _judged, trace = requirements.judge(ANNEX, questions, everything_reported(questions) | {"A7:countries": abroad})
+    assert trace["A7:countries"]["answer"] == "undecided"
 
 
 def test_each_question_says_what_it_came_to():

@@ -344,15 +344,23 @@ def trial_page(
 
 
 def shown_judgement(judgements: list[overview.JudgementRow], run: int | None) -> overview.JudgementRow | None:
-    """The judgement a trial's page shows: the one of the run asked for, else the newest against today's
-    requirement set. One of an earlier check (other requirements) no longer counts, so it shows only when asked
-    for."""
+    """The judgement a trial's page shows: the one of the run asked for, else the newest published one against
+    today's requirement set, or the newest unpublished one (a failed check, a run still going) when none is. One
+    of an earlier check (other requirements) no longer counts, so it shows only when asked for."""
+    if run is not None:
+        for judgement in judgements:
+            if judgement.run_id == run:
+                return judgement
+        return None
+    unpublished = None
     for judgement in judgements:
-        if judgement.run_id == run:
+        if judgement.requirements != default_settings().requirements:
+            continue
+        if judgement.published:
             return judgement
-        if run is None and judgement.requirements == default_settings().requirements:
-            return judgement
-    return None
+        if unpublished is None:
+            unpublished = judgement
+    return unpublished
 
 
 def can_be_checked(documents: list[overview.DocumentRow]) -> bool:

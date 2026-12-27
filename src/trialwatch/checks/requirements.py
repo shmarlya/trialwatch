@@ -411,8 +411,13 @@ _TOOK_PART = (r"(?:enrol(?:l)?ed|included|recruited|randomi[sz]ed|screened|treat
               r"entered|started|participated)")
 _TOOK_PART_LIST = rf"{_TOOK_PART}(?:\s*(?:/|,|\bor\b|\band\b)\s*{_TOOK_PART})*"
 _ENDED = r"(?:terminated|terminat(?:ed|ion)\)|ended|stopped|closed|cancell?ed|withdrawn|discontinued|halted)"
+_ANYBODY = rf"(?:any|a\s+single)\s+(?:(?:study|trial)\s+)?{PEOPLE}"
+# A trial's name ("the Rabiskimm trial"): a word with a capital letter that names neither a part nor a place
+_NAME = (r"(?!(?:phase|part|stage|cohort|extension|expansion|follow|open|sub|main|pilot|adult|pa?ediatric|"
+         r"EU|EEA|UK|US|greek|slovak|\w+(?:an|ish|ch|ese|ic))\b)(?-i:[A-Z])[\w-]+")
 _WHOLE_TRIAL = (r"\b(?:\s+(?:in|into|to|on|under)\s+(?:the|this|our)\s+(?:clinical\s+)?(?:trial|study)(?:\s+protocol)?)?"
-                r"(?=\s*(?:$|[.,;:)–—-]|nor\b|and\s+(?:no|therefore|thus)\b|because\b|due\s+to\b|"
+                r"(?:\s+(?:in\s+the\s+(?:EU|European\s+Union)\s+or\s+)?in\s+any\s+(?:participating\s+)?country)?"
+                r"(?=\s*(?:$|[.,;:)–—-]|nor\b|and,?\s+(?:no|therefore|thus|consequently)\b|because\b|due\s+to\b|"
                 r"as\s+(?:the|a|no|it|there)\b|(?:before|prior\s+to)\s+(?:the\s+)?(?:end|termination|closure)\b))")
 NOBODY_TOOK_PART = (
     # "No participants were enrolled", "no participants were screened or enrolled"
@@ -422,17 +427,24 @@ NOBODY_TOOK_PART = (
     re.compile(rf"\bno\s+{PEOPLE}\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
     # "nobody was enrolled", "none were included"
     re.compile(rf"\b(?:nobody|no[\s-]one|none)\s+(?:was|were)\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
-    # "the study did not enroll any patients"
-    re.compile(rf"\bnot\s+(?:enrol(?:l)?|include|recruit|randomi[sz]e|treat)(?:e?d)?\s+(?:any|a\s+single)\s+"
-               rf"{PEOPLE}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "the study did not enroll any patients", "did not proceed to enroll any participants"
+    re.compile(rf"\bnot\s+(?:proceed\s+to\s+)?(?:enrol(?:l)?|include|recruit|randomi[sz]e|treat)(?:e?d)?\s+"
+               rf"{_ANYBODY}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "terminated without enrolling any subjects"
+    re.compile(rf"\b{_ENDED}\s+without\s+(?:enrol(?:l)?|includ|recruit|randomi[sz]|treat)ing\s+"
+               rf"{_ANYBODY}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "cancelled prior to enrollment of any study subjects"
+    re.compile(rf"\b{_ENDED}[^.;]{{0,60}}\b(?:before|prior\s+to)\s+(?:the\s+)?"
+               rf"(?:inclusion|enrol(?:l)?ment|recruitment)\s+of\s+{_ANYBODY}{_WHOLE_TRIAL}", re.IGNORECASE),
     # "terminated prior to any patients being enrolled", "ended (early termination) before any inclusion"
     re.compile(rf"\b{_ENDED}[^.;]{{0,60}}\b(?:before|prior\s+to)\s+(?:the\s+)?(?:any|first)\s+"
                rf"(?:{PEOPLE}\s+(?:was|were|being|had\s+been|could\s+be)\s+{_TOOK_PART_LIST}|"
                rf"(?:inclusions?|enrol(?:l)?ments?|recruitment)(?:\s+(?:has|had|have)\s+been\s+\w+)?){_WHOLE_TRIAL}",
                re.IGNORECASE),
-    # "the trial could never be started", "the study was never started"; not "Part 2 of the study was not initiated"
-    re.compile(r"(?:^|(?<!of )\b(?:the|this|our)\s+)(?:clinical\s+)?(?:trial|study)\s+"
-               r"(?:could\s+never\s+be|was\s+never|has\s+never\s+been|never|did\s+not|was\s+not)\s+"
+    # "the trial could never be started", "the study was finally not initiated", "the Rabiskimm trial was never
+    # started"; not "Part 2 of the study was not initiated"
+    re.compile(rf"(?:^|(?<!of )\b(?:the|this|our)\s+)(?:clinical\s+|{_NAME}\s+)?(?:trial|study)\s+"
+               r"(?:could\s+never\s+be|was\s+(?:finally\s+)?(?:never|not)|has\s+never\s+been|never|did\s+not)\s+"
                rf"(?:start(?:ed)?|initiated|begun|begin){_WHOLE_TRIAL}", re.IGNORECASE),
     # "was cancelled before it started"
     re.compile(rf"\b{_ENDED}\s+before\s+(?:it|the\s+(?:trial|study))\s+(?:was\s+|had\s+|even\s+)?"

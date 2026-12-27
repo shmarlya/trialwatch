@@ -148,12 +148,12 @@ flowchart TB
   can't tell. A question not answered from retrieved pages, or an endpoint found there only as not reported, is
   asked again with every page, so a retrieval miss never becomes "not reported". Pages too long for one request
   are read in parts (next). What the rules still can't settle is **undecided**, never a guess.
-- **Long documents, part by part.** Documents with more text than one request takes (`max_text_chars`: 200,000
-  characters, so a request stays under the 100,000 tokens from which Haiku costs five times as much) are read in
-  parts (`checks/parts.py`), at most `pages_in_parts` pages for a trial (600). The next part has the best pages of
-  the search for the questions still open, with their neighbours, then the rest in order. Each question is sent with
-  the passage found for it so far, so an answer spread over two parts can be put together, and it is asked until the
-  rules settle it as reported. The best answer of all parts counts: a result, then a partial result, then another
+- **Long documents, part by part.** Documents with more text than one request takes (`max_text_chars`: 140,000
+  characters; pages full of numbers come to 2 characters a token or less, and from 100,000 tokens on Haiku costs
+  five times as much) are read in parts (`checks/parts.py`), at most `pages_in_parts` pages for a trial (600). The
+  next part has the best pages of the search for the questions still open, with their neighbours, then the rest in
+  order. Each question is sent with the passage found for it so far, so an answer spread over two parts can be put
+  together, and it is asked until the rules settle it as reported. The best answer of all parts counts: a result, then a partial result, then another
   passage, then "don't know". "Not found" is the whole document only when every page was read. Each part is a
   request, so in batches a round, of its own.
 - **Study reports, read last.** A requirement set may name document kinds to read after the others (`read_last`),

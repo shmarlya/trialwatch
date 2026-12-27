@@ -262,7 +262,7 @@ trial, then checks every trial ready for a check with the default setup and toda
 The check runs only while an admin has set a monthly cap at `/admin/spend`: without one the refresh's page says it
 was skipped. A change of the questions, the prompt, the model or how pages are read asks about every trial again
 (about $20 for all of them, December 2026); otherwise only new and changed trials cost anything. Of a trial's study
-reports it reads up to 600 pages, in about 5 parts, each a batch of its own, so a run that reads new study reports
+reports it reads up to 600 pages, in 5 to 10 parts, each a batch of its own, so a run that reads new study reports
 takes some rounds more.
 A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
 nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and

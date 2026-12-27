@@ -88,7 +88,7 @@ class Settings:
     whole_pages: int
     # pages per question from the full-text search, each with its neighbours (text method)
     top_k: int
-    # the most page text in one request that asks again (2 to 4 characters per token): what is longer is read
+    # the most page text in one request that asks again (1.7 to 4 characters per token): what is longer is read
     # in parts of this size. Haiku costs five times as much per token over 100,000 tokens
     max_text_chars: int
     # text method: a trial's answers still count as reading the whole document when at most this many of

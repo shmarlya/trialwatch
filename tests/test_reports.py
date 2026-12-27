@@ -84,7 +84,7 @@ def test_the_sponsor_report_lists_every_sponsor_and_one_sponsors_countries(app_c
     in_spain = public.get(f"/reports/sponsors/{acme.id}", params={"country": "Spain"}).text
     assert "Its trials in Spain" in in_spain and "Its checked trials in Spain" in in_spain
     assert public.get("/reports/sponsors/999999").status_code == 404
-    assert public.get("/reports", follow_redirects=False).headers["location"] == "/reports/countries"
+    assert public.get("/reports", follow_redirects=False).headers["location"] == "/reports/items"
 
 
 def test_a_country_spelled_in_other_letter_case_counts_once_as_its_trial_list_does(app_conn):

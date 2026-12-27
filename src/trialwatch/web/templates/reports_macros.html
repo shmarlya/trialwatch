@@ -3,7 +3,7 @@
 {% from "macros.html" import items_share %}
 
 {% macro report_tabs(current) -%}
-{{ tabs([("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor"), ("/reports/items", "The 24 items")], current) }}
+{{ tabs([("/reports/items", "The 24 items"), ("/reports/countries", "By country"), ("/reports/sponsors", "By sponsor")], current) }}
 {%- endmacro %}
 
 {# The average share of items that a group's trials report, as a figure #}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components.html" import data_table %}
-{% from "macros.html" import label, part, when, outcome, found_answer, evidence_state, item_answer, setup_select %}
+{% from "macros.html" import label, percentage, part, when, outcome, found_answer, evidence_state, item_answer, requirement_link, setup_select %}
 {% from "patient.html" import patient_sections %}
 {% block title %}{{ row.name }} · TrialWatch{% endblock %}
 {% block content %}
@@ -99,21 +99,36 @@
 {% if gold_items %}
 <div class="panel gold-box">
   <h3 class="panel-title">In gold datasets</h3>
-  {% for dataset, item, comparison in gold_items %}
+  {% for dataset, item, ours, comparison in gold_items %}
   <div class="stat"><span><a href="/gold/{{ dataset.ref }}/{{ item.key }}">{{ dataset.ref }}</a> · gold {{ label(item.expected_label) }}{% for name in dataset.parts %} · {{ name }} {{ part(item.expected_parts[name]) }}{% endfor %}</span>
-    <b>{% if comparison %}ours {{ outcome(comparison.label) }}{% if comparison.false_accusation %} <span class="flag">false accusation</span>{% endif %}{% else %}<span class="small muted">not compared (checked under other requirements than {{ dataset.requirements }}, or read a document newer than the review)</span>{% endif %}</b></div>
+    <b>{% if comparison %}ours {{ label(ours.label) }} {{ outcome(comparison.label) }}{% if comparison.false_accusation %} <span class="flag">false accusation</span>{% endif %}{% else %}<span class="small muted">not compared (not checked yet, or read a document newer than the review)</span>{% endif %}</b></div>
   {% endfor %}
 </div>
 {% endif %}
 
-{% if items_judgement %}
-<h2 id="items">The 24 items of Annex IV</h2>
-<p class="small muted">EU law lists 24 items that a summary of trial results must contain. This is what the summary of this trial has,
-  as TrialWatch reads the list. An AI looked for each answer, and code checked that its quote is on the page.
-  <a href="/reports/items">All trials</a> · <a href="/trials/{{ row.id }}?run={{ items_judgement.run_id }}">how it was checked</a></p>
-{% if items_judgement.withdrawn_at %}<div class="alert">Withdrawn {{ when(items_judgement.withdrawn_at) }} by {{ who(items_judgement.withdrawn_by) }}: {{ items_judgement.withdrawn_note }}. Kept here as published.</div>{% endif %}
-<p class="verdict">{{ label(items_judgement.label) }} {% if items_judgement.label == "nobody took part" %}The summary says that nobody took part, so most items make no sense here and none is held against the trial.{% else %}{{ items_reported[0] }} of the {{ items_reported[1] }} items that apply are reported in full.{% endif %} <span class="small muted">Checked {{ when(items_judgement.started_at) }}</span></p>
-{% if items_judgement.label != "nobody took part" %}
+<h2 id="items">What its results summary reports</h2>
+{% if judgements | length > 1 %}
+<div class="tabs">
+  {% for other in judgements %}
+  <a href="/trials/{{ row.id }}?run={{ other.run_id }}#items" class="{% if judgement and other.run_id == judgement.run_id %}on{% endif %}">run {{ other.run_id }} · {% if other.error %}error{% elif other.requirements == requirements %}{{ percentage(other) }}{% else %}{{ other.label }} · earlier check{% endif %}{% if other.withdrawn_at %} · withdrawn{% endif %}</a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if not judgement %}
+<p class="muted">{% if not can_be_checked %}Not checked: the register has no summary of results for this trial, and that is the document EU law asks for{% if documents %}. Other documents, such as study reports, are not checked{% endif %}.{% else %}Not checked yet.{% endif %}</p>
+{% if judgements | length == 1 %}<p class="small"><a href="/trials/{{ row.id }}?run={{ judgements[0].run_id }}#items">What an earlier check found →</a> <span class="muted">it asked other questions and no longer counts</span></p>{% endif %}
+{% else %}
+{% if judgement.withdrawn_at %}<div class="alert">Withdrawn {{ when(judgement.withdrawn_at) }} by {{ who(judgement.withdrawn_by) }}: {{ judgement.withdrawn_note }}. Kept here as published.</div>{% endif %}
+{% if judgement.run_id == row.label_run and row.label_outdated %}<div class="alert">The trial's documents or record changed after this was judged{% if not can("view.internal") %}; a new check is pending{% endif %}.</div>{% endif %}
+{% if judgement.error %}
+<div class="alert">{{ judgement.error }}</div>
+{% elif judgement.requirements == requirements %}
+<p class="small muted">EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of trial results must contain. This
+  is what the summary of this trial has, as TrialWatch reads the list. An AI looked for each answer, and code checked
+  that its quote is on the page. <a href="/reports/items">All trials</a></p>
+{% set reported = items_reported(judgement.parts) %}
+<p class="verdict">{% if judgement.label == "nobody took part" %}The summary says that nobody took part, so most items make no sense here and none is held against the trial.{% elif reported.share is none %}No item could be settled.{% else %}<b>{{ percentage(judgement) }}</b> of the items are reported in full: {{ reported.reported }} of {{ reported.settled }}.{% if reported.undecided %} {{ reported.undecided }} more could not be settled.{% endif %}{% endif %} <span class="small muted">Checked {{ when(judgement.started_at) }}</span></p>
+{% if judgement.label != "nobody took part" %}
 {% call data_table(class="stack items") %}
   <tr><th>Item</th><th>What it asks</th><th>Answer</th><th data-sort="none">What we found</th></tr>
   {% for item in items %}
@@ -134,56 +149,46 @@
   {% endfor %}
 {% endcall %}
 {% endif %}
+{% else %}
+<p class="small muted">An earlier check, with other questions. It no longer counts and is kept here as a record. Each answer
+  links to the page it quotes.</p>
+<p class="verdict">{{ label(judgement.label) }}{% for name, value in judgement.parts.items() %} · {{ name }} {{ part(value) }}{% if judgement.trace and judgement.trace[name] %} <span class="small muted">({{ judgement.trace[name].rule }})</span>{% endif %}{% endfor %}</p>
+{% call data_table() %}
+  <tr><th>Question</th><th>Value · rule</th><th>Evidence</th></tr>
+  {% for q in questions %}{% set settled = judgement.trace[q.key] if judgement.trace and q.key in judgement.trace else none %}
+  <tr>
+    <td><b>{{ q.key }}</b>{% if q.item_text %}<br><span class="small">{{ q.item_text }}</span>{% endif %}
+      <br><span class="small muted">{{ q.pages | length }} pages shown{% if q.widened %}, asked again with every page{% endif %}</span></td>
+    <td>{% if settled %}{{ part(settled.value) }}<br><span class="small muted">{{ settled.rule }}</span>{% endif %}</td>
+    <td class="small">
+      {% if q.found %}
+        {% if q.kind %}<code>{{ q.kind }}</code>{% endif %}
+        {% if q.verified %}<span class="badge full">verified</span>{% else %}<span class="badge not-full">quote not accepted</span>{% endif %}
+        {% if q.quote %}<br>“{{ q.quote }}”{% endif %}
+        {% if q.file_sha256 %}<br><a href="/files/{{ q.file_sha256.hex() }}?page={{ q.page_no }}&quote={{ q.quote | urlencode }}#p{{ q.page_no }}">{% if files[q.file_sha256.hex()] %}{{ files[q.file_sha256.hex()].title or "document" }}, {% endif %}page {{ q.page_no }} →</a>{% endif %}
+      {% elif q.found is not none %}<span class="muted">not found</span>{% elif q.evidence_id is not none %}<span class="badge undecided">the model doesn't know</span>{% else %}<span class="muted">no answer</span>{% endif %}
+      {% if q.note %}<br><span class="muted">{{ q.note }}</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% endif %}
 {% endif %}
 
-<h2>{% if can("view.internal") %}Evidence check{% else %}Results reporting{% endif %}</h2>
-{% if not can("view.internal") %}<p class="small muted">What our check found. Each answer links to the page it quotes.</p>{% endif %}
 <div class="grid two">
   <div>
   {% if judgement %}
-    {% if judgements | length > 1 %}
-    <div class="tabs">
-      {% for other in judgements %}
-      <a href="/trials/{{ row.id }}?run={{ other.run_id }}" class="{% if other.run_id == judgement.run_id %}on{% endif %}">run {{ other.run_id }}{% if other.requirements == items_requirements %} · 24 items{% endif %} · {{ other.label or "error" }}{% if other.withdrawn_at %} · withdrawn{% endif %}</a>
-      {% endfor %}
-    </div>
-    {% endif %}
-    <p class="small muted">Run <a href="/runs/{{ judgement.run_id }}">{{ judgement.run_id }}</a> · {{ judgement.model }}{% if judgement.served_by %}{% for served in judgement.served_by %}{% if served != judgement.model %} (answered by {{ served }}){% endif %}{% endfor %}{% endif %} · requirements <a href="/requirements?show={{ judgement.requirements }}#{{ judgement.requirements }}">{{ judgement.requirements }}</a> · prompt <a href="/prompts?show={{ judgement.prompt }}#{{ judgement.prompt }}">{{ judgement.prompt }}</a> · {{ when(judgement.started_at) }}
+    <h3 class="section">How it was checked</h3>
+    <p class="small muted">Run <a href="/runs/{{ judgement.run_id }}">{{ judgement.run_id }}</a> · {{ judgement.model }}{% if judgement.served_by %}{% for served in judgement.served_by %}{% if served != judgement.model %} (answered by {{ served }}){% endif %}{% endfor %}{% endif %} · requirements {{ requirement_link(judgement.requirements, requirements) }} · prompt <a href="/prompts?show={{ judgement.prompt }}#{{ judgement.prompt }}">{{ judgement.prompt }}</a> · {{ when(judgement.started_at) }}
       {% if judgement.input_tokens %} · tokens in {{ "{:,}".format(judgement.input_tokens) }}, out {{ "{:,}".format(judgement.output_tokens) }}{% endif %}{% if judgement.cost_usd is not none and can("spend.view") %} · {{ dollars(judgement.cost_usd) }}{% endif %}
       {% if judgement.duration_ms %} · {{ "%.1f" | format(judgement.duration_ms / 1000) }} s{% endif %}</p>
-    {% if judgement.withdrawn_at %}<div class="alert">Withdrawn {{ when(judgement.withdrawn_at) }} by {{ who(judgement.withdrawn_by) }}: {{ judgement.withdrawn_note }}. Kept here as published.</div>{% endif %}
-    <p class="small muted">{% if judgement.published %}Published when its run finished.{% elif judgement.error %}Not published: the check failed on this trial.{% else %}Not published yet: its run is still going.{% endif %}
-      {% if judgement.published_basis %}<br>Agreement with expert checks when published: {% if judgement.published_confidence is not none %}<b>{{ "%.0f" | format(judgement.published_confidence * 100) }}%</b>, {% endif %}{{ judgement.published_basis }}.{% endif %}</p>
+    <p class="small muted">Read: trial record {{ judgement.trial_record_id or "—" }} and {{ judgement.document_versions | length }} document version{% if judgement.document_versions | length != 1 %}s{% endif %}.
+      {% if judgement.published %}Published when its run finished.{% elif judgement.error %}Not published: the check failed on this trial.{% else %}Not published yet: its run is still going.{% endif %}
+      {% if judgement.requirements == requirements %}<br><a href="/comparison">How often TrialWatch agrees with people who checked trials by hand →</a>{% endif %}</p>
     {% if can("judgement.withdraw") and judgement.published and not judgement.withdrawn_at %}
     <form class="inline" method="post" action="/trials/{{ row.id }}/judgements/{{ judgement.run_id }}/withdraw">
       <input type="text" name="note" placeholder="why withdraw: the public sees this" required> <button class="secondary small">Withdraw</button>
     </form>
-    {% endif %}
-    {% if judgement.run_id == row.label_run and row.label_outdated %}<div class="alert">The trial's documents or record changed after this was judged{% if not can("view.internal") %}; a new check is pending{% endif %}.</div>{% endif %}
-    {% if judgement.error %}
-      <div class="alert">{{ judgement.error }}</div>
-    {% else %}
-    <p class="verdict">Label {{ label(judgement.label) }}{% for name, value in judgement.parts.items() %} · {{ name }} {{ part(value) }}{% if judgement.trace and judgement.trace[name] %} <span class="small muted">({{ judgement.trace[name].rule }})</span>{% endif %}{% endfor %}</p>
-    <p class="small muted">Read: trial record {{ judgement.trial_record_id or "—" }} and {{ judgement.document_versions | length }} document version{% if judgement.document_versions | length != 1 %}s{% endif %}.</p>
-    {% call data_table() %}
-      <tr><th>Question</th><th>Value · rule</th><th>Evidence</th></tr>
-      {% for q in questions %}{% set settled = judgement.trace[q.key] if judgement.trace and q.key in judgement.trace else none %}
-      <tr>
-        <td><b>{{ q.key }}</b>{% if q.item_text %}<br><span class="small">{{ q.item_text }}</span>{% endif %}
-          <br><span class="small muted">{{ q.pages | length }} pages shown{% if q.widened %}, asked again with every page{% endif %}</span></td>
-        <td>{% if settled %}{{ part(settled.value) }}<br><span class="small muted">{{ settled.rule }}</span>{% endif %}</td>
-        <td class="small">
-          {% if q.found %}
-            {% if q.kind %}<code>{{ q.kind }}</code>{% endif %}
-            {% if q.verified %}<span class="badge full">verified</span>{% else %}<span class="badge not-full">quote not accepted</span>{% endif %}
-            {% if q.quote %}<br>“{{ q.quote }}”{% endif %}
-            {% if q.file_sha256 %}<br><a href="/files/{{ q.file_sha256.hex() }}?page={{ q.page_no }}&quote={{ q.quote | urlencode }}#p{{ q.page_no }}">{% if files[q.file_sha256.hex()] %}{{ files[q.file_sha256.hex()].title or "document" }}, {% endif %}page {{ q.page_no }} →</a>{% endif %}
-          {% elif q.found is not none %}<span class="muted">not found</span>{% elif q.evidence_id is not none %}<span class="badge undecided">the model doesn't know</span>{% else %}<span class="muted">no answer</span>{% endif %}
-          {% if q.note %}<br><span class="muted">{{ q.note }}</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    {% endcall %}
     {% endif %}
 
     {% if can("view.internal") or steps %}
@@ -199,7 +204,7 @@
           </summary>
           <div class="trace-body">
           {% if step.name == "questions" %}
-            {% if step.data.requirements %}<p class="small">Requirement set <a href="/requirements?show={{ step.data.requirements }}#{{ step.data.requirements }}">{{ step.data.requirements }}</a> <span class="muted">(sha256 {{ step.data.requirements_sha256[:12] }})</span>{% if step.data.record %} · registered information from {{ step.data.record.source }}, record {{ step.data.record.id }} fetched {{ step.data.record.fetched_at[:16].replace("T", " ") }}{% endif %}</p>{% endif %}
+            {% if step.data.requirements %}<p class="small">Requirement set {{ requirement_link(step.data.requirements, requirements) }} <span class="muted">(sha256 {{ step.data.requirements_sha256[:12] }})</span>{% if step.data.record %} · registered information from {{ step.data.record.source }}, record {{ step.data.record.id }} fetched {{ step.data.record.fetched_at[:16].replace("T", " ") }}{% endif %}</p>{% endif %}
             {% call data_table(class="inner") %}
               <tr><th>Key</th><th>Question</th><th>Part · rule</th></tr>
               {% for question in step.data.questions %}
@@ -295,7 +300,7 @@
               <tr><td class="small">{{ key }}</td><td>{{ part(settled.value) }}</td><td class="small">{{ settled.rule }}</td></tr>
               {% endfor %}
             {% endcall %}
-            <p class="small">requirements {{ step.data.requirements }} → {% for name, value in step.data.parts.items() %}{{ name }} {{ part(value) }} · {% endfor %}label {{ label(step.data.label) }}</p>
+            <p class="small">requirements {{ step.data.requirements }} → {% for name, value in step.data.parts.items() %}{{ name }} {{ part(value) }} · {% endfor %}{% if judgement.requirements != requirements %}label {{ label(step.data.label) }}{% endif %}</p>
           {% elif step.name == "error" %}
             <p class="small flag">{{ step.data.error }}</p>
           {% endif %}
@@ -305,8 +310,6 @@
     {% else %}<li class="muted">No trace recorded.</li>{% endfor %}
     </ol>
     {% endif %}
-  {% else %}
-    <p class="muted">{% if can("view.internal") %}No evidence run has checked this trial yet.{% else %}No published result yet.{% endif %}</p>
   {% endif %}
   </div>
 

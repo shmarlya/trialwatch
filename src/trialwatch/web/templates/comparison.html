@@ -9,8 +9,8 @@
 <p class="muted">No hand-checked dataset yet.</p>
 {% else %}
 <h2>Hand-checked datasets</h2>
-<p class="small muted">Each is a set of trials that researchers checked by hand, with their answers to the questions
-  TrialWatch asks. Choose one to compare TrialWatch with.</p>
+<p class="small muted">Each is a set of trials that researchers checked by hand, with their answers to a few questions.
+  Choose one to compare TrialWatch with.</p>
 <div class="grid dataset-picker">
   {% for each in datasets %}
   {% set decided_here = each.summary.agree + each.summary.disagree %}
@@ -35,6 +35,14 @@
       Published here with the authors' permission.</p>{% endif %}
   </section>
   <section class="panel">
+    <h3 class="panel-title">How we compare</h3>
+    <p class="small">The researchers checked two of the 24 items that EU law asks for: how many people took part
+      (<b>B1</b>) and a result for every registered primary endpoint (<b>D2</b>). So only our answers to these two
+      count here. Both reported, even in part: full. One missing: not full.</p>
+    <p class="small muted">A trial that is full here can still lack other items, so its percentage on the
+      <a href="/checked">other pages</a> is often lower.</p>
+  </section>
+  <section class="panel">
     <h3 class="panel-title">How often TrialWatch agrees</h3>
     {% set decided = summary.agree + summary.disagree %}
     <p class="figure">{% if decided %}{{ "%.0f" | format(100 * summary.agree / decided) }}%{% else %}—{% endif %}</p>
@@ -53,12 +61,12 @@
     <div><dt>People's result</dt><dd>The researchers' final verdict on the trial's summary of results: full or not
       full. Empty when they had no results document to read.</dd></div>
     <div><dt>{{ part_names.participants }} · {{ part_names.outcomes }} · {{ part_names.cancelled }}</dt>
-      <dd>Their answers to the same three questions TrialWatch asks: yes, no, or ? (not answered). Their verdict
-        sometimes goes beyond the three questions, e.g. an outcome reported only vaguely.</dd></div>
+      <dd>Their answers to their three questions: yes, no, or ? (not answered). Their verdict sometimes goes
+        beyond the three questions, e.g. an outcome reported only vaguely.</dd></div>
     <div><dt>Reviewers</dt><dd>How many people read the trial; "disagreed" when they gave different answers before
       settling on one.</dd></div>
-    <div><dt>TrialWatch</dt><dd>TrialWatch's published result for the trial, linked to its evidence. "Not checked" when it
-      has no result yet, "not in TrialWatch" when the trial is not in its data.</dd></div>
+    <div><dt>TrialWatch</dt><dd>What TrialWatch's published answers for the trial give for the same questions, linked to their
+      evidence. "Not checked" when it has no result yet, "not in TrialWatch" when the trial is not in its data.</dd></div>
     <div><dt>Compared</dt><dd>{{ outcome("agree") }} same result; {{ outcome("disagree") }} different result;
       {{ outcome("ours open") }} TrialWatch left it undecided. "Set aside": TrialWatch read documents posted after the
       researchers' snapshot ({{ dataset.evidence.as_of }}), so they may not have read the same thing.</dd></div>
@@ -83,7 +91,7 @@
     {% for name in dataset.parts %}<td class="small" data-label="{{ part_names.get(name, name) }}">{{ part(row.item.expected_parts[name]) }}</td>{% endfor %}
     <td class="small" data-label="Reviewers">{{ row.item.reviews | length }}{% if row.reviewers_disagreed %} <span class="badge undecided">disagreed</span>{% endif %}</td>
     <td data-label="TrialWatch">{% if row.trial_id is none %}<span class="small muted">not in TrialWatch</span>
-      {% elif row.judgement %}{{ label(row.judgement.label) }} <a class="small" href="/trials/{{ row.trial_id }}?run={{ row.judgement.run_id }}">evidence →</a>
+      {% elif row.judgement %}{% if row.ours %}{{ label(row.ours.label) }} {% endif %}<a class="small" href="/trials/{{ row.trial_id }}">evidence →</a>
       {% else %}<span class="small muted">not checked</span>{% endif %}</td>
     <td data-label="Compared">{% if row.set_aside %}<span class="small muted" title="TrialWatch read a document posted after the researchers' snapshot">set aside</span>{% elif row.comparison %}{{ outcome(row.comparison.label) }}{% endif %}</td>
   </tr>

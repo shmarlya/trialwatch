@@ -118,7 +118,7 @@ def test_the_public_finds_checked_trials_by_country_and_city_and_sees_the_sites(
         home = public.get("/" + query).text
         return {ct for ct in (CT, other_ct) if ct in home}
 
-    assert overview.published_trial_countries(app_conn, "eu-ctr-results") == ["Belgium", "Canada", "Poland", "Spain"]
+    assert overview.published_trial_countries(app_conn, "annex-iv") == ["Belgium", "Canada", "Poland", "Spain"]
     assert shown("?country=Spain") == {CT}
     assert shown("?country=Belgium") == {CT, other_ct}  # listed for both, with no site for the first
     assert shown("?city=gen") == {other_ct}

@@ -2,6 +2,10 @@
 
 **Status:** accepted · **Date:** 2026-11-19 · **Session:** S3 · **Cards:** 03 · **Exam:** F1 · P1 · **Supersedes:** none · **Superseded by:** none
 
+> **Since ADR-011 (2026-12-27)** the one set in use is `annex-iv`, the 24 items of Annex IV. The first set,
+> `eu-ctr-results`, is no longer asked: its label is read from the answers to the 24 items (`gold/readings/`). The
+> decision below, requirements as data, stands.
+
 ## Question
 
 How does the check decide what a trial must report and whether it is enough, without naming a registry, a document type or a regulation in its code or prompt?

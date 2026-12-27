@@ -8,11 +8,9 @@ from dataclasses import dataclass
 import psycopg
 from psycopg.rows import class_row
 
-from trialwatch.db.overview import _LATEST_REGISTERED, _LISTED_TITLE, _NAME
+from trialwatch.db.overview import _LATEST_REGISTERED, _LISTED_TITLE, _NAME, NOBODY
 
-# The label of a trial in which nobody took part (checks/requirement_sets/annex-iv.json)
-NOBODY = "nobody took part"
-# The answers that make a trial incomplete
+# The answers of an item a trial lacks, as a whole or in part
 LACKING = ("missing", "partly reported")
 
 _IN_COUNTRY = """(%(country)s::text IS NULL OR EXISTS (
@@ -23,24 +21,6 @@ _CURRENT = """
     JOIN core.trial t ON t.id = cur.trial_id AND t.merged_into IS NULL"""
 _COUNTED = """
    WHERE cur.requirements = %(requirements)s AND j.withdrawn_at IS NULL"""
-_LABEL_COUNTS = """count(*) FILTER (WHERE j.label = 'complete')::int AS full,
-       count(*) FILTER (WHERE j.label = 'incomplete')::int AS not_full,
-       count(*) FILTER (WHERE j.label = 'undecided')::int AS undecided,
-       count(*) FILTER (WHERE j.label <> %(nobody)s)::int AS total,
-       count(*) FILTER (WHERE j.label = %(nobody)s)::int AS nobody"""
-
-
-@dataclass(frozen=True)
-class ItemTotals:
-    """Checked trials by result, everywhere or in one country: complete (`full`), incomplete (`not_full`) and
-    undecided make the `total`; those in which nobody took part are beside it."""
-
-    name: str | None
-    full: int
-    not_full: int
-    undecided: int
-    total: int
-    nobody: int
 
 
 @dataclass(frozen=True)
@@ -80,30 +60,6 @@ class ItemTrial:
     parts: dict
 
 
-def totals(conn: psycopg.Connection, requirements: str, country: str | None = None) -> ItemTotals:
-    with conn.cursor(row_factory=class_row(ItemTotals)) as cur:
-        return cur.execute(
-            "SELECT %(country)s::text AS name, " + _LABEL_COUNTS + _CURRENT + _COUNTED + " AND " + _IN_COUNTRY,
-            {"requirements": requirements, "country": country, "nobody": NOBODY},
-        ).fetchone()
-
-
-def by_country(conn: psycopg.Connection, requirements: str) -> list[ItemTotals]:
-    """The same per country a trial runs in, most trials first; a trial counts once in each of its countries."""
-    with conn.cursor(row_factory=class_row(ItemTotals)) as cur:
-        return cur.execute(
-            "SELECT min(c.country) AS name, "
-            + _LABEL_COUNTS
-            + _CURRENT
-            + """
-            JOIN LATERAL (SELECT lower(l.country) AS key, min(l.country) AS country
-                            FROM core.trial_location l WHERE l.trial_id = t.id GROUP BY 1) c ON true"""
-            + _COUNTED
-            + " GROUP BY c.key ORDER BY total DESC, name",
-            {"requirements": requirements, "nobody": NOBODY},
-        ).fetchall()
-
-
 def item_counts(conn: psycopg.Connection, requirements: str, country: str | None = None) -> list[ItemCounts]:
     """Each item's answers, in the items' order, over the trials in which somebody took part."""
     with conn.cursor(row_factory=class_row(ItemCounts)) as cur:
@@ -131,16 +87,14 @@ _TRIALS = (
     + " AND "
     + _IN_COUNTRY
     + """
-     AND (%(label)s::text IS NULL OR j.label = %(label)s)
      AND (%(item)s::text IS NULL OR (j.parts->>%(item)s = ANY(%(lacking)s) AND j.label <> %(nobody)s))"""
 )
 
 
-def _trial_params(requirements: str, country: str | None, label: str | None, item: str | None) -> dict:
+def _trial_params(requirements: str, country: str | None, item: str | None) -> dict:
     return {
         "requirements": requirements,
         "country": country,
-        "label": label,
         "item": item,
         "lacking": list(LACKING),
         "nobody": NOBODY,
@@ -151,10 +105,9 @@ def trial_count(
     conn: psycopg.Connection,
     requirements: str,
     country: str | None = None,
-    label: str | None = None,
     item: str | None = None,
 ) -> int:
-    params = _trial_params(requirements, country, label, item)
+    params = _trial_params(requirements, country, item)
     return conn.execute("SELECT count(*)::int" + _TRIALS, params).fetchone()[0]
 
 
@@ -162,13 +115,12 @@ def trials(
     conn: psycopg.Connection,
     requirements: str,
     country: str | None = None,
-    label: str | None = None,
     item: str | None = None,
     offset: int = 0,
     limit: int | None = None,
 ) -> list[ItemTrial]:
-    """The checked trials (in one country, with one label, or lacking one item), the newest judged first."""
-    params = _trial_params(requirements, country, label, item)
+    """The checked trials (in one country, or lacking one item), the newest judged first."""
+    params = _trial_params(requirements, country, item)
     params.update({"offset": offset, "limit": limit})
     with conn.cursor(row_factory=class_row(ItemTrial)) as cur:
         return cur.execute(

@@ -12,7 +12,7 @@ import anthropic
 import httpx
 import psycopg
 import pytest
-from conftest import default_settings
+from conftest import small_settings
 from test_sources_ctis import FakeCtis, ctis_source, listed_row
 
 from trialwatch.checks import ask as asking
@@ -30,7 +30,9 @@ from trialwatch.trials import ingest
 CT = "1999-000000-00-00"
 CT_2 = "1999-000000-00-09"
 PROMPT = load_prompt("evidence")
-SET = requirements.load("eu-ctr-results")
+# most tests run the small check of tests/checks/: three questions instead of the 24 items
+SET = requirements.load("three-questions")
+ANNEX = requirements.load("annex-iv")
 RESULTS = {"uuid": "00000000-0000-4000-8000-000000000103", "documentType": "103", "fileType": "PDF",
            "title": "Results_summary", "systemVersion": "1"}
 ENDPOINTS = [{"id": 11, "number": 1, "endPoint": "Total gastrointestinal transit time"},
@@ -140,6 +142,21 @@ def good_but(replaced):
             if other["key"] == good["key"]:
                 chosen = other
         answers.append(chosen)
+    return answers
+
+
+def item_answers(replaced=()):
+    """Answers to every question of the 24 items for the seeded trial (PAGES), with these in place of its own:
+    everything is reported but the result of end point 12."""
+    changed = {"D2:12": answer("D2:12", quote="Colorectal transit time was not analysed", page=4, kind="not_analysed")}
+    for other in replaced:
+        changed[other["key"]] = other
+    answers = []
+    for question in requirements.questions_for(ANNEX, REGISTERED):
+        if question.key in changed:
+            answers.append(changed[question.key])
+        else:
+            answers.append(answer(question.key, quote="24 participants were randomised", page=2))
     return answers
 
 
@@ -267,11 +284,11 @@ def rules_trace(conn, run_id):
                         (run_id,)).fetchone()[0]
 
 
-def start_a_run(conn):
+def start_a_run(conn, requirement_set=SET):
     return checks_db.start_run(
         conn, model="claude-test", effort="low", prompt=PROMPT.name,
-        prompt_sha256=PROMPT.sha256, prompt_text=PROMPT.text, requirements=SET.name, requirements_sha256=SET.sha256,
-        requirements_text=SET.text, params={},
+        prompt_sha256=PROMPT.sha256, prompt_text=PROMPT.text, requirements=requirement_set.name,
+        requirements_sha256=requirement_set.sha256, requirements_text=requirement_set.text, params={},
     )
 
 
@@ -289,7 +306,7 @@ def test_questions_come_from_the_registry():
 
 def test_judgement_rests_on_verified_evidence(conn):
     trial = seed(conn)
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     row = conn.execute("SELECT parts, label, (SELECT s.data->'trace' FROM checks.step s WHERE s.run_id = j.run_id AND s.trial_id = j.trial_id AND s.name = 'rules'), trial_record_id IS NOT NULL, "
                        "cardinality(document_versions) FROM checks.judgement j WHERE run_id = %s",
                        (summary.run_id,)).fetchone()
@@ -307,11 +324,9 @@ def test_judgement_rests_on_verified_evidence(conn):
     assert names == ["questions", "pages", "retrieval", "call", "verification", "rules"]
     status = conn.execute("SELECT status, prompt_text = %s, requirements, requirements_text = %s FROM checks.run "
                           "WHERE id = %s", (PROMPT.text, SET.text, summary.run_id)).fetchone()
-    assert status == ("succeeded", True, "eu-ctr-results", True)
-    # published as the run finished, though no gold item measures this kind of judgement yet
-    assert len(summary.published) == 1
-    kind = checks_db.judgement_kind(conn, summary.run_id, trial)
-    assert (kind.label, kind.quotes_verified, kind.widened, kind.unanswered) == ("not full", True, False, False)
+    assert status == ("succeeded", True, "three-questions", True)
+    # public as the run finished
+    assert current_judgement(conn, trial) == (summary.run_id, False)
     # each question with the registered item it is about
     questions = conn.execute("SELECT key, item_text FROM checks.answer WHERE run_id = %s ORDER BY key",
                              (summary.run_id,)).fetchall()
@@ -323,7 +338,7 @@ def test_quote_not_on_the_page_leaves_it_undecided(conn):
     trial = seed(conn)
     invented = good_but([answer("endpoint:11", quote="mean 48.0 hours", page=3),
                          answer("endpoint:12", quote="colorectal transit 30 hours", page=4)])
-    summary = ev.run(conn, FakeClient(invented), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(invented), [trial], small_settings(), PROMPT)
     label = conn.execute("SELECT label FROM checks.judgement WHERE run_id = %s", (summary.run_id,)).fetchone()[0]
     trace = rules_trace(conn, summary.run_id)
     assert label == "undecided"
@@ -334,7 +349,7 @@ def test_a_quote_too_short_to_prove_anything_is_not_evidence(conn):
     trial = seed(conn)
     # "0" is on the page (in "10.2"), but proves nothing
     short = good_but([answer("participants", quote="24", page=2), answer("endpoint:11", quote="0", page=3)])
-    summary = ev.run(conn, FakeClient(short), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(short), [trial], small_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
     assert trace["participants"]["rule"] == "quote too short to prove anything"
     assert trace["endpoint:11"]["rule"] == "quote too short to prove anything"
@@ -348,7 +363,7 @@ def test_numbers_alone_are_evidence_only_when_the_page_ties_them_to_the_endpoint
     page_no = len(PAGES) + 1
     numbers = good_but([answer("endpoint:11", quote="72.8\n74.2", page=page_no),
                         answer("endpoint:12", quote="74.2", page=page_no)])
-    summary = ev.run(conn, FakeClient(numbers), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(numbers), [trial], small_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
     assert trace["endpoint:11"]["value"] is True
     assert trace["endpoint:11"]["rule"] == "verified numeric result"
@@ -364,7 +379,7 @@ def test_not_found_in_retrieved_pages_is_asked_again_with_every_page(conn):
     trial = seed(conn, pages_with(extra))
     first = good_but([answer("endpoint:12", found=False, kind="other")])
     client = FakeClient(first, [answer("cancelled", found=False, kind="other"), GOOD[3]])
-    summary = ev.run(conn, client, [trial], default_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
     assert len(client.requests) == 2
     assert "Far appendix marker" not in client.requests[0]["messages"][0]["content"]  # retrieval left it out
     assert "Far appendix marker" in client.requests[1]["messages"][0]["content"]  # widening sent all
@@ -377,8 +392,8 @@ def test_not_found_in_retrieved_pages_is_asked_again_with_every_page(conn):
 def test_runs_are_versions_and_the_newest_is_current(conn):
     trial = seed(conn)
     full = good_but([answer("endpoint:12", quote="Colorectal transit time", page=4)])
-    first = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
-    second = ev.run(conn, FakeClient(full), [trial], default_settings(), PROMPT)
+    first = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
+    second = ev.run(conn, FakeClient(full), [trial], small_settings(), PROMPT)
     labels = conn.execute("SELECT run_id, label FROM checks.judgement WHERE trial_id = %s ORDER BY run_id",
                           (trial,)).fetchall()
     assert labels == [(first.run_id, "not full"), (second.run_id, "full")]
@@ -391,14 +406,14 @@ def test_runs_are_versions_and_the_newest_is_current(conn):
 
 def test_a_current_judgement_is_outdated_once_the_document_it_read_is_replaced(conn):
     trial = seed(conn)
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     assert current_judgement(conn, trial) == (summary.run_id, False)
     replaced = payload()
     replaced["documents"][0]["systemVersion"] = "2"
     ingest.transfer(conn, core.registered_source(conn, "ctis"), ctis.CtisAdapter(FakeCtis(replaced)), [CT],
                     extract=PageTexts(PAGES))
     assert current_judgement(conn, trial) == (summary.run_id, True)
-    again = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    again = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     assert current_judgement(conn, trial) == (again.run_id, False)
 
 
@@ -495,7 +510,7 @@ def test_a_count_without_its_people_is_reported_when_the_page_names_them(conn):
     trial = seed(conn, pages_with(readable([page])))
     page_no = len(PAGES) + 1
     client = FakeClient(good_but([answer("participants", quote="Belgium: 36", page=page_no)]))
-    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
     assert trace["participants"]["value"] is True
     assert trace["participants"]["rule"] == "verified quote with a count"
@@ -533,11 +548,11 @@ def write_set(folder, file_name, data):
 def test_a_requirement_set_the_rules_would_misread_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(requirements, "files", FolderOf(tmp_path))
     good = json.loads(SET.text)
-    write_set(tmp_path, "eu-ctr-results", good)
-    assert requirements.load("eu-ctr-results").requirements == SET.requirements
+    write_set(tmp_path, "three-questions", good)
+    assert requirements.load("three-questions").requirements == SET.requirements
     renamed = json.loads(SET.text)
     write_set(tmp_path, "renamed", renamed)
-    with pytest.raises(ValueError, match="renamed.json says its name is 'eu-ctr-results'"):
+    with pytest.raises(ValueError, match="renamed.json says its name is 'three-questions'"):
         requirements.load("renamed")
     any_outcome = json.loads(SET.text)
     any_outcome["name"] = "any-outcome"
@@ -665,7 +680,7 @@ def test_two_different_answers_to_one_question_are_left_to_a_person(conn):
     trial = seed(conn)
     answers = good_but([answer("participants", found=False, kind="other")])
     answers.append(GOOD[0])
-    summary = ev.run(conn, FakeClient(answers), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(answers), [trial], small_settings(), PROMPT)
     trace = rules_trace(conn, summary.run_id)
     assert trace["participants"]["rule"] == "the model doesn't know"
 
@@ -683,7 +698,7 @@ def test_the_files_method_records_every_file_it_sends_as_read(conn):
         versions.append(row[0])
     run_id = start_a_run(conn)
     client = FakeClient(GOOD)
-    ev.check_trial(conn, client, run_id, trial, default_settings({"method": "files"}), PROMPT, SET)
+    ev.check_trial(conn, client, run_id, trial, small_settings({"method": "files"}), PROMPT, SET)
     sent = client.requests[0]["messages"][0]["content"]
     assert len(sent) == 3
     read = conn.execute("SELECT document_versions FROM checks.judgement WHERE run_id = %s", (run_id,)).fetchone()[0]
@@ -720,7 +735,7 @@ def test_cancelled_quote_conflicting_with_a_count_is_undecided():
 def test_scanned_pages_are_not_judged(conn):
     trial = seed(conn, ["", "  ", "\n"])
     client = FakeClient()
-    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert client.requests == []
     assert "no readable page text" in summary.failed[CT]
 
@@ -752,7 +767,7 @@ def test_retrieval_puts_a_results_summary_before_a_protocol_that_repeats_the_end
     unweighted = retrieval.search(conn, pages, "colorectal transit time", 1)
     assert unweighted.ranked[0]["weight"] == 1.0
     assert pages_of(unweighted)[0].kind == "study-report"
-    weighted = retrieval.search(conn, pages, "colorectal transit time", 1, default_settings())
+    weighted = retrieval.search(conn, pages, "colorectal transit time", 1, small_settings())
     assert pages_of(weighted)[0].kind == "results-summary"
     assert [hit["weight"] for hit in weighted.ranked] == [2.0]
 
@@ -772,7 +787,7 @@ def test_pages_with_only_a_header_are_not_read_either(conn):
     # a scanned report whose text layer has only its page headers: its tables were never read
     trial = seed(conn, ["Page 1 of 2\nCONFIDENTIAL", "Page 2 of 2\nCONFIDENTIAL"])
     client = FakeClient()
-    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert client.requests == []
     assert "no readable page text" in summary.failed[CT]
 
@@ -785,19 +800,19 @@ def test_a_note_of_one_sentence_is_asked_about_once_ocr_found_no_picture(conn):
     nobody = [answer("participants", found=False, kind="other"),
               answer("cancelled", quote="The trial ended before any patient was included", page=1),
               answer("endpoint:11", found=False, kind="other"), answer("endpoint:12", found=False, kind="other")]
-    before = ev.run(conn, FakeClient(), [trial], default_settings(), PROMPT)
+    before = ev.run(conn, FakeClient(), [trial], small_settings(), PROMPT)
     assert "no readable page text" in before.failed[CT]
     core.save_page_looks(conn, trial_file(conn, trial), {1: core.PageLook(False)})
-    summary = ev.run(conn, FakeClient(nobody), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(nobody), [trial], small_settings(), PROMPT)
     assert summary.failed == {} and sum(summary.labels.values()) == 1
 
 
 def test_an_answer_cut_off_is_asked_for_once_more_with_twice_the_room(conn):
     trial = seed(conn)
     client = FakeClient(CUT_SHORT, GOOD)
-    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert summary.labels == {"not full": 1}
-    longest = default_settings().max_tokens
+    longest = small_settings().max_tokens
     assert [request["max_tokens"] for request in client.requests] == [longest, 2 * longest]
     assert client.requests[0]["messages"] == client.requests[1]["messages"]
     # both answers are billed and shown
@@ -808,7 +823,7 @@ def test_an_answer_cut_off_is_asked_for_once_more_with_twice_the_room(conn):
 def test_an_answer_cut_off_twice_fails_its_trial(conn):
     trial = seed(conn)
     client = FakeClient(CUT_SHORT, CUT_SHORT)
-    summary = ev.run(conn, client, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert len(client.requests) == 2 and "max_tokens" in summary.failed[CT]
 
 
@@ -819,7 +834,7 @@ NOTHING = [answer("participants", found=False, kind="other"), answer("cancelled"
 def test_blank_pages_beyond_the_setups_allowance_mean_not_found_is_not_not_reported(conn):
     # two blank pages: one of them may hold the result
     trial = seed(conn, pages_with(["", ""]))
-    summary = ev.run(conn, FakeClient(NOTHING), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(NOTHING), [trial], small_settings(), PROMPT)
     assert summary.labels == {"undecided": 1}
 
 
@@ -828,12 +843,12 @@ def test_one_blank_page_within_the_allowance_still_counts_as_reading_the_whole_d
     result: the default setup allows one, so not found is not reported; a setup that allows none leaves
     it to a person."""
     trial = seed(conn, pages_with([""]))
-    summary = ev.run(conn, FakeClient(NOTHING), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(NOTHING), [trial], small_settings(), PROMPT)
     assert summary.labels == {"not full": 1}
     pages = conn.execute("SELECT data FROM checks.step WHERE run_id = %s AND name = 'pages'",
                          (summary.run_id,)).fetchone()[0]
     assert pages["every_page_readable"] is False and pages["read_whole"] is True
-    strict = ev.run(conn, FakeClient(NOTHING), [trial], default_settings({"unreadable_pages_allowed": 0}), PROMPT)
+    strict = ev.run(conn, FakeClient(NOTHING), [trial], small_settings({"unreadable_pages_allowed": 0}), PROMPT)
     assert strict.labels == {"undecided": 1}
 
 
@@ -860,7 +875,7 @@ def test_pages_ocr_finds_no_picture_on_count_as_read_and_a_picture_without_text_
                                 ocr.LOOKS_FOR) == []
     assert core.files_for_ocr(conn, [trial], None, 1000, ocr.LOOKS_FOR) == []
     assert core.pages_to_look_at(conn, sha)[1] == {cover, last}
-    summary = ev.run(conn, FakeClient(NOTHING), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(NOTHING), [trial], small_settings(), PROMPT)
     assert summary.labels == {"not full": 1}
 
 
@@ -868,7 +883,7 @@ def test_a_picture_ocr_could_not_read_still_leaves_the_document_unread(conn):
     trial = seed(conn, pages_with(["", ""]))
     cover, last = len(PAGES) + 1, len(PAGES) + 2
     core.save_page_looks(conn, trial_file(conn, trial), {cover: core.PageLook(True), last: core.PageLook(True)})
-    summary = ev.run(conn, FakeClient(NOTHING), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(NOTHING), [trial], small_settings(), PROMPT)
     assert summary.labels == {"undecided": 1}
 
 
@@ -876,7 +891,7 @@ def test_text_read_from_a_picture_is_what_a_check_reads_and_names_the_trial_to_c
     """The text layer stays as it was extracted (core.page, never changed); checks read the text OCR read
     from a picture instead (core.page_text)."""
     trial = seed(conn, pages_with([""]))
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     assert current_judgement(conn, trial) == (summary.run_id, False)
     sha = trial_file(conn, trial)
     page = len(PAGES) + 1
@@ -901,7 +916,7 @@ def test_pages_too_long_to_send_whole_are_widened_within_a_budget(conn):
     trial = seed(conn, pages_with(APPENDIX))
     narrow = {"whole_pages": 0, "top_k": 1, "max_text_chars": 10, "widen_top_k": 3, "widen_max_chars": 100_000}
     client = FakeClient(NOTHING, GOOD)
-    summary = ev.run(conn, client, [trial], default_settings(narrow), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings(narrow), PROMPT)
     assert len(client.requests) == 2
     widening = conn.execute("SELECT data FROM checks.step WHERE run_id = %s AND name = 'widening'",
                             (summary.run_id,)).fetchone()[0]
@@ -909,10 +924,10 @@ def test_pages_too_long_to_send_whole_are_widened_within_a_budget(conn):
     # participants and endpoint 11 found; endpoint 12 not_analysed, cancelled not found: not the whole document
     assert summary.labels == {"undecided": 1}
     nothing_more = FakeClient(NOTHING, NOTHING)
-    assert ev.run(conn, nothing_more, [trial], default_settings(narrow), PROMPT).labels == {"undecided": 1}
+    assert ev.run(conn, nothing_more, [trial], small_settings(narrow), PROMPT).labels == {"undecided": 1}
     # no room in the budget for a single page: nothing is asked again
     none_fit = FakeClient(NOTHING)
-    ev.run(conn, none_fit, [trial], default_settings({**narrow, "widen_max_chars": 1}), PROMPT)
+    ev.run(conn, none_fit, [trial], small_settings({**narrow, "widen_max_chars": 1}), PROMPT)
     assert len(none_fit.requests) == 1
 
 
@@ -958,7 +973,7 @@ def test_ocr_that_fails_is_recorded_and_no_trial_waits_for_it(conn, monkeypatch)
 def test_negative_in_retrieved_pages_is_asked_again_and_a_failed_widening_is_an_error(conn):
     trial = seed(conn, pages_with(APPENDIX))
     client = FakeClient(GOOD, api_error(anthropic.InternalServerError, "overloaded"))
-    summary = ev.run(conn, client, [trial], default_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
     assert len(client.requests) == 2
     assert summary.failed[CT] == "widening: InternalServerError: overloaded"
 
@@ -967,7 +982,7 @@ def test_an_api_error_is_recorded_for_its_trial_and_the_run_goes_on(conn):
     first = seed(conn)
     second = seed(conn, ct_number=CT_2)
     client = FakeClient(api_error(anthropic.InternalServerError, "overloaded"), GOOD)
-    summary = ev.run(conn, client, [first, second], default_settings(), PROMPT)
+    summary = ev.run(conn, client, [first, second], small_settings(), PROMPT)
     assert summary.failed == {CT: "InternalServerError: overloaded"} and summary.labels == {"not full": 1}
     errors = conn.execute("SELECT trial_id, label, error FROM checks.judgement WHERE run_id = %s ORDER BY trial_id",
                           (summary.run_id,)).fetchall()
@@ -984,7 +999,7 @@ def test_bad_credentials_or_a_bug_stop_the_run(conn):
     for error in stops:
         client = FakeClient(error, GOOD)
         with pytest.raises(type(error)):
-            ev.run(conn, client, [trial], default_settings(), PROMPT)
+            ev.run(conn, client, [trial], small_settings(), PROMPT)
         # the same for every trial: nothing more is sent
         assert len(client.requests) == 1
     runs = conn.execute("SELECT status, error, (SELECT count(*) FROM checks.judgement j WHERE j.run_id = r.id) "
@@ -1002,14 +1017,14 @@ def test_a_trial_whose_evidence_is_not_current_is_refused_before_anything_is_sen
     runs_before = conn.execute("SELECT count(*) FROM checks.run").fetchone()
     client = FakeClient(GOOD)
     with pytest.raises(ev.NotReady) as refused:
-        ev.run(conn, client, [trial], default_settings(), PROMPT)
+        ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert refused.value.reasons == {CT: "ctis: changed since its transfer, transfer it again"}
     assert str(refused.value) == ("not checked, their evidence is not complete: "
                                   f"{CT} (ctis: changed since its transfer, transfer it again)")
     assert client.requests == []
     assert conn.execute("SELECT count(*) FROM checks.run").fetchone() == runs_before
     # chosen by TrialWatch (the refresh, a gold evaluation): left out and said why; with nothing left, no run
-    skipped = ev.run(conn, client, [trial], default_settings(), unready=ev.SKIP)
+    skipped = ev.run(conn, client, [trial], small_settings(), unready=ev.SKIP)
     assert (skipped.run_id, skipped.skipped) == (None, {CT: "ctis: changed since its transfer, transfer it again"})
     assert skipped.summary().startswith("no run: no trial left to check (1 skipped")
     assert client.requests == []
@@ -1021,7 +1036,7 @@ def test_a_run_first_closes_check_runs_whose_process_died(conn):
     dead = start_a_run(conn)
     # its process died: nobody holds the run's lock any more
     core.unlock(conn, core.LOCK_CHECK_RUN, dead)
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     rows = conn.execute("SELECT id, status, error FROM checks.run WHERE id = ANY(%s) ORDER BY id",
                         ([dead, summary.run_id],)).fetchall()
     assert rows == [(dead, "failed", core.ABANDONED), (summary.run_id, "succeeded", None)]
@@ -1121,7 +1136,7 @@ def test_a_refusal_is_an_error_not_an_answer():
 def test_the_trace_keeps_the_exact_request_and_what_retrieval_found(conn):
     trial = seed(conn, pages_with(APPENDIX))
     client = FakeClient(GOOD, [])
-    summary = ev.run(conn, client, [trial], default_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
     calls = steps_named(conn, summary.run_id, "call")
     sent = client.requests[0]
     assert calls[0]["request"]["messages"] == sent["messages"]  # exactly what went to the API
@@ -1151,12 +1166,12 @@ def test_the_check_and_its_prompt_name_no_source_or_regulation():
 
 
 def test_prompts_and_requirement_sets_are_only_the_files_of_their_folders():
-    assert "evidence" in prompt_names() and "eu-ctr-results" in requirements.set_names()
+    assert "evidence" in prompt_names() and "three-questions" in requirements.set_names()
     # a name may come from a form: it is never a path
     for name in ("../prompts/evidence", "evidence.md", "/etc/hosts", ""):
         with pytest.raises(FileNotFoundError):
             load_prompt(name)
-    for name in ("../requirement_sets/eu-ctr-results", "eu-ctr-results.json", ""):
+    for name in ("../requirement_sets/three-questions", "three-questions.json", ""):
         with pytest.raises(FileNotFoundError):
             requirements.load(name)
 
@@ -1175,7 +1190,7 @@ def test_a_requirement_set_is_read_and_checked():
 def test_the_files_method_sends_each_file_whole_and_logs_it_without_its_bytes(conn):
     trial = seed(conn)
     client = FakeClient(GOOD)
-    summary = ev.run(conn, client, [trial], default_settings({"method": "files"}), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings({"method": "files"}), PROMPT)
     sent = client.requests[0]["messages"][0]["content"]
     types = []
     for block in sent:
@@ -1197,7 +1212,7 @@ def test_dont_know_is_asked_again_with_every_page_then_left_to_a_person(conn):
     trial = seed(conn, pages_with(APPENDIX))
     unsure = answer("endpoint:12", found="dont_know", kind="other", note="two tables disagree")
     client = FakeClient(good_but([unsure]), [unsure])
-    summary = ev.run(conn, client, [trial], default_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
+    summary = ev.run(conn, client, [trial], small_settings({"whole_pages": 0, "top_k": 1}), PROMPT)
     # "don't know" in the retrieved pages is asked again with every page, like "not found"
     assert len(client.requests) == 2
     label = conn.execute("SELECT label FROM checks.judgement WHERE run_id = %s", (summary.run_id,)).fetchone()[0]
@@ -1225,14 +1240,14 @@ def judgement_rows(conn, trial):
 
 def test_a_check_again_with_nothing_changed_asks_nothing_and_confirms_its_judgement(conn):
     trial = seed(conn)
-    first = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
+    first = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT, reuse=True)
     assert first.labels == {"not full": 1}
     # every call records the id a batch would give its request, so the same request finds it later
     [custom_id] = conn.execute("SELECT custom_id FROM core.llm_call WHERE check_run_id = %s",
                                (first.run_id,)).fetchone()
     assert len(custom_id) == 64
     again = FakeClient()
-    second = ev.run(conn, again, [trial], default_settings(), PROMPT, reuse=True)
+    second = ev.run(conn, again, [trial], small_settings(), PROMPT, reuse=True)
     assert again.requests == [] and second.confirmed == 1 and second.labels == {}
     assert second.cost_usd == 0 and "unchanged (confirmed) 1" in second.summary()
     assert judgement_rows(conn, trial) == 1
@@ -1249,11 +1264,11 @@ def test_other_rules_judge_the_recorded_answers_again_without_asking_the_model(c
     """A change in how answers are judged (here: not_analysed left out instead of "not reported") gives
     a new judgement from the same answers, at no cost."""
     trial = seed(conn)
-    ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT, reuse=True)
+    ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT, reuse=True)
     other_rules = dataclasses.replace(SET, not_reported_kinds=SET.not_reported_kinds - {"not_analysed"},
                                       left_out_kinds=SET.left_out_kinds | {"not_analysed"})
     again = FakeClient()
-    rejudged = ev.run(conn, again, [trial], default_settings(), PROMPT, requirement_set=other_rules, reuse=True)
+    rejudged = ev.run(conn, again, [trial], small_settings(), PROMPT, requirement_set=other_rules, reuse=True)
     assert again.requests == [] and rejudged.labels == {"full": 1} and rejudged.confirmed == 0
     assert judgement_rows(conn, trial) == 2
 
@@ -1261,9 +1276,9 @@ def test_other_rules_judge_the_recorded_answers_again_without_asking_the_model(c
 def test_without_reuse_a_check_asks_again_and_saves_a_new_judgement(conn):
     """A person's check, or a repeated one measuring how answers vary, asks the model anew."""
     trial = seed(conn)
-    ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     again = FakeClient(GOOD)
-    summary = ev.run(conn, again, [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, again, [trial], small_settings(), PROMPT)
     assert len(again.requests) == 1 and summary.confirmed == 0 and judgement_rows(conn, trial) == 2
 
 
@@ -1271,10 +1286,10 @@ def test_a_failed_call_is_never_reused(conn):
     trial = seed(conn)
     refusing = FakeClient(GOOD)
     refusing.stop_reason = "refusal"
-    failed = ev.run(conn, refusing, [trial], default_settings(), PROMPT, reuse=True)
+    failed = ev.run(conn, refusing, [trial], small_settings(), PROMPT, reuse=True)
     assert failed.failed
     again = FakeClient(GOOD)
-    summary = ev.run(conn, again, [trial], default_settings(), PROMPT, reuse=True)
+    summary = ev.run(conn, again, [trial], small_settings(), PROMPT, reuse=True)
     assert len(again.requests) == 1 and summary.labels == {"not full": 1}
 
 
@@ -1282,6 +1297,6 @@ def test_a_run_records_the_code_that_judged(conn):
     from trialwatch import fingerprint
 
     trial = seed(conn)
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     code = conn.execute("SELECT params->>'code' FROM checks.run WHERE id = %s", (summary.run_id,)).fetchone()[0]
     assert code == fingerprint.code() and len(code) == 64

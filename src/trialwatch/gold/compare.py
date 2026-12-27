@@ -1,6 +1,7 @@
 """Scores one check run against a gold dataset (ADR-001, ADR-003): the run's judgements next to the
 dataset's expected answers, part by part and per trial. Works for any dataset whose items name
-trials by identifier and whose labels answer the run's requirement set.
+trials by identifier and whose reading (gold/readings/) reads the run's requirement set: it says what the
+dataset's reviewers would have called our judgement.
 
 An item counts when it has an expected label and the run judged its trial without an error. It is set
 aside when the run read a document version posted on or after the day the dataset's reviewers read
@@ -9,8 +10,8 @@ disagreement would say nothing about the check. The costliest error is ours "not
 is "full": a false accusation. It is "clear" when every reviewer's own reading of the item also
 cleared the trial, and "contested" when at least one reviewer read it as we did.
 
-For the items it disagrees on or leaves open, the score keeps every question's answer and rule, so a
-report shows why without opening the database.
+For the items it disagrees on or leaves open, the score keeps the answer and rule of every question their
+answers follow from, so a report shows why without opening the database.
 """
 
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from trialwatch.llm import dollars
 from trialwatch.db import checks as checks_db
 from trialwatch.db import costs as costs_db
 from trialwatch.db import core
-from trialwatch.gold import datasets
+from trialwatch.gold import datasets, readings
 from trialwatch.gold.datasets import Dataset
 
 
@@ -61,7 +62,7 @@ class Scored:
     parts_open: dict[str, int] = field(default_factory=dict)
     # (ours, theirs) -> items, ours being full, not full or undecided (left to a person)
     labels: dict[tuple[str, str], int] = field(default_factory=dict)
-    # the requirement set's labels, which say what each one means (checks/requirements.py)
+    # the reading's labels, which say what each one means (checks/requirements.py)
     label_rules: tuple[requirements.LabelRule, ...] = ()
     false_accusations: list[str] = field(default_factory=list)
     # of them: at least one reviewer read the item as an accusation too
@@ -75,7 +76,7 @@ class Scored:
     item_labels: dict[str, str] = field(default_factory=dict)
     # item key -> the gold label, for every compared item
     expected_labels: dict[str, str] = field(default_factory=dict)
-    # item key -> each question's answer and rule, for the items ours disagrees on or leaves open
+    # item key -> the answer and rule of each question the reading follows, for the items ours disagrees on or leaves open
     details: dict[str, list[checks_db.AnswerDetail]] = field(default_factory=dict)
     disagreements: list[Disagreement] = field(default_factory=list)
     input_tokens: int = 0
@@ -116,17 +117,17 @@ def trial_of_item(conn: psycopg.Connection, item: datasets.Item) -> int | None:
 
 
 def compare_run(conn: psycopg.Connection, run_id: int, dataset: Dataset) -> Scored:
-    """Score run `run_id` against `dataset`; ValueError when the run is unknown or answered another
-    requirement set than the dataset's labels."""
+    """Score run `run_id` against `dataset`; ValueError when the run is unknown or judged against another
+    requirement set than the dataset's reading reads."""
     run = checks_db.run_config(conn, run_id)
     if run is None:
         raise ValueError(f"no check run {run_id}")
-    if run.requirements != dataset.requirements:
-        raise ValueError(f"run {run_id} judged against {run.requirements}, but {dataset.ref} answers "
-                         f"{dataset.requirements}")
-    requirement_set = requirements.load(dataset.requirements)
+    reading = readings.load(dataset.requirements)
+    if run.requirements != reading.requirements:
+        raise ValueError(f"run {run_id} judged against {run.requirements}, but {dataset.ref} is compared with "
+                         f"judgements against {reading.requirements}")
     scored = Scored(dataset=dataset.ref, run_id=run_id, model=run.model, effort=run.effort, prompt=run.prompt,
-                    requirements=run.requirements, label_rules=requirement_set.labels)
+                    requirements=run.requirements, label_rules=reading.labels)
     for part in dataset.parts:
         scored.parts[part] = [0, 0]
         scored.parts_open[part] = 0
@@ -157,7 +158,8 @@ def compare_run(conn: psycopg.Connection, run_id: int, dataset: Dataset) -> Scor
             scored.set_aside.append(item.key)
             continue
         scored.compared += 1
-        comparison = datasets.compare(item, dataset.parts, judgement.parts, judgement.label, scored.label_rules)
+        ours = readings.read(reading, judgement.label, judgement.trace)
+        comparison = datasets.compare(item, dataset.parts, ours.parts, ours.label, scored.label_rules)
         for part, outcome in comparison.parts.items():
             if outcome == datasets.AGREE:
                 scored.parts[part][0] += 1
@@ -166,16 +168,16 @@ def compare_run(conn: psycopg.Connection, run_id: int, dataset: Dataset) -> Scor
                 scored.parts[part][0] += 1
             elif outcome == datasets.OURS_OPEN:
                 scored.parts_open[part] += 1
-        scored.item_labels[item.key] = judgement.label
+        scored.item_labels[item.key] = ours.label
         scored.expected_labels[item.key] = item.expected_label
-        reviewers = reviewer_labels(requirement_set, item)
-        ours_means = requirements.meaning_of(scored.label_rules, judgement.label)
+        reviewers = reviewer_labels(reading, item)
+        ours_means = requirements.meaning_of(scored.label_rules, ours.label)
         if ours_means == "open":
             scored.undecided.append(item.key)
             to_explain[item.key] = trial_id
-        elif judgement.label == item.expected_label or judgement.label in reviewers:
+        elif ours.label == item.expected_label or ours.label in reviewers:
             scored.agrees_with_a_reviewer += 1
-        pair = (judgement.label, item.expected_label)
+        pair = (ours.label, item.expected_label)
         if pair not in scored.labels:
             scored.labels[pair] = 0
         scored.labels[pair] += 1
@@ -188,38 +190,40 @@ def compare_run(conn: psycopg.Connection, run_id: int, dataset: Dataset) -> Scor
                     tier = "contested"
             if tier == "contested":
                 scored.contested_accusations.append(item.key)
-        ours_clears = requirements.meaning_of(scored.label_rules, judgement.label) == "clears"
+        ours_clears = requirements.meaning_of(scored.label_rules, ours.label) == "clears"
         if ours_clears and requirements.meaning_of(scored.label_rules, item.expected_label) != "clears":
             scored.missed.append(item.key)
         if comparison.label == datasets.DISAGREE:
-            scored.disagreements.append(Disagreement(item.key, judgement.label, item.expected_label, judgement.parts,
+            scored.disagreements.append(Disagreement(item.key, ours.label, item.expected_label, ours.parts,
                                                      item.expected_parts, item.comment, tier))
             to_explain[item.key] = trial_id
     if to_explain:
         by_trial: dict[int, list[checks_db.AnswerDetail]] = {}
         for detail in checks_db.answer_details(conn, run_id):
+            if not readings.follows_from(reading, detail.key):
+                continue
             by_trial.setdefault(detail.trial_id, []).append(detail)
         for key, trial_id in to_explain.items():
             scored.details[key] = by_trial.get(trial_id, [])
     return scored
 
 
-def reviewer_labels(requirement_set: requirements.RequirementSet, item: datasets.Item) -> list[str]:
-    """The label each of the item's reviewers' own reading of the parts gives, under the set's rules."""
+def reviewer_labels(reading: readings.Reading, item: datasets.Item) -> list[str]:
+    """The label each of the item's reviewers' own answers to the parts give, under the reading's rules."""
     labels = []
     for review in item.reviews:
-        labels.append(requirements.label_for(requirement_set, review.parts))
+        labels.append(requirements.label_for(reading.labels, review.parts))
     return labels
 
 
 def dataset_for_run(conn: psycopg.Connection, run_id: int) -> str | None:
-    """The newest dataset version whose labels answer the run's requirement set, if any."""
+    """The newest dataset version whose reading reads the run's requirement set, if any."""
     run = checks_db.run_config(conn, run_id)
     if run is None:
         return None
     chosen = None
     for ref in datasets.dataset_refs():
-        if datasets.load(ref).requirements == run.requirements:
+        if readings.load(datasets.load(ref).requirements).requirements == run.requirements:
             chosen = ref
     return chosen
 

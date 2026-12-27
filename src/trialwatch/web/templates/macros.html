@@ -1,21 +1,45 @@
+{# What people who checked trials by hand call a trial, and what the earlier check called it #}
 {% macro label(value) -%}
   {%- if value is none -%}<span class="badge none">—</span>
-  {%- elif value in ("full", "complete") -%}<span class="badge full">{{ value }}</span>
-  {%- elif value in ("not full", "incomplete") -%}<span class="badge not-full">{{ value }}</span>
+  {%- elif value == "full" -%}<span class="badge full">full</span>
+  {%- elif value == "not full" -%}<span class="badge not-full">not full</span>
   {%- elif value == "undecided" -%}<span class="badge undecided">undecided</span>
-  {%- elif value == "nobody took part" -%}<span class="badge none">{{ value }}</span>
   {%- else -%}<span class="badge error">{{ value }}</span>
   {%- endif -%}
+{%- endmacro %}
+
+{# How much of the 24 items a trial's summary of results reports. `row`: a trial with the label and the parts of
+   its check #}
+{% macro percentage(row) -%}
+  {%- if row.label is none -%}—
+  {%- elif row.label == "nobody took part" -%}nobody took part
+  {%- elif items_reported(row.parts).share is none -%}not settled
+  {%- else -%}{{ "%.0f" | format(items_reported(row.parts).share) }}%
+  {%- endif -%}
+{%- endmacro %}
+
+{# The same as a cell of a table, with the items not settled; with a call block, its flags stand below #}
+{% macro items_share(row) -%}
+  {%- set shown = percentage(row) -%}
+<td class="num" data-label="Items reported" data-sort="{{ shown if "%" in shown else "" }}">{% if "%" in shown %}<b>{{ shown }}</b>{% else %}<span class="small muted">{{ shown }}</span>{% endif %}
+  {%- if "%" in shown and items_reported(row.parts).undecided %}<br><span class="small muted">{{ items_reported(row.parts).undecided }} not settled</span>{% endif -%}
+  {%- if caller %}{{ caller() }}{% endif -%}
+</td>
 {%- endmacro %}
 
 {# What an item of Annex IV, or one question of it, came to (checks/requirements.py ITEM_ANSWERS) #}
 {% macro item_answer(value) -%}
   {%- if value == "reported" -%}<span class="badge full">reported</span>
   {%- elif value in ("missing", "partly reported") -%}<span class="badge not-full">{{ value }}</span>
-  {%- elif value == "undecided" -%}<span class="badge undecided">undecided</span>
+  {%- elif value == "undecided" -%}<span class="badge undecided">not settled</span>
   {%- elif value == "not applicable" -%}<span class="badge none">doesn't apply</span>
   {%- else -%}<span class="badge none">—</span>
   {%- endif -%}
+{%- endmacro %}
+
+{# A judgement's requirement set: linked while it is the one checks use (`current`); an earlier check's is only named #}
+{% macro requirement_link(name, current) -%}
+  {%- if name == current -%}<a href="/requirements?show={{ name }}#{{ name }}">{{ name }}</a>{%- else -%}{{ name }} (an earlier check){%- endif -%}
 {%- endmacro %}
 
 {% macro part(value) -%}

@@ -107,6 +107,19 @@ COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
 
 
 --
+-- Name: items_reported(jsonb); Type: FUNCTION; Schema: checks; Owner: -
+--
+
+CREATE FUNCTION checks.items_reported(parts jsonb) RETURNS real
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT (100.0 * count(*) FILTER (WHERE part.answer = 'reported')
+            / nullif(count(*) FILTER (WHERE part.answer IN ('reported', 'partly reported', 'missing')), 0))::real
+      FROM jsonb_each_text(parts) AS part(code, answer)
+$$;
+
+
+--
 -- Name: judgement_latest_on_finish(); Type: FUNCTION; Schema: checks; Owner: -
 --
 
@@ -839,7 +852,8 @@ CREATE TABLE core.trial (
 CREATE MATERIALIZED VIEW checks.reported_trial AS
  SELECT jc.trial_id,
     jc.requirements,
-    jc.label
+    jc.label,
+    checks.items_reported(jc.parts) AS items_reported
    FROM (core.trial t
      JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
   WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
@@ -898,16 +912,21 @@ COMMENT ON COLUMN core.trial_location.latitude IS 'where the site is, when the s
 --
 
 CREATE MATERIALIZED VIEW checks.reported_trial_country AS
- SELECT jc.trial_id,
-    jc.requirements,
-    jc.label,
+ SELECT rt.trial_id,
+    rt.requirements,
+    rt.label,
+    rt.items_reported,
     lower(l.country) AS key,
     min(l.country) AS country
-   FROM ((core.trial t
-     JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
-     JOIN core.trial_location l ON ((l.trial_id = t.id)))
-  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
-  GROUP BY jc.trial_id, jc.requirements, jc.label, (lower(l.country))
+   FROM (( SELECT jc.trial_id,
+            jc.requirements,
+            jc.label,
+            checks.items_reported(jc.parts) AS items_reported
+           FROM (core.trial t
+             JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
+          WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))) rt
+     JOIN core.trial_location l ON ((l.trial_id = rt.trial_id)))
+  GROUP BY rt.trial_id, rt.requirements, rt.label, rt.items_reported, (lower(l.country))
   WITH NO DATA;
 
 
@@ -958,6 +977,7 @@ CREATE MATERIALIZED VIEW checks.reported_trial_sponsor AS
  SELECT jc.trial_id,
     jc.requirements,
     jc.label,
+    checks.items_reported(jc.parts) AS items_reported,
     s.organisation_id
    FROM (((core.trial t
      JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
@@ -4546,4 +4566,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261129110000'),
     ('20261129120000'),
     ('20261129130000'),
-    ('20261208120000');
+    ('20261208120000'),
+    ('20261227110000');

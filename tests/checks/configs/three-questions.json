@@ -4,7 +4,7 @@
   "effort": "high",
   "method": "text",
   "prompt": "evidence",
-  "requirements": "eu-ctr-results",
+  "requirements": "three-questions",
   "max_tokens": 16000,
   "fallbacks": true,
   "whole_pages": 15,

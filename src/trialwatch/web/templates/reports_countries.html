@@ -3,20 +3,20 @@
 {% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, RESULT_LEGEND %}
 {% block title %}Reports by country · TrialWatch{% endblock %}
 {% block content %}
-{{ page_header("Reports", "How completely trials report their results, by country and by sponsor.") }}
+{{ page_header("Reports", "How much of what EU law asks for trials report, by country and by sponsor.") }}
 {{ report_tabs("/reports/countries") }}
 {{ summary(total) }}
 
 <section class="panel world-panel">
   <div class="row end">
-    <h2 class="panel-title">Reported fully, by country</h2>
+    <h2 class="panel-title">Items reported, by country</h2>
     {% call filter_bar("/reports/countries", button="Open report") %}
       {{ filter_select("country", rows | map(attribute="name") | sort | list, "", any="Choose a country", label="Country") }}
     {% endcall %}
   </div>
-  <p class="small muted">Darker green: a larger share of the trials running there reported fully. Point at a country for its
-    numbers, click it for its report. Grey: no checked trial runs there.</p>
-  <div id="world-map" class="world-map" aria-label="World map of the share of checked trials reported fully, by country"></div>
+  <p class="small muted">Darker green: the trials running there report more of the 24 items that EU law asks for; the lightest is 50% or
+    less. Point at a country for its numbers, click it for its report. Grey: no checked trial to count there.</p>
+  <div id="world-map" class="world-map" aria-label="World map of the average share of items reported, by country"></div>
   {% if unmapped %}<p class="small muted">Not on the map (the map does not know these names): {{ unmapped | join(", ") }}.</p>{% endif %}
 </section>
 <script type="application/json" id="world-map-data">{{ values | tojson }}</script>

@@ -179,8 +179,22 @@ def load(name: str) -> RequirementSet:
     kinds = []
     for kind in data["document_kinds"]:
         kinds.append(kind)
+    return RequirementSet(
+        name=data["name"], title=data["title"], description=data["description"], document_kinds=tuple(kinds),
+        not_reported_kinds=frozenset(data["not_reported_kinds"]),
+        left_out_kinds=frozenset(data.get("left_out_kinds", [])),
+        reported_kinds=frozenset(data.get("reported_kinds", [])),
+        requirements=tuple(requirements),
+        parts=data["parts"], inferences=tuple(inferences), labels=labels_from(data["labels"]),
+        item_answers=data.get("item_answers", False), text=text,
+        sha256=hashlib.sha256(text.encode()).digest(),
+    )
+
+
+def labels_from(entries: list[dict]) -> tuple[LabelRule, ...]:
+    """The labels of a file (a requirement set's, or a gold reading's: gold/readings/), in their order."""
     labels = []
-    for entry in data["labels"]:
+    for entry in entries:
         when = None
         condition = {}
         if "when_any" in entry:
@@ -194,16 +208,7 @@ def load(name: str) -> RequirementSet:
         labels.append(LabelRule(name=entry["name"], means=entry["means"], when=when,
                                 true=tuple(condition.get("true", [])), false=tuple(condition.get("false", [])),
                                 count_of=entry.get("when_zero")))
-    return RequirementSet(
-        name=data["name"], title=data["title"], description=data["description"], document_kinds=tuple(kinds),
-        not_reported_kinds=frozenset(data["not_reported_kinds"]),
-        left_out_kinds=frozenset(data.get("left_out_kinds", [])),
-        reported_kinds=frozenset(data.get("reported_kinds", [])),
-        requirements=tuple(requirements),
-        parts=data["parts"], inferences=tuple(inferences), labels=tuple(labels),
-        item_answers=data.get("item_answers", False), text=text,
-        sha256=hashlib.sha256(text.encode()).digest(),
-    )
+    return tuple(labels)
 
 
 def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
@@ -217,7 +222,11 @@ def _check_set(name: str, data: dict, requirements: list[Requirement]) -> None:
         combine = settings.get("combine", "all")
         if combine != "all":
             raise ValueError(f"{name}: part {part!r} combines its questions by {combine!r}; only 'all' is supported")
-    _check_labels(name, data)
+    counts = []
+    for requirement in requirements:
+        if requirement.rule == "count_stated":
+            counts.append(requirement.key)
+    check_labels(name, data.get("labels", []), list(data["parts"]), counts)
     meanings = {"reported_kinds": "reported", "not_reported_kinds": "not reported", "left_out_kinds": "left out"}
     for field_name in meanings:
         for kind in data.get(field_name, []):
@@ -313,7 +322,7 @@ MONTHS = ("jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|janvier|février|mars
 # Numbers in a quote that are not counts of people: dates, years, ages, doses and numbered labels
 NOT_A_COUNT = (
     re.compile(r"\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b"),
-    re.compile(rf"\b\d{{1,2}}\.?\s+(?:{MONTHS})\w*\.?\s+\d{{2,4}}\b", re.IGNORECASE),
+    re.compile(rf"\b\d{{1,2}}(?:\.?\s+|-)(?:{MONTHS})\w*(?:\.?\s+|-)\d{{2,4}}\b", re.IGNORECASE),
     re.compile(rf"\b(?:{MONTHS})\w*\.?\s+\d{{1,2}},?\s+\d{{4}}\b", re.IGNORECASE),
     # a year, unless it is followed by the people it counts ("2014 patients")
     re.compile(r"\b(?:19|20)\d{2}\b(?!\s*(?:participants|patients|subjects|persons|people|volunteers|children|"
@@ -382,6 +391,42 @@ NUMBER_WORD = re.compile(rf"(?<!\bno\s)\b(?:({'|'.join(TENS)})[-\s]({'|'.join(UN
                          rf"{PEOPLE}\b)", re.IGNORECASE)
 
 
+# How a summary says in words that nobody took part. Each pattern names the trial's people, or the trial, and
+# what did not happen, so "no patients withdrew" is none of them; and nothing after it may narrow it down to a
+# country, a phase or some of the people ("the study was not initiated in Poland")
+_TOOK_PART = (r"(?:enrol(?:l)?ed|included|recruited|randomi[sz]ed|screened|treated|dosed|exposed|analy[sz]ed|"
+              r"entered|started|participated)")
+_TOOK_PART_LIST = rf"{_TOOK_PART}(?:\s*(?:/|,|\bor\b|\band\b)\s*{_TOOK_PART})*"
+_ENDED = r"(?:terminated|terminat(?:ed|ion)\)|ended|stopped|closed|cancell?ed|withdrawn|discontinued|halted)"
+_WHOLE_TRIAL = (r"\b(?:\s+(?:in|into|to|on|under)\s+(?:the|this|our)\s+(?:clinical\s+)?(?:trial|study)(?:\s+protocol)?)?"
+                r"(?=\s*(?:$|[.,;:)–—-]|nor\b|and\s+(?:no|therefore|thus)\b|because\b|due\s+to\b|"
+                r"as\s+(?:the|a|no|it|there)\b|(?:before|prior\s+to)\s+(?:the\s+)?(?:end|termination|closure)\b))")
+NOBODY_TOOK_PART = (
+    # "No participants were enrolled", "no participants were screened or enrolled"
+    re.compile(rf"\bno\s+{PEOPLE}\s+(?:was|were|has\s+been|have\s+been|had\s+been|could\s+be)\s+"
+               rf"(?:ever\s+|yet\s+|actually\s+)?{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "No patients included/analysed."; not "no patients included in the study died"
+    re.compile(rf"\bno\s+{PEOPLE}\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "nobody was enrolled", "none were included"
+    re.compile(rf"\b(?:nobody|no[\s-]one|none)\s+(?:was|were)\s+{_TOOK_PART_LIST}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "the study did not enroll any patients"
+    re.compile(rf"\bnot\s+(?:enrol(?:l)?|include|recruit|randomi[sz]e|treat)(?:e?d)?\s+(?:any|a\s+single)\s+"
+               rf"{PEOPLE}{_WHOLE_TRIAL}", re.IGNORECASE),
+    # "terminated prior to any patients being enrolled", "ended (early termination) before any inclusion"
+    re.compile(rf"\b{_ENDED}[^.;]{{0,60}}\b(?:before|prior\s+to)\s+(?:the\s+)?(?:any|first)\s+"
+               rf"(?:{PEOPLE}\s+(?:was|were|being|had\s+been|could\s+be)\s+{_TOOK_PART_LIST}|"
+               rf"(?:inclusions?|enrol(?:l)?ments?|recruitment)(?:\s+(?:has|had|have)\s+been\s+\w+)?){_WHOLE_TRIAL}",
+               re.IGNORECASE),
+    # "the trial could never be started", "the study was never started"; not "Part 2 of the study was not initiated"
+    re.compile(r"(?:^|(?<!of )\b(?:the|this|our)\s+)(?:clinical\s+)?(?:trial|study)\s+"
+               r"(?:could\s+never\s+be|was\s+never|has\s+never\s+been|never|did\s+not|was\s+not)\s+"
+               rf"(?:start(?:ed)?|initiated|begun|begin){_WHOLE_TRIAL}", re.IGNORECASE),
+    # "was cancelled before it started"
+    re.compile(rf"\b{_ENDED}\s+before\s+(?:it|the\s+(?:trial|study))\s+(?:was\s+|had\s+|even\s+)?"
+               rf"(?:started|began|initiated){_WHOLE_TRIAL}", re.IGNORECASE),
+)
+
+
 def _number_of(word: str) -> int:
     index = NUMBER_WORDS.index(word.lower())
     if index <= 20:
@@ -445,10 +490,17 @@ def numbers_next_to_people(quote: str, around: str) -> list[int]:
     return numbers
 
 
+def says_nobody_took_part(quote: str) -> bool:
+    return any(pattern.search(quote) for pattern in NOBODY_TOOK_PART)
+
+
 def counts_of_people(item: Any) -> list[int]:
-    """The counts of people a verified quote states: by itself, or as a number with the people around it on
-    the page, when the model gave it as a number (kind numeric_result)."""
+    """The counts of people a verified quote states: by itself, zero when it says in words that nobody took
+    part, or as a number with the people around it on the page, when the model gave it as a number (kind
+    numeric_result)."""
     numbers = participant_numbers(item.quote)
+    if not numbers and says_nobody_took_part(item.quote):
+        return [0]
     if not numbers and item.kind == "numeric_result":
         numbers = numbers_next_to_people(item.quote, item.around)
     return numbers
@@ -570,16 +622,12 @@ def _item_answer(answers: list[str], optional: bool) -> str:
     return REPORTED
 
 
-def _check_labels(name: str, data: dict) -> None:
-    """ValueError unless the labels are ordered conditions on known parts, each with a meaning, names
-    once, and a last label with no condition (so every judgement gets one)."""
-    labels = data.get("labels", [])
+def check_labels(name: str, labels: list[dict], parts: list[str], counts: list[str]) -> None:
+    """ValueError unless a file's labels are ordered conditions on its parts, each with a meaning, names
+    once, and a last label with no condition (so every judgement gets one); `counts`: the requirements that ask
+    for a count of people."""
     if not labels:
         raise ValueError(f"{name}: no labels")
-    counts = []
-    for requirement in data["requirements"]:
-        if requirement["rule"] == "count_stated":
-            counts.append(requirement["key"])
     names = []
     for position, entry in enumerate(labels, start=1):
         if entry.get("means") not in LABEL_MEANINGS:
@@ -602,7 +650,7 @@ def _check_labels(name: str, data: dict) -> None:
         for key in conditions:
             for value in ("true", "false"):
                 for part in entry[key].get(value, []):
-                    if part not in data["parts"]:
+                    if part not in parts:
                         raise ValueError(f"{name}: label {entry['name']!r} names an unknown part {part!r}")
 
 
@@ -629,22 +677,37 @@ def _all_hold(parts: dict[str, bool | None], rule: LabelRule) -> bool:
 
 
 def _stated_as_zero(questions: list[Question], evidence: dict[str, Any]) -> list[str]:
-    """The questions for a count of people whose verified quote states zero and no other count."""
+    """The questions for a count of people whose verified quote states zero and no other count. Zero in words
+    ("In Part 2 no participants were enrolled") may be about a part of the trial, so it needs that no other
+    verified quote counts people who took part."""
     found = []
     for question in questions:
         item = evidence.get(question.key)
         if question.rule != "count_stated" or item is None or not item.found or not item.verified:
             continue
         counts = counts_of_people(item)
-        if counts and max(counts) == 0:
+        if not counts or max(counts) > 0:
+            continue
+        if participant_numbers(item.quote) or not _people_took_part(questions, evidence):
             found.append(question.key)
     return found
 
 
-def label_for(requirement_set: RequirementSet, parts: dict[str, bool | None], zero_counts: Sequence[str] = ()) -> str:
-    """The first of the set's labels whose condition holds (the last one has none): on the parts, or on the
+def _people_took_part(questions: list[Question], evidence: dict[str, Any]) -> bool:
+    """Whether a verified quote counts people above zero, other than people who were screened."""
+    for question in questions:
+        item = evidence.get(question.key)
+        if item is None or not item.found or not item.verified or "screen" in item.quote.lower():
+            continue
+        if question.rule in ("count_stated", "numeric_result") and max(counts_of_people(item), default=0) > 0:
+            return True
+    return False
+
+
+def label_for(labels: Sequence[LabelRule], parts: dict[str, bool | None], zero_counts: Sequence[str] = ()) -> str:
+    """The first of the labels whose condition holds (the last one has none): on the parts, or on the
     questions whose count of people is zero (`zero_counts`)."""
-    for rule in requirement_set.labels:
+    for rule in labels:
         if rule.when is None:
             return rule.name
         if rule.when == "any" and _any_holds(parts, rule):
@@ -653,7 +716,7 @@ def label_for(requirement_set: RequirementSet, parts: dict[str, bool | None], ze
             return rule.name
         if rule.when == "zero" and rule.count_of in zero_counts:
             return rule.name
-    raise ValueError(f"{requirement_set.name}: no label applies (its last label must have no condition)")
+    raise ValueError("no label applies: the last label must have no condition")
 
 
 def judge(requirement_set: RequirementSet, questions: list[Question], evidence: dict[str, Any]
@@ -697,7 +760,7 @@ def judge(requirement_set: RequirementSet, questions: list[Question], evidence: 
     for inference in requirement_set.inferences:
         if inference["type"] == "nobody_enrolled_contradicted_by_count":
             _nobody_enrolled_contradicted(inference, parts, evidence, trace, questions)
-    label = label_for(requirement_set, parts, _stated_as_zero(questions, evidence))
+    label = label_for(requirement_set.labels, parts, _stated_as_zero(questions, evidence))
     if requirement_set.item_answers:
         item_answers = {}
         for part, settings in requirement_set.parts.items():

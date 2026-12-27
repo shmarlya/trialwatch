@@ -10,15 +10,15 @@ from fastapi.responses import HTMLResponse
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import items as items_db
+from trialwatch.db import overview
+from trialwatch.db import reports as reports_db
 from trialwatch.geo import countries
-from trialwatch.web.deps import TEMPLATES, items_requirements
+from trialwatch.web.deps import TEMPLATES, default_settings
 
 router = APIRouter()
 TRIALS_PER_PAGE = 100
 # A page further than any list goes (an address someone typed): its offset must still fit the database
 LAST_PAGE = 10_000
-# The results the trials can be filtered by
-LABELS = ("complete", "incomplete", "undecided", items_db.NOBODY)
 
 
 @dataclass(frozen=True)
@@ -30,9 +30,10 @@ class TrialLine:
     partly: list[str]
 
 
-def under_eu_law(rows: list[items_db.ItemTotals]) -> list[items_db.ItemTotals]:
-    """The countries whose regulators apply Annex IV: those of the EU and the EEA. Trials have sites elsewhere too."""
-    return [row for row in rows if countries.iso2_of(row.name) is not None]
+def under_eu_law(rows: list[overview.ReportedRow]) -> list[str]:
+    """The countries whose regulators apply Annex IV, by name: those of the EU and the EEA. Trials have sites
+    elsewhere too."""
+    return sorted(row.name for row in rows if countries.iso2_of(row.name) is not None)
 
 
 def codes_with(parts: dict, answer: str) -> list[str]:
@@ -43,7 +44,7 @@ def codes_with(parts: dict, answer: str) -> list[str]:
 def lines_of(trials: list[items_db.ItemTrial]) -> list[TrialLine]:
     lines = []
     for trial in trials:
-        if trial.label == items_db.NOBODY:
+        if trial.label == overview.NOBODY:
             # nothing is held against a trial that could report nothing
             lines.append(TrialLine(trial, [], []))
             continue
@@ -61,43 +62,38 @@ def most_lacking_first(counts: items_db.ItemCounts) -> float:
 
 
 @router.get("/reports/items", response_class=HTMLResponse)
-def items_report(request: Request, country: str = "", result: str = "", item: str = "", page: int = 1) -> HTMLResponse:
-    requirements = items_requirements()
+def items_report(request: Request, country: str = "", item: str = "", page: int = 1) -> HTMLResponse:
+    requirements = default_settings().requirements
     titles = {}
     for code, part in requirement_sets.load(requirements).parts.items():
         titles[code] = part["title"]
     with db.connect_system() as conn:
-        in_countries = under_eu_law(items_db.by_country(conn, requirements))
+        country_names = under_eu_law(overview.reported_by_country(conn, requirements))
         # filters someone typed that name nothing here are not applied
         chosen_country = None
-        for row in in_countries:
-            if row.name.lower() == country.lower():
-                chosen_country = row.name
-        chosen_result = result if result in LABELS else None
+        for name in country_names:
+            if name.lower() == country.lower():
+                chosen_country = name
         chosen_item = item if item in titles else None
-        count = items_db.trial_count(conn, requirements, chosen_country, chosen_result, chosen_item)
+        count = items_db.trial_count(conn, requirements, chosen_country, chosen_item)
         page = min(max(page, 1), LAST_PAGE)
         trials = items_db.trials(
             conn,
             requirements,
             chosen_country,
-            chosen_result,
             chosen_item,
             offset=(page - 1) * TRIALS_PER_PAGE,
             limit=TRIALS_PER_PAGE,
         )
-        total = items_db.totals(conn, requirements, chosen_country)
+        total = reports_db.totals(conn, requirements, country=chosen_country)
         counts = items_db.item_counts(conn, requirements, chosen_country)
     item_options = [(code, f"lacking {code}: {title}") for code, title in titles.items()]
     context = {
         "total": total,
         "counts": sorted(counts, key=most_lacking_first),
         "titles": titles,
-        "countries": in_countries,
-        "country_names": sorted(row.name for row in in_countries),
+        "country_names": country_names,
         "country": chosen_country,
-        "result": chosen_result,
-        "results": LABELS,
         "item": chosen_item,
         "item_options": item_options,
         "lines": lines_of(trials),

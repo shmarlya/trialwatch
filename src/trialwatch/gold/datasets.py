@@ -2,7 +2,7 @@
 files in git, never in the working database.
 
 Every dataset version is a folder data/gold/<name>/<version>/ with two files:
-- dataset.json: what the dataset is (title, citation), which requirement set its labels answer,
+- dataset.json: what the dataset is (title, citation), which reading (gold/readings/) its answers go by,
   its parts and labels, which documents its reviewers read (the evidence scope), and the input
   files it was built from with their sha256;
 - items.jsonl: one item per line, one trial each: its identifiers (any scheme), the expected parts
@@ -69,7 +69,7 @@ class Dataset:
     description: str
     citation: str | None
     url: str | None
-    # The requirement set whose parts and label the items' expected answers use
+    # The reading (gold/readings/) whose parts and labels the items' expected answers use
     requirements: str
     parts: list[str]
     labels: list[str]
@@ -260,7 +260,7 @@ def reviewers_disagreed(item: Item) -> bool:
 
 AGREE = "agree"
 DISAGREE = "disagree"
-# Ours is unsettled (None, or a label the requirement set says is open, e.g. "undecided": left to a
+# Ours is unsettled (None, or a label the reading says is open, e.g. "undecided": left to a
 # person): not counted either way
 OURS_OPEN = "ours open"
 # The dataset has no answer: nothing to compare with
@@ -278,9 +278,9 @@ class Comparison:
 
 def compare(item: Item, parts: list[str], our_parts: dict, our_label: str | None,
             labels: tuple[LabelRule, ...]) -> Comparison:
-    """Our judgement (one check's parts and label) next to the item's expected answers. `labels` are the
-    requirement set's (checks/requirements.py): they say which label is an accusation, which clears a
-    trial and which leaves it open."""
+    """Our judgement, as the dataset's reading gives it (parts and label), next to the item's expected answers.
+    `labels` are the reading's (gold/readings/): they say which label is an accusation, which clears a trial and
+    which leaves it open."""
     outcome_by_part = {}
     for part in parts:
         outcome_by_part[part] = _outcome(item.expected_parts.get(part), our_parts.get(part), False)

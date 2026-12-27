@@ -1,4 +1,4 @@
-"""Queries behind the public reports (web/reports.py): checked trials by result, per country and per primary
+"""Queries behind the public reports (web/reports.py): the checked trials and what they report, per country and per primary
 sponsor, and sponsors within a country. Every count is of each trial's current published judgement, withdrawn
 ones left out, as on the checked trials page's charts (overview.reported_by_country)."""
 
@@ -10,47 +10,22 @@ from psycopg import pq
 from psycopg.rows import class_row
 
 from trialwatch.db.core import LOCK_REPORTS, lock_key
-from trialwatch.db.overview import _RESULT_COUNTS, like_text
+from trialwatch.db.overview import _RESULT_COUNTS, ReportedRow, like_text
 
 
 @dataclass(frozen=True)
-class SponsorReportRow:
-    """A primary sponsor's checked trials by result (in one country, or everywhere)."""
+class SponsorReportRow(ReportedRow):
+    """A primary sponsor's checked trials and what they report (in one country, or everywhere)."""
 
     id: int
-    name: str
     country: str | None
-    full: int
-    not_full: int
-    undecided: int
-    total: int
     # the countries its checked trials run in
     countries: int
 
-    @property
-    def reported(self) -> float:
-        """The share of its checked trials that posted full results, 0 to 100."""
-        return 100 * self.full / self.total
 
-
-@dataclass(frozen=True)
-class CountryReportRow:
-    """A country's checked trials by result (of one sponsor, or all)."""
-
-    name: str
-    full: int
-    not_full: int
-    undecided: int
-    total: int
-
-    @property
-    def reported(self) -> float:
-        return 100 * self.full / self.total
-
-
-# The trials a report counts are kept, not worked out per page view (migration 20261129120000): each checked
-# trial's current published result (checks.reported_trial), once per country it runs in
-# (checks.reported_trial_country, `key` its lower-cased name) and once per primary sponsor
+# The trials a report counts are kept, not worked out per page view (migrations 20261129120000 and
+# 20261227110000): each checked trial's current published result (checks.reported_trial), once per country it
+# runs in (checks.reported_trial_country, `key` its lower-cased name) and once per primary sponsor
 # (checks.reported_trial_sponsor). refresh() works them out again after what they count changed.
 REPORTED = ("checks.reported_trial", "checks.reported_trial_country", "checks.reported_trial_sponsor")
 # The sponsors one report page lists
@@ -158,10 +133,10 @@ def sponsor_count(
     return row[0]
 
 
-def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_id: int) -> list[CountryReportRow]:
-    """The countries a primary sponsor's checked trials run in, each with those trials by result (a trial counts
+def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_id: int) -> list[ReportedRow]:
+    """The countries a primary sponsor's checked trials run in, each with what those trials report (a trial counts
     once per country), most first."""
-    with conn.cursor(row_factory=class_row(CountryReportRow)) as cur:
+    with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
             "SELECT min(jc.country) AS name, "
             + _RESULT_COUNTS
@@ -178,9 +153,9 @@ def sponsor_countries(conn: psycopg.Connection, requirements: str, organisation_
 
 def totals(
     conn: psycopg.Connection, requirements: str, country: str | None = None, organisation_id: int | None = None
-) -> CountryReportRow:
-    """Checked trials by result: all, in a country, of a primary sponsor, or both."""
-    with conn.cursor(row_factory=class_row(CountryReportRow)) as cur:
+) -> ReportedRow:
+    """The checked trials: all, in a country, of a primary sponsor, or both."""
+    with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
             "SELECT '' AS name, "
             + _RESULT_COUNTS

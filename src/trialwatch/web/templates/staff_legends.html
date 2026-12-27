@@ -47,7 +47,7 @@
 
 {% set SPONSOR_TRIALS_LEGEND = [
   ("Role", "Primary sponsor or co-sponsor of the trial."),
-  ("Our label · Published result", "The result of the trial's newest check."),
+  ("Items reported", "How much of the 24 items the trial's summary of results reports, by its newest check."),
 ] %}
 
 {% set PROMPTS_LEGEND = [
@@ -56,13 +56,13 @@
 ] %}
 
 {% set RUN_JUDGEMENTS_LEGEND = [
-  ("Label", "full, not full or undecided; an error when the trial could not be judged."),
-  ("Parts", "Participants, outcomes and nobody enrolled: yes, no, or ? (undecided)."),
+  ("Items reported", "How much of the 24 items the trial's summary of results reports. A run of the earlier check has its label instead: full, not full or undecided. An error when the trial could not be judged."),
+  ("Parts", "What each part of the requirement set came to, for example each of the 24 items."),
   ("Tokens in · Cost · Time", "What the trial's model calls read and cost, and how long judging it took."),
 ] %}
 
 {% set CONFIRMED_LEGEND = [
-  ("Label", "The confirmed judgement's result: the same this run came to."),
+  ("Items reported", "What the confirmed judgement came to, and this run too (a label, in a run of the earlier check)."),
   ("Judgement of", "The run that made the judgement; its answers and trace are there."),
 ] %}
 
@@ -87,7 +87,7 @@
 ] %}
 
 {% set REQUIREMENTS_LEGEND = [
-  ("Key", "The question's key in answers and traces; endpoint:{id} is asked once per registered primary endpoint."),
+  ("Key", "The question's key in answers and traces; D2:{id} is asked once per registered primary endpoint."),
   ("Rule", "How its answer is settled: count_stated (a count), statement_present (a statement), numeric_result (a result with data)."),
   ("Part", "The part of the result it counts towards."),
   ("Searched with", "The words retrieval looks for on the pages."),

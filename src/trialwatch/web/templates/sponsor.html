@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "staff_legends.html" import SPONSOR_TRIALS_LEGEND %}
 {% from "components.html" import data_table %}
-{% from "macros.html" import label, when %}
+{% from "macros.html" import items_share, when %}
 {% block title %}{{ row.name }} · TrialWatch{% endblock %}
 {% block content %}
 <p class="small"><a href="/sponsors">← Sponsors</a></p>
@@ -17,13 +17,13 @@
 </div>
 <h2>Trials</h2>
 {% call data_table(legend=SPONSOR_TRIALS_LEGEND) %}
-  <tr><th>Trial</th><th>Title</th><th>Role</th><th>{% if can("view.internal") %}Our label{% else %}Published result{% endif %}</th></tr>
+  <tr><th>Trial</th><th>Title</th><th>Role</th><th class="num">Items reported</th></tr>
   {% for trial in trials %}
   <tr {% if trial.removed_at %}class="muted"{% endif %}>
     <td><a href="/trials/{{ trial.trial_id }}">{{ trial.name }}</a></td>
     <td class="small">{{ trial.title or "" }}</td>
     <td class="small">{% if trial.removed_at %}no longer a sponsor{% elif trial.is_primary %}primary{% else %}co-sponsor{% endif %}</td>
-    <td>{{ label(trial.label) }}{% if trial.label_run %} <a class="small muted" href="/runs/{{ trial.label_run }}">run {{ trial.label_run }}</a>{% endif %}</td>
+    {% call items_share(trial) %}{% if trial.label_run %}<br><a class="small muted" href="/runs/{{ trial.label_run }}">run {{ trial.label_run }}</a>{% endif %}{% endcall %}
   </tr>
   {% else %}<tr><td colspan="4" class="muted">No trials.</td></tr>{% endfor %}
 {% endcall %}

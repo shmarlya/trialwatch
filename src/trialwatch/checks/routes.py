@@ -110,6 +110,7 @@ def run_page(
             raise HTTPException(404, f"no run {run_id}")
     context = {
         "run": run,
+        "requirements": default_settings().requirements,
         "prompt_text": prompt_text,
         "params": params,
         "judgements": judgements,

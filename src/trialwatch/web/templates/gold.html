@@ -22,7 +22,7 @@
   <div class="panel">
     <h3 class="panel-title">{{ dataset.title }}</h3>
     <p class="small">{{ dataset.description }}</p>
-    <p class="small muted">Requirement set <a href="/requirements?show={{ dataset.requirements }}#{{ dataset.requirements }}">{{ dataset.requirements }}</a> · parts {{ dataset.parts | join(", ") }} · labels {{ dataset.labels | join(", ") }}</p>
+    <p class="small muted">Compared through <code>gold/readings/{{ dataset.requirements }}.json</code> with our checks of <a href="/requirements">{{ reading.requirements }}</a> · parts {{ dataset.parts | join(", ") }} · labels {{ dataset.labels | join(", ") }}</p>
   </div>
   <div class="panel">
     <h3 class="panel-title">Evidence the reviewers read</h3>
@@ -45,7 +45,7 @@
   ("Gold label", "The hand-checked verdict: full or not full; empty when the reviewers had no results document."),
   ("participants · outcomes · cancelled", "The reviewers' answers to the three questions: yes, no, or ? (not answered)."),
   ("Reviewers", "How many read the item; disagreed when their first answers differed."),
-  ("Ours", "Our newest finished judgement of the trial, with its run; not synced, or not checked yet."),
+  ("Ours", "What our newest finished judgement of the trial gives for the reviewers' questions, with its run; not synced, or not checked yet."),
   ("Compared", "agree, disagree, or ours open (we left it undecided); set aside when we read newer documents; false accusation when we said not full and they said full.")] %}
 {% call data_table(legend=gold_legend) %}
   <tr><th>Item</th><th>Title</th><th>Gold label</th>{% for name in dataset.parts %}<th>{{ name }}</th>{% endfor %}<th>Reviewers</th><th>Ours</th><th>Compared</th></tr>
@@ -58,7 +58,7 @@
     {% for name in dataset.parts %}<td class="small">{{ part(row.item.expected_parts[name]) }}</td>{% endfor %}
     <td class="small">{{ row.item.reviews | length }}{% if row.reviewers_disagreed %} <span class="badge undecided">disagreed</span>{% endif %}</td>
     <td class="small">{% if row.trial_id is none %}<span class="muted">not synced</span>
-      {% elif row.judgement %}<a href="/trials/{{ row.trial_id }}?run={{ row.judgement.run_id }}">{{ label(row.judgement.label) }}</a> <span class="muted">run {{ row.judgement.run_id }}</span>
+      {% elif row.judgement %}<a href="/trials/{{ row.trial_id }}?run={{ row.judgement.run_id }}">{% if row.ours %}{{ label(row.ours.label) }}{% else %}open{% endif %}</a> <span class="muted">run {{ row.judgement.run_id }}</span>
       {% else %}<a href="/trials/{{ row.trial_id }}">not checked</a>{% endif %}</td>
     <td>{% if row.set_aside %}<span class="muted" title="Our check read a newer document than the reviewers">set aside</span>{% elif row.comparison %}{{ outcome(row.comparison.label) }}{% if row.comparison.false_accusation %} <span class="flag">false accusation</span>{% endif %}{% endif %}</td>
   </tr>

@@ -36,6 +36,7 @@ from trialwatch.search import index as search_index
 from trialwatch.vocab import load as vocab_loading
 from trialwatch.gold import compare as gold_compare
 from trialwatch.gold import evaluate as gold_evaluate
+from trialwatch.gold import readings as gold_readings
 from trialwatch.jobs import tasks
 from trialwatch.jobs.retry import PermanentError
 from trialwatch.jobs.steps import Outcome
@@ -960,7 +961,7 @@ def gold_eval(
     ] = False,
     unscored: Annotated[
         bool, typer.Option("--unscored", help="Only run the check and count its answers, without the labels: for a "
-                           "setup whose requirements the dataset doesn't answer")
+                           "setup whose judgements the dataset can't be compared with")
     ] = False,
 ) -> None:
     """Our whole workflow on a gold dataset's labelled items: transfer their evidence from CTIS, run the
@@ -978,10 +979,10 @@ def gold_eval(
             chosen = gold_evaluate.only_items(chosen, _lines_of(sample))
         except KeyError as exc:
             raise typer.BadParameter(str(exc), param_hint="--sample") from exc
-    requirement_set = requirement_sets.load(settings.requirements)
-    if requirement_set.name != chosen.requirements and not unscored:
-        raise typer.BadParameter(f"{config} checks {requirement_set.name}, but {chosen.ref} answers "
-                                 f"{chosen.requirements} (--unscored runs it without the labels)")
+    reads = gold_readings.load(chosen.requirements).requirements
+    if settings.requirements != reads and not unscored:
+        raise typer.BadParameter(f"{config} checks {settings.requirements}, but {chosen.ref} is compared with checks "
+                                 f"of {reads} (--unscored runs it without the labels)")
     with db.connect_system() as conn:
         gold = _gold_keys(conn, chosen)
     typer.echo(f"{chosen.ref}: {len(gold.keys)} labelled trials · {settings.summary()}")

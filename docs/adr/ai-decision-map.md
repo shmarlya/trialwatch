@@ -78,7 +78,7 @@ Decide what the AI is for, how you will judge it, and how much freedom it gets.
 - **Practice:** Write the metric and the cost of each error type before the first prompt. Start from a hand-labelled sample.
 - **Pitfall:** "Make it smart" as the requirement; nothing to compare against.
 - **TrialWatch:** A false "not reported" accuses a real sponsor in public, so precision beats recall. Benchmark: Bruckner et al., 234 trials.
-- **Lab:** Done: ADR-001 accepted. Publishing (ADR-007): every judgement without an error, with its gold agreement shown; staff only withdraw.
+- **Lab:** Done: ADR-001 accepted. Publishing (ADR-007): every judgement without an error; staff only withdraw.
 
 ### 02 Workflow or agent?
 
@@ -136,7 +136,7 @@ The single LLM call: which model, what instructions, what it sees, what shape co
 - **Terms:** System prompt = role and rules for every call. Few-shot = worked examples in the prompt. XML tags = fence data off from instructions. Explicit criteria = a checklist, not an adjective.
 - **Practice:** Turn "check it is complete" into the list of required parts. Give 3–5 varied examples, including a tricky "no". Keep prompts in git with a version.
 - **Pitfall:** Tuning prompts without an eval; all examples alike, so the model copies them.
-- **TrialWatch:** Built: a requirement set (eu-ctr-results.json) holds the questions, as data (ADR-004); the system prompt, checks/prompts/evidence.md, names no regulation.
+- **TrialWatch:** Built: a requirement set (annex-iv.json) holds the questions, as data (ADR-004); the system prompt, checks/prompts/evidence.md, names no regulation.
 - **Lab:** Add 3 benchmark examples to evidence.md and compare a gold eval before and after.
 
 ### 05 Structured output
@@ -233,7 +233,7 @@ Measure it, handle failure, keep a person where it matters.
 - **Practice:** Retry with backoff + jitter on transient errors only. Timeouts everywhere. Validate every output. Let the model answer "uncertain" and route it. Record failures with the run; never skip silently.
 - **Pitfall:** A catch-all except that quietly drops trials; retrying a 400 forever.
 - **TrialWatch:** Built: jobs retry with backoff; the check's answer can be dont_know (undecided).
-- **Lab:** Count how many published judgements are undecided or below 90% gold agreement.
+- **Lab:** Count how many published judgements are undecided.
 
 ### 13 Human in the loop
 
@@ -243,7 +243,7 @@ Measure it, handle failure, keep a person where it matters.
 - **Terms:** HITL = a person approves or corrects AI output. Confidence routing = low-confidence or high-impact items go to review. Feedback loop = reviewer verdicts become new labels.
 - **Practice:** Route by impact, not only confidence. Show the reviewer the source quote and page, not just the claim. Store decision, reason, reviewer, time.
 - **Pitfall:** Rubber-stamping; never sampling auto-approved items; reviews that never reach the eval set.
-- **TrialWatch:** Built: every judgement published with its gold agreement; staff only withdraw (ADR-007).
+- **TrialWatch:** Built: every judgement published; staff only withdraw (ADR-007). How often we agree with people is a page of its own (ADR-011).
 - **Lab:** Measure how often moderators overrule an automatic publication; withdraw is kept as history (the judgement's withdrawal, audited).
 
 ### Eval flywheel (cards 11–13)
@@ -304,7 +304,7 @@ Untrusted input, the law, and explaining every output a year later.
 flowchart TB
     input["Untrusted input<br>CTIS PDF · paper text · web"] --> llm["LLM proposes<br>verdict + quote + page (JSON)"]
     llm -- "trust boundary" --> verify["Code verifies<br>schema · quote is on the page · rules"]
-    verify --> published["Published finding<br>with method version and gold agreement"]
+    verify --> published["Published finding<br>with method version"]
     published --> withdraw["Staff may withdraw it,<br>with a public reason"]
 ```
 
@@ -426,7 +426,7 @@ One session = one ADR + the lab that tests it. Details: [roadmap](roadmap.md).
 | 08 | MCP server for AI agents (proposed) |
 | 09 | search + quote verify (built) |
 | 11 | gold datasets + eval gates (ADR-003) |
-| 13 | every judgement published with its gold agreement; staff only withdraw (ADR-007) |
+| 13 | every judgement published; staff only withdraw (ADR-007) |
 | 16 | central model, audit_log (ADR-003, 005) |
 | 17 | no gateway; core.llm_call logs cost |
 

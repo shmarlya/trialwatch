@@ -3,7 +3,7 @@
 {% from "reports_macros.html" import report_tabs, summary, result_headers, result_cells, trials_list, RESULT_LEGEND %}
 {% block title %}{{ sponsor.name }} · Reports · TrialWatch{% endblock %}
 {% block content %}
-{{ page_header(sponsor.name, "Trials this organisation sponsors (as primary sponsor), how completely they reported their results, and where they run.") }}
+{{ page_header(sponsor.name, "Trials this organisation sponsors (as primary sponsor), how much of what EU law asks for they report, and where they run.") }}
 {{ report_tabs("/reports/sponsors") }}
 <p class="small"><a href="/reports/sponsors">← every sponsor</a>{% if sponsor.kind or sponsor.country %} ·
   <span class="muted">{{ sponsor.kind or "" }}{% if sponsor.kind and sponsor.country %}, {% endif %}{{ sponsor.country or "" }}</span>{% endif %}</p>

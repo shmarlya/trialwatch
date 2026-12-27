@@ -49,6 +49,8 @@ class TrialRow:
     pages: int
     readable_pages: int
     label: str | None
+    # what its results summary says of each of the 24 items (checks/requirements.py ITEM_ANSWERS)
+    parts: dict | None
     label_run: int | None
     # the current label's inputs changed since it was judged (checks.judgement_current)
     label_outdated: bool | None
@@ -96,7 +98,7 @@ def _trial_rows(published_only: bool) -> str:
               JOIN core.page_text p ON p.file_sha256 = d.file_sha256
              WHERE l.trial_id = t.id AND l.removed_at IS NULL AND d.kind = 'results-summary'
                AND {_READABLE}) AS readable_pages,
-           jc.label, jc.run_id AS label_run, jc.outdated AS label_outdated,
+           jc.label, jc.parts, jc.run_id AS label_run, jc.outdated AS label_outdated,
            (SELECT count(*)::int FROM core.possible_duplicate pd
              WHERE pd.status = 'open' AND t.id IN (pd.trial_a, pd.trial_b)) AS open_duplicates,
            {_EVIDENCE} AS evidence
@@ -364,18 +366,15 @@ class RunRow:
     cost_usd: Decimal
     # billed attempts on a model missing from the price list (not in cost_usd)
     unpriced_calls: int
-    full: int
-    not_full: int
-    undecided: int
+    # the trials it judged, without an error
+    judged: int
 
 
 _RUN_ROWS = """
     SELECT r.id, a.name AS actor, r.model, r.effort, r.prompt, r.requirements, r.status,
            r.error, r.started_at, r.finished_at, r.trials, r.errors, calls.input_tokens, calls.output_tokens,
            calls.cost_usd, calls.unpriced_calls,
-           count(*) FILTER (WHERE j.label = 'full')::int AS full,
-           count(*) FILTER (WHERE j.label = 'not full')::int AS not_full,
-           count(*) FILTER (WHERE j.label = 'undecided')::int AS undecided
+           (SELECT count(*)::int FROM checks.judgement j WHERE j.run_id = r.id AND j.error IS NULL) AS judged
     FROM checks.run r JOIN core.actor a ON a.id = r.actor_id
     -- its tokens and cost: its calls'
     CROSS JOIN LATERAL (
@@ -384,20 +383,17 @@ _RUN_ROWS = """
                coalesce(sum(c.unpriced_attempts), 0)::int AS unpriced_calls
         FROM core.llm_call c WHERE c.check_run_id = r.id
     ) calls
-    LEFT JOIN checks.judgement j ON j.run_id = r.id
 """
 
 
 def runs(conn: psycopg.Connection) -> list[RunRow]:
     with conn.cursor(row_factory=class_row(RunRow)) as cur:
-        return cur.execute(_RUN_ROWS + " GROUP BY r.id, a.name, calls.input_tokens, calls.output_tokens, "
-                           "calls.cost_usd, calls.unpriced_calls ORDER BY r.id DESC").fetchall()
+        return cur.execute(_RUN_ROWS + " ORDER BY r.id DESC").fetchall()
 
 
 def run_row(conn: psycopg.Connection, run_id: int) -> RunRow | None:
     with conn.cursor(row_factory=class_row(RunRow)) as cur:
-        return cur.execute(_RUN_ROWS + " WHERE r.id = %s GROUP BY r.id, a.name, calls.input_tokens, "
-                           "calls.output_tokens, calls.cost_usd, calls.unpriced_calls", (run_id,)).fetchone()
+        return cur.execute(_RUN_ROWS + " WHERE r.id = %s", (run_id,)).fetchone()
 
 
 def run_prompt(conn: psycopg.Connection, run_id: int) -> tuple[str, dict]:
@@ -434,9 +430,6 @@ class JudgementRow:
     latest_published_at: datetime | None
     # its run published it: the public sees it, withdrawn or not (ADR-007)
     published: bool
-    # how its kind compared with gold labels when it was published (checks/publishing.py)
-    published_confidence: float | None
-    published_basis: str | None
     # staff withdrew it: when, who and why (it stays public, marked)
     withdrawn_at: datetime | None
     withdrawn_by: str | None
@@ -451,7 +444,6 @@ _JUDGEMENT_ROWS = f"""
            (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(j.document_versions))
                AS latest_published_at,
            (j.error IS NULL AND r.finished_at IS NOT NULL) AS published,
-           (j.agreement->>'confidence')::real AS published_confidence, j.agreement->>'basis' AS published_basis,
            j.withdrawn_at, wa.name AS withdrawn_by, j.withdrawn_reason AS withdrawn_note
     FROM checks.judgement j
     LEFT JOIN core.actor wa ON wa.id = j.withdrawn_by
@@ -511,7 +503,7 @@ def run_questions(conn: psycopg.Connection, run_id: int, trial_id: int) -> list[
                    a.file_sha256, a.page_no, a.note, a.verified
             FROM checks.answer a
             WHERE a.run_id = %s AND a.trial_id = %s
-            ORDER BY a.key = 'participants' DESC, a.key = 'cancelled' DESC, a.key
+            ORDER BY a.key
             """,
             (run_id, trial_id),
         ).fetchall()
@@ -574,8 +566,9 @@ def coverage(conn: psycopg.Connection) -> list[tuple[str, int]]:
     ]
 
 
-# The results the public's home page filters on (ADR-007)
-PUBLIC_LABELS = ("full", "not full", "undecided")
+# The label of a trial in which nobody took part (checks/requirement_sets/annex-iv.json): most items make no
+# sense for it, so it is in no percentage
+NOBODY = "nobody took part"
 
 
 @dataclass(frozen=True)
@@ -588,6 +581,8 @@ class PublishedTrialRow:
     sponsor: str | None
     status: str | None
     label: str
+    # what its results summary says of each of the 24 items (checks/requirements.py ITEM_ANSWERS)
+    parts: dict
     run_id: int
     model: str
     # when the run that judged it started, and when the judgement was published
@@ -608,7 +603,6 @@ _PUBLISHED_TRIALS = f"""
     JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
     LEFT JOIN LATERAL (SELECT {_LATEST_REGISTERED} AS r) reg ON true
 """ + _trial_filter() + """
-              AND (%(label)s::text IS NULL OR jc.label = %(label)s)
               AND (%(status)s::text IS NULL OR reg.r->>'status' = %(status)s)
               AND (%(checked_from)s::date IS NULL OR jc.checked_at >= %(checked_from)s::date)
               AND (%(checked_to)s::date IS NULL OR jc.checked_at < %(checked_to)s::date + 1)
@@ -626,12 +620,10 @@ _PUBLISHED_TRIALS = f"""
 @dataclass(frozen=True)
 class PublicFilter:
     """What the public's home page filters on: `search` matches an identifier, the title or a sponsor;
-    `label` one result (PUBLIC_LABELS); `status` one registry status; the run started between
-    `checked_from` and `checked_to`, both days included; it runs in `country` (any case), at a site
+    `status` one registry status; the run started between `checked_from` and `checked_to`, both days included; it runs in `country` (any case), at a site
     in a city whose name contains `city` (in that country, when both are given)."""
 
     search: str | None = None
-    label: str | None = None
     status: str | None = None
     checked_from: date | None = None
     checked_to: date | None = None
@@ -641,7 +633,7 @@ class PublicFilter:
     sponsor: int | None = None
 
     def params(self, requirements: str) -> dict:
-        return {"search": like_text(self.search), "evidence": None, "label": self.label, "status": self.status,
+        return {"search": like_text(self.search), "evidence": None, "status": self.status,
                 "checked_from": self.checked_from, "checked_to": self.checked_to, "country": self.country,
                 "city": like_text(self.city), "sponsor": self.sponsor, "requirements": requirements}
 
@@ -658,7 +650,7 @@ def published_trial_rows(conn: psycopg.Connection, requirements: str, found: Pub
                        (SELECT string_agg(o.name, ', ' ORDER BY s.is_primary DESC, o.name)
                           FROM core.trial_sponsor s JOIN core.organisation o ON o.id = s.organisation_id
                          WHERE s.trial_id = t.id AND s.removed_at IS NULL) AS sponsor,
-                       reg.r->>'status' AS status, jc.label, jc.run_id, jc.model,
+                       reg.r->>'status' AS status, jc.label, jc.parts, jc.run_id, jc.model,
                        jc.checked_at, jc.published_at, jc.outdated, jc.withdrawn_at,
                        jc.withdrawn_reason AS withdrawn_note,
                        coalesce((SELECT array_agg(DISTINCT l.country ORDER BY l.country) FROM core.trial_location l
@@ -691,29 +683,28 @@ def published_trial_countries(conn: psycopg.Connection, requirements: str) -> li
 
 @dataclass(frozen=True)
 class ReportedRow:
-    """A country or sponsor on the home page's charts: its checked trials by result."""
+    """A country (or a sponsor, or every trial) in the reports: its checked trials and what they report."""
 
     name: str
-    full: int
-    not_full: int
-    undecided: int
+    # the checked trials in which somebody took part
     total: int
+    # those with every item that applies reported in full
+    complete: int
+    # trials in which nobody took part: beside the total, in no percentage
+    nobody: int
+    # the average share of a trial's items reported in full, 0 to 100; None when no trial has one
+    items_reported: float | None
 
-    @property
-    def reported(self) -> float:
-        """The share of its checked trials that posted full results, 0 to 100."""
-        return 100 * self.full / self.total
 
-
-# A group's checked trials by result: each trial's current published result, withdrawn ones left out
-_RESULT_COUNTS = """count(*) FILTER (WHERE jc.label = 'full')::int AS full,
-       count(*) FILTER (WHERE jc.label = 'not full')::int AS not_full,
-       count(*) FILTER (WHERE jc.label = 'undecided')::int AS undecided,
-       count(*)::int AS total"""
+# A group's checked trials: each trial's current published result, withdrawn ones left out
+_RESULT_COUNTS = f"""count(*) FILTER (WHERE jc.label <> '{NOBODY}')::int AS total,
+       count(*) FILTER (WHERE jc.label = 'complete')::int AS complete,
+       count(*) FILTER (WHERE jc.label = '{NOBODY}')::int AS nobody,
+       (avg(jc.items_reported) FILTER (WHERE jc.label <> '{NOBODY}'))::real AS items_reported"""
 
 
 def reported_by_country(conn: psycopg.Connection, requirements: str) -> list[ReportedRow]:
-    """Checked trials by result in each country they run in (a trial counts once per country), most first: as
+    """The checked trials of each country they run in (a trial counts once per country), most first: as
     the reports keep them (db/reports.py)."""
     with conn.cursor(row_factory=class_row(ReportedRow)) as cur:
         return cur.execute(
@@ -828,12 +819,12 @@ class TrialChoice:
     title: str | None
     # it has a readable page of those kinds (else the form shows it, not ready)
     readable: bool
-    label: str | None
+    checked: bool
 
 
 def trial_choices(conn: psycopg.Connection, trial_ids: list[int], kinds: list[str], requirements: str
                   ) -> list[TrialChoice]:
-    """These trials, whether each has a readable page of these kinds, and their current label under the set."""
+    """These trials, whether each has a readable page of these kinds, and whether it was checked under the set."""
     with conn.cursor(row_factory=class_row(TrialChoice)) as cur:
         return cur.execute(
             f"""
@@ -843,10 +834,10 @@ def trial_choices(conn: psycopg.Connection, trial_ids: list[int], kinds: list[st
                              JOIN core.page_text p ON p.file_sha256 = d.file_sha256
                             WHERE l.trial_id = t.id AND l.removed_at IS NULL AND d.kind = ANY(%(kinds)s)
                               AND {_READABLE}) AS readable,
-                   jc.label
+                   EXISTS (SELECT FROM checks.judgement_current jc
+                            WHERE jc.trial_id = t.id AND jc.requirements = %(requirements)s) AS checked
             FROM core.trial t
             LEFT JOIN LATERAL (SELECT {_LATEST_REGISTERED} AS r) reg ON true
-            LEFT JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
             WHERE t.id = ANY(%(trials)s)
             ORDER BY name
             """,
@@ -952,17 +943,21 @@ class LatestJudgement:
     outdated: bool
     # when the newest document version it read was published, as its source says
     latest_published_at: datetime | None
+    # how each question was settled: question key -> value, rule and answer (its rules step)
+    trace: dict | None
 
 
 def latest_judgements(conn: psycopg.Connection, trial_ids: list[int], requirements: str) -> dict[int, LatestJudgement]:
-    """Trial id -> its newest finished judgement under this requirement set (a gold dataset's labels
-    answer one requirement set, so judgements under another can't be compared with them)."""
+    """Trial id -> its newest finished judgement under this requirement set (a gold dataset's reading reads
+    one requirement set, gold/readings/, so judgements under another can't be compared with its labels)."""
     with conn.cursor(row_factory=class_row(LatestJudgement)) as cur:
         rows = cur.execute(
             """
             SELECT jc.run_id, jc.trial_id, jc.parts, jc.label, jc.model, jc.started_at, jc.outdated,
                    (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(jc.document_versions))
-                       AS latest_published_at
+                       AS latest_published_at,
+                   (SELECT s.data->'trace' FROM checks.step s
+                     WHERE s.run_id = jc.run_id AND s.trial_id = jc.trial_id AND s.name = 'rules') AS trace
             FROM checks.judgement_current jc
             WHERE jc.trial_id = ANY(%s) AND jc.requirements = %s
             """,
@@ -1071,6 +1066,7 @@ class SponsoredTrialRow:
     is_primary: bool
     removed_at: datetime | None
     label: str | None
+    parts: dict | None
     label_run: int | None
 
 
@@ -1083,7 +1079,7 @@ def sponsored_trials(conn: psycopg.Connection, organisation_id: int, requirement
             f"""
             SELECT t.id AS trial_id, {_NAME} AS name,
                    coalesce(reg.r->>'public_title', reg.r->>'full_title') AS title,
-                   s.is_primary, s.removed_at, jc.label, jc.run_id AS label_run
+                   s.is_primary, s.removed_at, jc.label, jc.parts, jc.run_id AS label_run
             FROM core.trial_sponsor s
             JOIN core.trial t ON t.id = s.trial_id
             LEFT JOIN LATERAL (SELECT {_LATEST_REGISTERED} AS r) reg ON true
@@ -1283,6 +1279,7 @@ class ConfirmationRow:
     name: str
     judgement_run_id: int
     label: str | None
+    parts: dict
 
 
 def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[ConfirmationRow]:
@@ -1290,7 +1287,7 @@ def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[Confirmatio
     with conn.cursor(row_factory=class_row(ConfirmationRow)) as cur:
         return cur.execute(
             f"""
-            SELECT c.trial_id, {_NAME} AS name, c.judgement_run_id, j.label
+            SELECT c.trial_id, {_NAME} AS name, c.judgement_run_id, j.label, j.parts
             FROM checks.confirmation c
             JOIN core.trial t ON t.id = c.trial_id
             JOIN checks.judgement j ON j.run_id = c.judgement_run_id AND j.trial_id = c.trial_id

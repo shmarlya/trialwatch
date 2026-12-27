@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from trialwatch import db
 from trialwatch.auth import actions, sessions
 from trialwatch.checks import settings as check_settings
+from trialwatch.checks.views import items_reported
 from trialwatch.db import auth as auth_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
@@ -112,6 +113,8 @@ def asset_version() -> str:
 
 
 TEMPLATES.env.globals["asset_version"] = asset_version()
+# a trial's percentage of the 24 items (macros.html items_share)
+TEMPLATES.env.globals["items_reported"] = items_reported
 
 
 def host_name(netloc: str) -> str:
@@ -123,15 +126,9 @@ def host_name(netloc: str) -> str:
 
 
 def default_settings() -> check_settings.Settings:
-    """The check's default setup (checks/configs/default.json); pages show labels judged against its
-    requirement set."""
+    """The check's default setup (checks/settings.py DEFAULT); pages show labels judged against its requirement
+    set."""
     return check_settings.load(check_settings.DEFAULT)
-
-
-def items_requirements() -> str:
-    """The requirement set of the 24 items of Annex IV (checks/configs/annex-iv.json): the trial page's items
-    and the items report show the judgements against it."""
-    return check_settings.load(check_settings.ITEMS).requirements
 
 
 # --- who is signed in, and what they may do (ADR-006) ---------------------------------------------

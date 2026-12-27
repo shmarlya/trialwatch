@@ -6,22 +6,22 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from conftest import default_settings
-from test_evidence import CT, GOOD, PROMPT, FakeClient, seed, start_a_run
+from test_evidence import ANNEX, CT, PROMPT, FakeClient, item_answers, seed, start_a_run
 
 from trialwatch.checks import evidence as ev
 from trialwatch.db import checks as checks_db
 from trialwatch.db.core import Identifier
-from trialwatch.checks import requirements
-from trialwatch.gold import datasets
+from trialwatch.checks import settings as check_settings
+from trialwatch.gold import datasets, readings
 from trialwatch.gold.converters import bruckner
 from trialwatch.web import app as web
 from trialwatch.db import overview
 from trialwatch.gold import views as gold_views
 
-# what each label means next to a gold label: the requirement set's labels
-LABELS = requirements.load("eu-ctr-results").labels
+# what each label means next to a gold label: the labels of the reading the reviewers' answers go by
+LABELS = readings.load("eu-ctr-results").labels
 
+ITEMS_SETUP = check_settings.load(check_settings.DEFAULT)
 ROOT = Path(__file__).parent.parent
 BRUCKNER = ROOT / "data" / "bruckner"
 REPO_GOLD = ROOT / "data" / "gold"
@@ -121,12 +121,13 @@ def test_comparison_counts_a_false_accusation_and_leaves_open_answers_out():
 
 def test_the_gold_page_puts_our_latest_judgement_next_to_the_item(conn, tmp_path):
     trial = seed(conn)
-    ev.run(conn, FakeClient(GOOD), [trial], default_settings({"method": "files"}), PROMPT)
+    ev.run(conn, FakeClient(item_answers()), [trial], ITEMS_SETUP, PROMPT)
     datasets.write_version(tmp_path, a_meta(), [an_item(), an_item(key="1999-000000-00-99", label=None)])
     rows = gold_views.gold_rows(conn, datasets.load("test/v1", tmp_path))
     assert rows[0].trial_id == trial
-    # GOOD says endpoint 12 was not analysed: "not full" where the gold label is "full"
-    assert (rows[0].judgement.label, rows[0].comparison.label) == ("not full", "disagree")
+    # our check says end point 12 was not analysed: "not full" where the gold label is "full"
+    assert (rows[0].judgement.label, rows[0].ours.label, rows[0].comparison.label) == (
+        "incomplete", "not full", "disagree")
     assert rows[0].comparison.false_accusation
     assert (rows[1].trial_id, rows[1].comparison) == (None, None)
     summary = gold_views.gold_summary(rows)
@@ -138,7 +139,7 @@ def test_a_judgement_that_read_a_document_posted_after_the_reviewers_day_is_set_
     trial = seed(conn)
     # the results summary we read was posted on the day the reviewers read theirs
     conn.execute("UPDATE core.document_version SET published_at = '2025-11-10T08:00:00Z'")
-    ev.run(conn, FakeClient(GOOD), [trial], default_settings({"method": "files"}), PROMPT)
+    ev.run(conn, FakeClient(item_answers()), [trial], ITEMS_SETUP, PROMPT)
     datasets.write_version(tmp_path, a_meta(as_of="2025-11-10"), [an_item()])
     dataset = datasets.load("test/v1", tmp_path)
     rows = gold_views.gold_rows(conn, dataset)
@@ -168,12 +169,11 @@ def test_the_gold_pages_render_and_unknown_items_are_404(admin_client, monkeypat
 
 def test_a_trial_page_lists_the_gold_items_naming_it(conn, tmp_path, monkeypatch):
     trial = seed(conn)
-    ev.run(conn, FakeClient(GOOD), [trial], default_settings({"method": "files"}), PROMPT)
+    ev.run(conn, FakeClient(item_answers()), [trial], ITEMS_SETUP, PROMPT)
     # a newer run, still going: its judgement is not compared until it has ended
-    running = start_a_run(conn)
-    checks_db.save_judgement(conn, running, trial, parts={"participants": True, "outcomes": True, "cancelled": False},
-                             label="full", served_by=[], record_id=None, document_versions=[], duration_ms=0,
-                             error=None)
+    running = start_a_run(conn, ANNEX)
+    checks_db.save_judgement(conn, running, trial, parts={"F4": "reported"}, label="complete", served_by=[],
+                             record_id=None, document_versions=[], duration_ms=0, error=None)
     datasets.write_version(tmp_path, a_meta(), [an_item(), an_item(key="1999-000000-00-99")])
     monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
     identifiers = overview.trial_identifiers(conn, trial)
@@ -181,8 +181,8 @@ def test_a_trial_page_lists_the_gold_items_naming_it(conn, tmp_path, monkeypatch
     assert (judgements[0].run_id, judgements[0].run_status) == (running, "running")
     found = gold_views.gold_items_for(identifiers, judgements)
     assert len(found) == 1
-    dataset, item, comparison = found[0]
-    assert (dataset.ref, item.key, comparison.label) == ("test/v1", CT, "disagree")
+    dataset, item, ours, comparison = found[0]
+    assert (dataset.ref, item.key, ours.label, comparison.label) == ("test/v1", CT, "not full", "disagree")
 
 
 def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_result(app_conn, tmp_path,
@@ -195,12 +195,12 @@ def test_the_public_comparison_shows_the_peoples_answer_next_to_our_published_re
     before = public.get("/comparison").text
     assert CT in before and "not in TrialWatch</span>" in before
     trial = seed(app_conn)
-    ev.run(app_conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    ev.run(app_conn, FakeClient(item_answers()), [trial], ITEMS_SETUP, PROMPT)
     page = public.get("/comparison")
     assert page.status_code == 200
     assert "How often TrialWatch agrees" in page.text and "Published here with the authors" not in page.text
-    # GOOD is "not full": against people's "full" it disagrees, and is counted as such
-    assert f'href="/trials/{trial}?run=' in page.text and '<span class="badge not-full">disagree</span>' in page.text
+    # ours reads as "not full": against people's "full" it disagrees, and is counted as such
+    assert f'href="/trials/{trial}">evidence' in page.text and '<span class="badge not-full">disagree</span>' in page.text
     assert "<b><span class=\"flag\">1</span></b>" in page.text
     assert CT not in public.get("/comparison", params={"ours": "agree"}).text
     assert CT in public.get("/comparison", params={"ours": "false-accusation"}).text

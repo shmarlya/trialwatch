@@ -1,14 +1,13 @@
 """Gold datasets next to our judgements, as the gold pages and the trial page show them (ADR-003): the
-files under data/gold/ are searched here, never stored in the database."""
+files under data/gold/ are searched here, never stored in the database. Our judgement is shown as the
+dataset's reviewers would have called it (gold/readings/)."""
 
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cache
 
-from trialwatch.checks import requirements as requirement_sets
 from trialwatch.db import overview
 from trialwatch.db.core import Identifier, normalised
-from trialwatch.gold import compare
+from trialwatch.gold import compare, readings
 from trialwatch.gold import datasets as gold_datasets
 
 
@@ -17,6 +16,8 @@ class GoldRow:
     item: gold_datasets.Item
     trial_id: int | None
     judgement: overview.LatestJudgement | None
+    # our judgement as the reviewers would have called it, when it can be compared
+    ours: readings.ReadJudgement | None
     comparison: gold_datasets.Comparison | None
     reviewers_disagreed: bool
     # our judgement read a document posted on or after the day the reviewers read theirs: not compared
@@ -44,13 +45,6 @@ def stored_identifiers(item: gold_datasets.Item) -> list[tuple[str, str]]:
     return found
 
 
-@cache
-def label_rules(requirements_name: str) -> tuple[requirement_sets.LabelRule, ...]:
-    """A requirement set's labels, which say what each label means next to a gold label; read once (gold
-    pages compare every item of a dataset)."""
-    return requirement_sets.load(requirements_name).labels
-
-
 def set_aside(dataset: gold_datasets.Dataset, published_at: datetime | None) -> bool:
     """Our judgement read a document posted on or after the day the dataset's reviewers read theirs, so
     ours and theirs may be different documents (gold/compare.py)."""
@@ -59,7 +53,8 @@ def set_aside(dataset: gold_datasets.Dataset, published_at: datetime | None) -> 
 
 def gold_rows(conn, dataset: gold_datasets.Dataset) -> list[GoldRow]:
     """Every item of the dataset with the trial we hold for it (if any) and our newest judgement of
-    that trial under the dataset's requirement set, compared with the item's expected answers."""
+    that trial that the dataset's reading reads, compared with the item's expected answers."""
+    reading = readings.load(dataset.requirements)
     wanted = []
     for item in dataset.items:
         wanted.extend(stored_identifiers(item))
@@ -67,7 +62,7 @@ def gold_rows(conn, dataset: gold_datasets.Dataset) -> list[GoldRow]:
     trial_ids = []
     for trial_id in trial_by_identifier.values():
         trial_ids.append(trial_id)
-    judgement_by_trial = overview.latest_judgements(conn, trial_ids, dataset.requirements)
+    judgement_by_trial = overview.latest_judgements(conn, trial_ids, reading.requirements)
     rows = []
     for item in dataset.items:
         trial_id = None
@@ -76,18 +71,27 @@ def gold_rows(conn, dataset: gold_datasets.Dataset) -> list[GoldRow]:
                 trial_id = trial_by_identifier[key]
                 break
         judgement = None
+        ours = None
         comparison = None
         aside = False
         if trial_id is not None and trial_id in judgement_by_trial:
             judgement = judgement_by_trial[trial_id]
             aside = set_aside(dataset, judgement.latest_published_at)
             if not aside:
-                comparison = gold_datasets.compare(
-                    item, dataset.parts, judgement.parts, judgement.label, label_rules(dataset.requirements)
-                )
+                ours, comparison = compared(dataset, item, judgement)
         disagreed = gold_datasets.reviewers_disagreed(item)
-        rows.append(GoldRow(item, trial_id, judgement, comparison, disagreed, aside))
+        rows.append(GoldRow(item, trial_id, judgement, ours, comparison, disagreed, aside))
     return rows
+
+
+def compared(
+    dataset: gold_datasets.Dataset, item: gold_datasets.Item, judgement
+) -> tuple[readings.ReadJudgement, gold_datasets.Comparison]:
+    """Our judgement (with its label and its rules' trace) as the dataset's reviewers would have called it,
+    and that next to the item's expected answers."""
+    reading = readings.load(dataset.requirements)
+    ours = readings.read(reading, judgement.label, judgement.trace)
+    return ours, gold_datasets.compare(item, dataset.parts, ours.parts, ours.label, reading.labels)
 
 
 def gold_summary(rows: list[GoldRow]) -> GoldSummary:
@@ -151,28 +155,27 @@ def keeps(row: GoldRow, text: str, label_filter: str, reviewers: str, ours: str)
 
 
 def gold_items_for(identifiers: list, judgements: list) -> list[tuple]:
-    """(dataset, item, comparison with our newest judgement under its requirement set) for every
-    gold item naming one of the trial's identifiers."""
+    """(dataset, item, our newest judgement as its reviewers would have called it, the two compared) for
+    every gold item naming one of the trial's identifiers."""
     wanted = []
     for identifier in identifiers:
         wanted.append(Identifier(identifier.scheme, identifier.value))
     found = []
     for dataset, item in gold_datasets.items_for_identifiers(wanted):
+        ours = None
         comparison = None
         for judgement in judgements:
             if comparable(judgement, dataset):
                 if not set_aside(dataset, judgement.latest_published_at):
-                    comparison = gold_datasets.compare(
-                        item, dataset.parts, judgement.parts, judgement.label, label_rules(dataset.requirements)
-                    )
+                    ours, comparison = compared(dataset, item, judgement)
                 break
-        found.append((dataset, item, comparison))
+        found.append((dataset, item, ours, comparison))
     return found
 
 
 def comparable(judgement: overview.JudgementRow, dataset: gold_datasets.Dataset) -> bool:
     """A judgement whose run has ended, without an error, under the requirement set the dataset's
-    labels answer."""
+    reading reads."""
     if judgement.error or judgement.run_status in ("running", "waiting"):
         return False
-    return judgement.requirements == dataset.requirements
+    return judgement.requirements == readings.load(dataset.requirements).requirements

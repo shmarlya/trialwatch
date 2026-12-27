@@ -4,8 +4,8 @@ trial gets, and what each item comes to: reported, partly reported, missing, not
 import json
 
 import pytest
-from conftest import default_settings
-from test_evidence import CT, SET, FakeClient, FolderOf, _evidence, answer, seed, start_a_run, write_set
+from conftest import small_settings
+from test_evidence import ANNEX, CT, SET, FakeClient, FolderOf, _evidence, answer, seed, start_a_run, write_set
 from test_gold_evaluate import fake_workflow
 from typer.testing import CliRunner
 
@@ -16,7 +16,6 @@ from trialwatch.checks import settings as check_settings
 from trialwatch.checks.prompts import load_prompt
 from trialwatch.db import checks as checks_db
 
-ANNEX = requirements.load("annex-iv")
 ITEMS = [
     "A1",
     "A2",
@@ -72,6 +71,16 @@ def judged_with(registered, changed):
 
 def not_found(key, whole=True):
     return _evidence(key, found=False, verified=False, whole=whole)
+
+
+def judged_with_only(found):
+    """The judgement of a trial whose document says nothing but what `found` says, by question."""
+    evidence = {}
+    for question in requirements.questions_for(ANNEX, WITH_SECONDARY):
+        evidence[question.key] = not_found(question.key)
+    evidence.update(found)
+    judged, _trace = requirements.judge(ANNEX, requirements.questions_for(ANNEX, WITH_SECONDARY), evidence)
+    return judged
 
 
 def test_the_set_has_the_24_items_and_every_one_has_a_question_and_a_title():
@@ -175,13 +184,90 @@ def test_an_item_of_one_question_can_be_left_out_and_keeps_why():
 def test_a_trial_in_which_nobody_took_part_gets_its_own_label():
     # 2022-500339-35-01: closed before anyone was included; most items make no sense for it
     nobody = _evidence("B1:recruited", quote="nombre de personnes analysées : 0")
-    judged = judged_with(WITH_SECONDARY, {"B1:recruited": nobody, "F4": not_found("F4")})
+    judged = judged_with_only({"B1:recruited": nobody})
     assert judged["label"] == "nobody took part" and judged["parts"]["F4"] == "missing"
     # a count above zero, or a zero that is not on its page, is no such trial
     some = _evidence("B1:recruited", quote="0 participants in arm A, 12 participants in arm B")
     assert judged_with(WITH_SECONDARY, {"B1:recruited": some})["label"] == "complete"
     unverified = _evidence("B1:recruited", quote="0 participants", verified=False)
     assert judged_with(WITH_SECONDARY, {"B1:recruited": unverified})["label"] == "undecided"
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        # as nine results summaries said it
+        "Study LSTA1-P02 (BOLSTER) was terminated in Spain prior to any patients being enrolled.",
+        "I hereby confirm that the STRIDER study did not enroll any patients.",
+        "Trial has been ended (early termination) before any inclusion has been achieved.",
+        "no participants were screened or enrolled",
+        "No patients included/analysed.",
+        "The trial could never be started because the financier discontinued the development of magrolimab",
+        "No participants were enrolled in the trial nor received the investigational medicinal product ODM-111.",
+        "The clinical trial was cancelled before it started.",
+        "Consequently, the study was terminated before any participants were recruited or treated under the study protocol.",
+        "No study centers were initiated and no patients were enrolled in this study prior to the end-of-trial notification.",
+        # and as others may
+        "Nobody was enrolled.",
+        "The study was cancelled before it started.",
+    ],
+)
+def test_that_nobody_took_part_counts_when_it_is_said_in_words(quote):
+    assert requirements.says_nobody_took_part(quote)
+    judged = judged_with_only({"B1:recruited": _evidence("B1:recruited", quote=quote)})
+    assert judged["label"] == "nobody took part"
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "No patients withdrew from the study.",
+        "No patients included in the study died.",
+        "Part B of this Clinical Trial was never initiated",
+        "The Part 2 portion of the study was not initiated.",
+        "The study was not initiated until March 2021.",
+        "The trial did not start as planned.",
+        # one country, phase or group of people only
+        "The study was not initiated in Poland.",
+        "No participants were enrolled in the study in Poland.",
+        "No patients were screened or enrolled in Poland",
+        "No patients were included in countries outside the EU",
+        "No subjects were enrolled in the Optimal Dose/Phase 3 Part of the study.",
+        "No participants were enrolled in Phase 3 base and extension period.",
+        "The study did not include any patients over 75.",
+        "No patients were treated with placebo.",
+        "No participants had serious side effects.",
+        "Treatment was stopped before the end of the study.",
+    ],
+)
+def test_words_about_something_else_do_not_say_that_nobody_took_part(quote):
+    assert not requirements.says_nobody_took_part(quote)
+
+
+def test_nobody_in_one_part_of_the_trial_is_not_nobody_in_the_trial():
+    # another quote counts people who took part, also one of the same item
+    one_part = _evidence("B1:recruited", quote="In Part 2 no participants were enrolled.")
+    side_effects = _evidence("E2", quote="12 participants had a side effect")
+    assert judged_with_only({"B1:recruited": one_part, "E2": side_effects})["label"] == "incomplete"
+    withdrawn = _evidence("B1:withdrawn", quote="4 patients withdrew")
+    assert judged_with_only({"B1:recruited": one_part, "B1:withdrawn": withdrawn})["label"] == "incomplete"
+    # a date is not a count of people
+    end = _evidence("E2", quote="0 participants had a side effect until 20-OCT-2024")
+    assert judged_with_only({"B1:recruited": one_part, "E2": end})["label"] == "nobody took part"
+
+
+@pytest.mark.parametrize("recruited", ["0 patients were enrolled", "No patients were enrolled."])
+def test_people_who_were_only_screened_did_not_take_part(recruited):
+    nobody = _evidence("B1:recruited", quote=recruited)
+    screened = _evidence("A7:countries", quote="12 patients were screened, 0 patients were enrolled")
+    assert judged_with_only({"B1:recruited": nobody, "A7:countries": screened})["label"] == "nobody took part"
+
+
+def test_nobody_outside_the_eu_does_not_say_how_many_took_part_in_each_country():
+    abroad = _evidence("A7:countries", quote="No patients were included in countries outside the EU")
+    questions = requirements.questions_for(ANNEX, WITH_SECONDARY)
+    _judged, trace = requirements.judge(ANNEX, questions, everything_reported(questions) | {"A7:countries": abroad})
+    assert trace["A7:countries"]["answer"] == "undecided"
 
 
 def test_each_question_says_what_it_came_to():
@@ -209,15 +295,15 @@ def test_a_set_with_item_answers_has_no_inferences(tmp_path, monkeypatch):
     monkeypatch.setattr(requirements, "files", FolderOf(tmp_path))
     both = json.loads(SET.text)
     both["item_answers"] = True
-    write_set(tmp_path, "eu-ctr-results", both)
+    write_set(tmp_path, "three-questions", both)
     with pytest.raises(ValueError, match="a set with item_answers can't have inferences"):
-        requirements.load("eu-ctr-results")
+        requirements.load("three-questions")
 
 
 def test_a_checked_trial_keeps_the_answer_to_each_item(conn):
     trial = seed(conn)
-    run_id = start_a_run(conn)
-    settings = default_settings({"requirements": "annex-iv", "second_try_pages": 0})
+    run_id = start_a_run(conn, ANNEX)
+    settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
     # a model that finds nothing in the whole document
     nothing = []
     for question in ev.preview_trial(conn, trial, ANNEX)[0]:
@@ -231,12 +317,12 @@ def test_a_checked_trial_keeps_the_answer_to_each_item(conn):
 
 def test_the_trial_page_shows_the_answer_to_each_item(admin_client, app_conn):
     trial = seed(app_conn)
-    run_id = start_a_run(app_conn)
+    run_id = start_a_run(app_conn, ANNEX)
     nothing = [answer("A1:title", quote="24 participants were randomised", page=2), answer("F4", found=False)]
-    settings = default_settings({"requirements": "annex-iv", "second_try_pages": 0})
+    settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
     ev.check_trial(app_conn, FakeClient(nothing), run_id, trial, settings, load_prompt("evidence"), ANNEX)
     page = admin_client.get(f"/trials/{trial}?run={run_id}").text
-    assert "F4 missing" in page and '<span class="badge not-full">incomplete</span>' in page
+    assert "F4 missing" in page and "of the items are reported in full" in page
     assert "Results reported in full: the 24 items of Annex IV" in admin_client.get("/requirements").text
 
 
@@ -246,7 +332,9 @@ def test_the_setup_of_the_24_items_reads_a_results_summary_whole():
     assert settings.whole_pages >= 100
 
 
-def test_a_setup_without_labels_can_be_tried_out_on_a_gold_datasets_trials(app_conn, tmp_path, monkeypatch):
+def test_a_setup_the_reviewers_cannot_be_compared_with_can_be_tried_out_on_their_trials(
+    app_conn, tmp_path, monkeypatch
+):
     gates = fake_workflow(app_conn, monkeypatch, tmp_path, "not full")
     report = tmp_path / "report.md"
     arguments = [
@@ -257,12 +345,12 @@ def test_a_setup_without_labels_can_be_tried_out_on_a_gold_datasets_trials(app_c
         "--gates",
         str(gates),
         "--config",
-        "annex-iv",
+        "three-questions",
         "--report",
         str(report),
     ]
     refused = CliRunner().invoke(cli.app, arguments)
-    assert refused.exit_code != 0 and "annex-iv checks annex-iv" in " ".join(refused.output.split())
+    assert refused.exit_code != 0 and "three-questions checks three-questions" in " ".join(refused.output.split())
     result = CliRunner().invoke(cli.app, [*arguments, "--unscored"])
     assert result.exit_code == 0, result.output
     text = report.read_text()

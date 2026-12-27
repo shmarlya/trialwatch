@@ -145,19 +145,6 @@ def close_abandoned_runs(conn: psycopg.Connection) -> list[int]:
     return closed
 
 
-def runs_without_agreement(conn: psycopg.Connection) -> list[int]:
-    """Finished runs with a public judgement whose gold agreement was never recorded: a run whose
-    process died (close_abandoned_runs), or whose publishing failed after it finished."""
-    rows = conn.execute(
-        """
-        SELECT DISTINCT r.id FROM checks.run r JOIN checks.judgement j ON j.run_id = r.id
-         WHERE r.finished_at IS NOT NULL AND j.error IS NULL AND j.agreement IS NULL
-         ORDER BY r.id
-        """
-    ).fetchall()
-    return [row[0] for row in rows]
-
-
 def run_config(conn: psycopg.Connection, run_id: int) -> RunConfig | None:
     with conn.cursor(row_factory=class_row(RunConfig)) as cur:
         return cur.execute(
@@ -300,6 +287,8 @@ class RunJudgement:
     cost_usd: Decimal | None
     # when the newest document version it read was published, as its source says (None: unknown)
     latest_published_at: datetime | None
+    # how each question was settled: question key -> value, rule and answer (its rules step)
+    trace: dict | None
 
 
 def judgements(conn: psycopg.Connection, run_id: int) -> dict[int, RunJudgement]:
@@ -309,7 +298,9 @@ def judgements(conn: psycopg.Connection, run_id: int) -> dict[int, RunJudgement]
             """
             SELECT j.trial_id, j.parts, j.label, j.error, c.input_tokens, c.output_tokens, c.cost_usd,
                    (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(j.document_versions))
-                       AS latest_published_at
+                       AS latest_published_at,
+                   (SELECT s.data->'trace' FROM checks.step s
+                     WHERE s.run_id = j.run_id AND s.trial_id = j.trial_id AND s.name = 'rules') AS trace
             FROM checks.judgement j
             CROSS JOIN LATERAL (SELECT sum(input_tokens)::int AS input_tokens, sum(output_tokens)::int AS output_tokens,
                                        sum(cost_usd) AS cost_usd FROM core.llm_call
@@ -325,16 +316,6 @@ def judgements(conn: psycopg.Connection, run_id: int) -> dict[int, RunJudgement]
 
 
 # --- publication (ADR-007): every judgement without an error of a finished run is public -------------
-
-def set_agreement(conn: psycopg.Connection, run_id: int, trial_id: int, confidence: float | None, basis: str) -> bool:
-    """Record how judgements of this one's kind agreed with gold labels when its run finished
-    (checks/publishing.py). False if the judgement has an error (it is not public)."""
-    cursor = conn.execute(
-        "UPDATE checks.judgement SET agreement = %s WHERE run_id = %s AND trial_id = %s AND error IS NULL",
-        (Jsonb({"confidence": confidence, "basis": basis}), run_id, trial_id),
-    )
-    return cursor.rowcount == 1
-
 
 def withdraw_judgement(conn: psycopg.Connection, run_id: int, trial_id: int, reason: str) -> bool:
     """Withdraw a public judgement, as the session's actor, with the reason the public sees: it stays
@@ -352,65 +333,6 @@ def withdraw_judgement(conn: psycopg.Connection, run_id: int, trial_id: int, rea
             (reason, run_id, trial_id),
         )
     return cursor.rowcount == 1
-
-
-@dataclass(frozen=True)
-class JudgementKind:
-    """What a judgement's confidence is measured by (checks/publishing.py): the exact check that made
-    it, its label, and how its evidence came in."""
-
-    run_id: int
-    trial_id: int
-    label: str | None
-    model: str
-    prompt_sha256: bytes
-    requirements: str
-    # every quote the model gave was found on its page
-    quotes_verified: bool
-    # a question had to be asked again with every page
-    widened: bool
-    # a question got no answer, or "don't know"
-    unanswered: bool
-    # when the newest document version it read was posted, as its source says
-    latest_published_at: datetime | None
-
-
-_KINDS = """
-    SELECT j.run_id, j.trial_id, j.label, r.model, r.prompt_sha256, r.requirements,
-           coalesce(bool_and(a.verified) FILTER (WHERE a.found), true) AS quotes_verified,
-           coalesce(bool_or(a.widened), false) AS widened,
-           coalesce(bool_or(a.key IS NOT NULL AND (a.evidence_id IS NULL OR a.found IS NULL)), false) AS unanswered,
-           (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(j.document_versions))
-               AS latest_published_at
-    FROM checks.judgement j
-    JOIN checks.run r ON r.id = j.run_id
-    LEFT JOIN checks.answer a ON a.run_id = j.run_id AND a.trial_id = j.trial_id
-    WHERE j.error IS NULL AND r.finished_at IS NOT NULL
-"""
-
-
-def judgement_kinds_of_run(conn: psycopg.Connection, run_id: int) -> list[JudgementKind]:
-    """The kind of every finished judgement without an error in the run."""
-    with conn.cursor(row_factory=class_row(JudgementKind)) as cur:
-        return cur.execute(_KINDS + " AND j.run_id = %s GROUP BY j.run_id, j.trial_id, r.id ORDER BY j.trial_id",
-                           (run_id,)).fetchall()
-
-
-def judgement_kinds_of_trials(conn: psycopg.Connection, trial_ids: list[int], requirements: str,
-                              before_run: int | None = None) -> list[JudgementKind]:
-    """The kind of every finished judgement without an error of these trials under the requirement
-    set, newest run first; with `before_run`, only of runs started before that one."""
-    with conn.cursor(row_factory=class_row(JudgementKind)) as cur:
-        return cur.execute(_KINDS + " AND j.trial_id = ANY(%(trials)s) AND r.requirements = %(requirements)s"
-                           " AND (%(before_run)s::bigint IS NULL OR r.id < %(before_run)s)"
-                           " GROUP BY j.run_id, j.trial_id, r.id ORDER BY j.run_id DESC",
-                           {"trials": trial_ids, "requirements": requirements, "before_run": before_run}).fetchall()
-
-
-def judgement_kind(conn: psycopg.Connection, run_id: int, trial_id: int) -> JudgementKind | None:
-    with conn.cursor(row_factory=class_row(JudgementKind)) as cur:
-        return cur.execute(_KINDS + " AND j.run_id = %s AND j.trial_id = %s GROUP BY j.run_id, j.trial_id, r.id",
-                           (run_id, trial_id)).fetchone()
 
 
 @dataclass(frozen=True)

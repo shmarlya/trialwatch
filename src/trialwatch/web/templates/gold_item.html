@@ -79,17 +79,17 @@
 {% if trial_id is none %}
 <p class="muted">Not in our database, so not checked.</p>
 {% else %}
-<p class="small muted">Our judgements under {{ dataset.requirements }}, newest first. Our documents may differ from the reviewers'.</p>
+<p class="small muted">What our checks of {{ reading.requirements }} give for the reviewers' questions, newest first. Our documents may differ from the reviewers'.</p>
 {% call data_table() %}
   <tr><th>Run</th><th>Ours</th>{% for name in dataset.parts %}<th>{{ name }}</th>{% endfor %}<th>Label</th></tr>
-  {% for judgement, comparison in compared %}
+  {% for judgement, ours, comparison in compared %}
   <tr>
     <td><a href="/trials/{{ trial_id }}?run={{ judgement.run_id }}">run {{ judgement.run_id }}</a><br><span class="small muted">{{ judgement.model }} · {{ when(judgement.started_at) }}</span></td>
-    <td>{{ label(judgement.label) }}</td>
-    {% for name in dataset.parts %}<td class="small">{{ part(judgement.parts[name]) }}{% if comparison %} {{ outcome(comparison.parts[name]) }}{% endif %}</td>{% endfor %}
+    <td>{% if ours %}{{ label(ours.label) }}{% endif %}</td>
+    {% for name in dataset.parts %}<td class="small">{% if ours %}{{ part(ours.parts[name]) }} {{ outcome(comparison.parts[name]) }}{% endif %}</td>{% endfor %}
     <td>{% if comparison %}{{ outcome(comparison.label) }}{% if comparison.false_accusation %} <span class="flag">false accusation</span>{% endif %}{% else %}<span class="muted" title="Read a newer document than the reviewers">set aside</span>{% endif %}</td>
   </tr>
-  {% else %}<tr><td colspan="{{ 3 + dataset.parts | length }}" class="muted">Not checked yet under {{ dataset.requirements }}.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="{{ 3 + dataset.parts | length }}" class="muted">Not checked yet.</td></tr>{% endfor %}
 {% endcall %}
 <h3>Our documents for this trial</h3>
 {% call data_table() %}

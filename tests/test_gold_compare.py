@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from calls import recorded_call
-from test_evidence import start_a_run
+from test_evidence import ANNEX, SET, start_a_run
 
 from trialwatch.db import checks as checks_db
 from trialwatch.db import core
@@ -16,9 +16,15 @@ from trialwatch.db.core import Identifier
 from trialwatch.gold import compare, datasets
 
 REPO_GOLD = Path(__file__).parent.parent / "data" / "gold"
+# What the reviewers wrote down
 FULL = {"participants": True, "outcomes": True, "cancelled": False}
 NOT_FULL = {"participants": True, "outcomes": False, "cancelled": False}
-UNDECIDED = {"participants": True, "outcomes": None, "cancelled": False}
+# What our check answered on what they looked at: the number of participants and the primary end point
+REPORTED = {"B1:recruited": "reported", "D2:7": "reported"}
+NO_RESULT = {"B1:recruited": "reported", "D2:7": "missing"}
+UNDECIDED = {"B1:recruited": "reported", "D2:7": "undecided"}
+RULES = {"reported": (True, "verified quote with a count"), "missing": (False, "not found"),
+         "undecided": (None, "no answer")}
 # The reviewers read their documents on this day
 AS_OF = "2025-11-10"
 BEFORE = datetime(2025, 11, 9, 23, 59, 59, tzinfo=UTC)
@@ -76,24 +82,34 @@ def a_trial(conn, ct_number, published_at):
     return saved.trial_id, row[0]
 
 
-def judge(conn, run_id, ct_number, label, parts, published_at=BEFORE, error=None):
+def judge(conn, run_id, ct_number, answers, published_at=BEFORE, error=None):
+    """The run's judgement of the trial with these answers. It is always incomplete: something the reviewers
+    didn't look at is missing."""
     trial_id, version_id = a_trial(conn, ct_number, published_at)
-    checks_db.save_judgement(conn, run_id, trial_id, parts=parts, label=label, served_by=[], record_id=None,
-                             document_versions=[version_id], duration_ms=5, error=error)
+    label = "incomplete"
+    if error is not None:
+        label = None
+    checks_db.save_judgement(conn, run_id, trial_id, parts={"F4": "missing"}, label=label, served_by=[],
+                             record_id=None, document_versions=[version_id], duration_ms=5, error=error)
+    trace = {"F4": {"value": False, "rule": "not found", "answer": "missing"}}
+    for key, said in answers.items():
+        value, rule = RULES[said]
+        trace[key] = {"value": value, "rule": rule, "answer": said}
+    checks_db.save_steps(conn, run_id, trial_id, [{"name": "rules", "at": BEFORE, "data": {"trace": trace}}])
     recorded_call(conn, run_id, trial_id, input_tokens=100, output_tokens=10, cost_usd="0")
 
 
 def a_judged_run(conn):
     """A finished run that judged every item's trial but NOT_HERE's (not in the database)."""
     core.act_as(conn, "test-person")
-    run_id = start_a_run(conn)
-    judge(conn, run_id, ACCUSED, "not full", NOT_FULL)
-    judge(conn, run_id, MISSED, "full", FULL)
-    judge(conn, run_id, AGREED, "full", FULL)
-    judge(conn, run_id, LEFT_OPEN, "undecided", UNDECIDED)
-    judge(conn, run_id, LATER_DOCUMENT, "not full", NOT_FULL, published_at=ON_THE_DAY)
-    judge(conn, run_id, FAILED, None, {}, error="InternalServerError: overloaded")
-    judge(conn, run_id, NO_LABEL, "full", FULL)
+    run_id = start_a_run(conn, ANNEX)
+    judge(conn, run_id, ACCUSED, NO_RESULT)
+    judge(conn, run_id, MISSED, REPORTED)
+    judge(conn, run_id, AGREED, REPORTED)
+    judge(conn, run_id, LEFT_OPEN, UNDECIDED)
+    judge(conn, run_id, LATER_DOCUMENT, NO_RESULT, published_at=ON_THE_DAY)
+    judge(conn, run_id, FAILED, {}, error="InternalServerError: overloaded")
+    judge(conn, run_id, NO_LABEL, REPORTED)
     checks_db.finish_run(conn, run_id, status="failed", error=None, trials=7, errors=1)
     return run_id
 
@@ -102,7 +118,7 @@ def test_a_run_is_scored_part_by_part_and_per_trial(conn):
     run_id = a_judged_run(conn)
     scored = compare.compare_run(conn, run_id, a_dataset(ITEMS))
     assert (scored.dataset, scored.run_id, scored.model, scored.prompt, scored.requirements) == (
-        "test/v1", run_id, "claude-test", "evidence", "eu-ctr-results")
+        "test/v1", run_id, "claude-test", "evidence", "annex-iv")
     # items with a label: compared, not judged in the run, failed, or set aside
     assert (scored.labelled, scored.compared) == (7, 4)
     assert scored.not_in_run == [NOT_HERE]
@@ -129,7 +145,7 @@ def test_the_score_reads_as_lines(conn):
     scored = compare.compare_run(conn, run_id, a_dataset(ITEMS))
     lines = compare.report_lines(scored)
     assert lines[0] == (f"run {run_id} against test/v1 · model claude-test, effort low, prompt evidence, "
-                        "requirements eu-ctr-results")
+                        "requirements annex-iv")
     assert lines[1] == ("items with a label 7: compared 4, not judged in the run 1, errors 1, set aside (we read "
                         "documents posted after the reviewers' day) 1")
     assert lines[2:5] == ["  participants  4/4 agree with the reviewers, 0 left open",
@@ -174,28 +190,31 @@ def test_the_items_ours_leaves_open_or_disagrees_on_show_each_answer_and_its_rul
     trial_id = compare.trial_of_item(conn, an_item(LEFT_OPEN, "full"))
     answer = checks_db.Answer(found=True, kind="numeric_result", quote="A total of 23   participants were enrolled",
                               document_version_id=None, file_sha256=None, page_no=3, note="the count", verified=True)
-    checks_db.save_answer(conn, run_id, trial_id, "participants", None, [], False, answer)
-    checks_db.save_answer(conn, run_id, trial_id, "endpoint:7", "Overall survival", [], True, None)
-    checks_db.save_steps(conn, run_id, trial_id, [{"name": "rules", "at": BEFORE, "data": {"trace": {
-        "participants": {"value": True, "rule": "verified quote with a count"},
-        "endpoint:7": {"value": None, "rule": "no answer"}}}}])
+    checks_db.save_answer(conn, run_id, trial_id, "B1:recruited", None, [], False, answer)
+    checks_db.save_answer(conn, run_id, trial_id, "D2:7", "Overall survival", [], True, None)
+    # an answer the reviewers' questions don't need is not listed
+    checks_db.save_answer(conn, run_id, trial_id, "F4", None, [], True, None)
     scored = compare.compare_run(conn, run_id, a_dataset(ITEMS))
     assert scored.undecided == [LEFT_OPEN]
     assert compare.undecided_lines(scored) == [
         f"  {LEFT_OPEN} theirs full",
-        "      endpoint:7: undecided · no answer · no answer, asked again with every page",
-        "      participants: yes · verified quote with a count · found, numeric_result, p.3",
+        "      B1:recruited: yes · verified quote with a count · found, numeric_result, p.3",
         "        “A total of 23 participants were enrolled”",
         "        note: the count",
+        "      D2:7: undecided · no answer · no answer, asked again with every page",
     ]
     # an item disagreed on whose trial has no answers stored shows no lines under it
     assert scored.details[ACCUSED] == []
 
 
-def test_a_run_is_only_scored_against_labels_of_its_requirement_set(conn):
-    run_id = a_judged_run(conn)
-    with pytest.raises(ValueError, match="judged against eu-ctr-results, but test/v1 answers another-set"):
-        compare.compare_run(conn, run_id, a_dataset(ITEMS, requirements="another-set"))
+def test_a_run_is_only_scored_against_labels_its_answers_can_be_read_as(conn):
+    core.act_as(conn, "test-person")
+    other_run = start_a_run(conn, SET)
+    with pytest.raises(ValueError, match="judged against three-questions, but test/v1 is compared with judgements "
+                                         "against annex-iv"):
+        compare.compare_run(conn, other_run, a_dataset(ITEMS))
+    with pytest.raises(FileNotFoundError, match="no reading 'another-set'"):
+        compare.compare_run(conn, other_run, a_dataset(ITEMS, requirements="another-set"))
     with pytest.raises(ValueError, match="no check run 987654321"):
         compare.compare_run(conn, 987654321, a_dataset(ITEMS))
 
@@ -218,12 +237,13 @@ def meta(version, requirements="eu-ctr-results"):
 
 def test_a_run_is_scored_by_default_against_the_newest_dataset_of_its_requirement_set(conn, tmp_path, monkeypatch):
     core.act_as(conn, "test-person")
-    run_id = start_a_run(conn)
+    run_id = start_a_run(conn, ANNEX)
     assert compare.dataset_for_run(conn, run_id) == "bruckner/2026-03-16"
     monkeypatch.setenv("TRIALWATCH_GOLD_DIR", str(tmp_path))
     assert compare.dataset_for_run(conn, run_id) is None
     datasets.write_version(tmp_path, meta("v1"), [an_item(AGREED, "full")])
     datasets.write_version(tmp_path, meta("v2"), [an_item(AGREED, "full")])
-    datasets.write_version(tmp_path, meta("v3", requirements="another-set"), [an_item(AGREED, "full")])
     assert compare.dataset_for_run(conn, run_id) == "test/v2"
+    # no dataset's reviewers answered what a check with other questions asks
+    assert compare.dataset_for_run(conn, start_a_run(conn, SET)) is None
     assert compare.dataset_for_run(conn, 987654321) is None

@@ -324,8 +324,8 @@ def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their
     menu = re.findall(r'<a href="(/[a-z]*)"[^>]*>[^<]+</a>', home.split('aria-label="Main"')[1].split("</nav>")[0])
     assert menu == ["/", "/reports", "/checked", "/comparison", "/faq"]
     checked = public.get("/checked").text
-    assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the results mean" in checked
-    for words in ("Participants", "Primary endpoints", "Nobody enrolled", "outdated", "withdrawn"):
+    assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the percentage means" in checked
+    for words in ("24 items", "Each item", "nobody took part", "outdated", "withdrawn"):
         assert words in checked, words
     assert '<a href="/checked" aria-current="page">Trials</a>' in checked
     # the page is the table: no charts (the reports have them)
@@ -341,7 +341,8 @@ def test_the_faq_is_public_and_answers_what_people_ask():
     assert faq.status_code == 200
     questions = re.findall(r"<summary>(.*?)</summary>", faq.text)
     assert 8 <= len(questions) <= 12, questions
-    assert "Where does the data come from?" in questions and 'What do "full", "not full" and "undecided" mean?' in questions
+    assert "Where does the data come from?" in questions
+    assert "What does the percentage mean?" in questions
     assert '<a href="/faq" aria-current="page">FAQ</a>' in faq.text
 
 

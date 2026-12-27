@@ -14,7 +14,7 @@ FOURTH = "2023-500096-11-00"
 
 
 def checked_trials(conn):
-    """Four checked trials: full in Spain and Belgium, not full in Spain, undecided in Belgium, and a
+    """Four checked trials: complete in Spain and Belgium, incomplete in Spain, undecided in Belgium, and a
     withdrawn one in Spain. Acme sponsors all of them, Uni co-sponsors the first."""
     first = seed(conn)
     second = seed(conn, ct_number=SECOND)
@@ -31,10 +31,10 @@ def checked_trials(conn):
     core.set_trial_sponsors(conn, first, "ctis", [acme, core.Sponsor("Uni", primary=False)])
     for trial_id in (second, third, fourth):
         core.set_trial_sponsors(conn, trial_id, "ctis", [acme])
-    judged(conn, first, label="full")
-    judged(conn, second, label="not full")
+    judged(conn, first, label="complete")
+    judged(conn, second, label="incomplete")
     judged(conn, third, label="undecided")
-    withdrawn_run = judged(conn, fourth, label="full")
+    withdrawn_run = judged(conn, fourth, label="complete")
     checks_db.withdraw_judgement(conn, withdrawn_run, fourth, "test")
     # the reports count what they kept: worked out again now, as the worker does after a job
     reports_db.refresh(conn)
@@ -43,12 +43,13 @@ def checked_trials(conn):
 def counts(rows):
     found = {}
     for row in rows:
-        found[row.name] = (row.full, row.not_full, row.undecided, row.total)
+        found[row.name] = (row.total, row.complete)
     return found
 
 
 def test_by_country_counts_a_trial_once_per_country_and_leaves_out_withdrawn_ones(app_conn):
     checked_trials(app_conn)
-    rows = overview.reported_by_country(app_conn, "eu-ctr-results")
-    assert counts(rows) == {"Spain": (1, 1, 0, 2), "Belgium": (1, 0, 1, 2)}
-    assert [row.reported for row in rows] == [50.0, 50.0]
+    rows = overview.reported_by_country(app_conn, "annex-iv")
+    assert counts(rows) == {"Spain": (2, 1), "Belgium": (2, 1)}
+    # each trial's share of the items reported, and their average: 100% and 50% in Spain, twice 100% in Belgium
+    assert [row.items_reported for row in rows] == [100.0, 75.0]

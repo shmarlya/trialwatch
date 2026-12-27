@@ -41,6 +41,7 @@ EXPORT_FILE = "CTIS_trials_Phases_II-IV_20251110.csv"
 PIP_FILE = "CTIS_trials_with_PIP_20251110.csv"
 # The day of the CTIS export their trials were picked from; documents posted later may differ from what they read
 SNAPSHOT_DAY = date(2025, 11, 10)
+# The reading (gold/readings/) that says how our answers give the three questions they answered
 REQUIREMENTS = "eu-ctr-results"
 PARTS = ("participants", "outcomes", "cancelled")
 LABELS = ("full", "not full")

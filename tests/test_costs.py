@@ -5,7 +5,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import anthropic
-from conftest import default_settings
+from conftest import small_settings
 from test_evidence import GOOD, PROMPT, FakeClient, api_error, seed
 
 from trialwatch import llm
@@ -63,7 +63,7 @@ def test_money_reads_plainly():
 def test_a_run_records_every_billed_call_and_its_totals_agree(conn):
     trial = seed(conn)
     # the fake answers as the setup's model, claude-haiku-5-5: 500 tokens in, 50 out
-    summary = ev.run(conn, FakeClient(GOOD), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
     # one row per call, with each billed attempt priced and their sums
     calls = conn.execute("SELECT model, operation, check_run_id, trial_id, call_number, input_tokens, output_tokens, "
                          "cost_usd, unpriced_attempts, jsonb_array_length(attempts), attempts->0->>'cost_usd', actor_id "
@@ -99,7 +99,7 @@ def test_the_cap_is_reached_when_this_months_spend_meets_it(conn):
 
 def test_a_failed_call_is_recorded_with_its_error_and_costs_nothing(conn):
     trial = seed(conn)
-    summary = ev.run(conn, FakeClient(api_error(anthropic.InternalServerError, "overloaded")), [trial], default_settings(), PROMPT)
+    summary = ev.run(conn, FakeClient(api_error(anthropic.InternalServerError, "overloaded")), [trial], small_settings(), PROMPT)
     assert list(summary.failed.values())[0].startswith("InternalServerError")
     call = conn.execute("SELECT error, attempts, cost_usd, response, request ? 'messages' FROM core.llm_call "
                         "WHERE check_run_id = %s", (summary.run_id,)).fetchone()

@@ -1,6 +1,6 @@
-"""The public reports: checked trials by result per country (a world map, every country, and one country's
-sponsors and trials) and per primary sponsor (every sponsor, and one sponsor's countries and trials, in one
-country or all). Published results only, as on every public page (ADR-007)."""
+"""The public reports: how much of the 24 items the checked trials report, per country (a world map, every
+country, and one country's sponsors and trials) and per primary sponsor (every sponsor, and one sponsor's
+countries and trials, in one country or all). Published results only, as on every public page (ADR-007)."""
 
 from urllib.parse import quote
 
@@ -37,6 +37,9 @@ def countries_report(request: Request, country: str = "") -> HTMLResponse:
     values = {}
     unmapped = []
     for row in rows:
+        if row.items_reported is None:
+            # nothing to colour it by: nobody took part in its checked trials
+            continue
         code = countries.map_code(row.name)
         if code is None:
             unmapped.append(row.name)
@@ -45,11 +48,8 @@ def countries_report(request: Request, country: str = "") -> HTMLResponse:
             # two spellings of one country: the map shows the one with more trials (the table shows both)
             continue
         values[code] = {
-            "share": round(row.reported),
+            "share": round(row.items_reported),
             "total": row.total,
-            "full": row.full,
-            "not_full": row.not_full,
-            "undecided": row.undecided,
             "link": f"/reports/countries/{quote(row.name, safe='')}",
         }
     context = {"rows": rows, "total": total, "values": values, "unmapped": unmapped}
@@ -70,7 +70,8 @@ def country_report(request: Request, country: str) -> HTMLResponse:
         found = overview.PublicFilter(country=country)
         context = {
             "country": country,
-            "code": countries.map_code(country),
+            # where Annex IV applies: the EU and the EEA (web/items.py)
+            "under_eu_law": countries.iso2_of(country) is not None,
             "total": known[country],
             "sponsors": reports_db.sponsors(conn, requirements, country=country),
             "trials": overview.published_trial_rows(conn, requirements, found, limit=TRIALS_SHOWN),

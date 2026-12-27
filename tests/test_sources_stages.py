@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from conftest import default_settings
+from conftest import small_settings
 from test_evidence import GOOD, PROMPT, SET, FakeClient
 from test_sources_ctis import CT, RECORD, FakeCtis, ctis_source, listed_row, listing_rows, transfer
 
@@ -124,7 +124,7 @@ def test_syncing_the_list_brings_every_listed_trial_in_without_its_evidence(conn
     # not transferred yet: no check
     assert readiness.not_ready(conn, [trial_id], KINDS) == {trial_id: "ctis: evidence not transferred"}
     with pytest.raises(ev.NotReady):
-        ev.run(conn, FakeClient(GOOD), [trial_id], default_settings({"method": "files"}), PROMPT)
+        ev.run(conn, FakeClient(GOOD), [trial_id], small_settings({"method": "files"}), PROMPT)
     run = conn.execute("SELECT kind, status, args->'config'->'listing'->'criteria' FROM core.ingest_run WHERE id = %s",
                        (result.run_id,)).fetchone()
     assert run == ("list", "succeeded", {"status": [8]})
@@ -415,7 +415,7 @@ def test_a_check_runs_on_a_transferred_trial(conn):
     core.act_as(conn, "ctis-adapter", "process")
     transfer(conn, FakeCtis(RECORD))
     trial_id = core.trials_with_scheme(conn, "eu-ct", [CT])[CT]
-    stopped = ev.run(conn, FakeClient(GOOD), [trial_id], default_settings({"method": "files"}), PROMPT, should_stop=always)
+    stopped = ev.run(conn, FakeClient(GOOD), [trial_id], small_settings({"method": "files"}), PROMPT, should_stop=always)
     status = conn.execute("SELECT status FROM checks.run WHERE id = %s", (stopped.run_id,)).fetchone()
     assert status == ("stopped",)
 

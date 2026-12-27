@@ -65,13 +65,19 @@ def _refresh_step(name: str, params: dict) -> tuple[str, dict, str]:
     words = step.split()
     if words and words[0] == "transfer" and len(words) == 2:
         return "transfer", {"source": words[1]}, item or step
-    if words and words[0] == "check":
-        return "check", {"config": params.get("config", check_settings.DEFAULT)}, item or step
-    if words and words[0] == "items":
-        return "check", {"config": check_settings.ITEMS}, item or step
+    # "items": the step that asked for the 24 items beside an earlier check, until 2026-12-27
+    if words and words[0] in ("check", "items"):
+        return "check", params, item or step
     if words and words[0] == "annotate":
         return "annotate", {}, item or step
     return "refresh", params, name
+
+
+def _config_of(params: dict) -> str:
+    """The setup a failed check ran with, or today's when that one is gone."""
+    if params.get("config") in check_settings.names():
+        return params["config"]
+    return check_settings.DEFAULT
 
 
 def _split(kind: str, item: str) -> tuple[str, str]:
@@ -96,7 +102,7 @@ def _item(conn: psycopg.Connection, kind: str, params: dict, label: str) -> Fail
             item.redo = {
                 "step": "evidence",
                 "trial_ids": str(trial_id),
-                "config": params.get("config", check_settings.DEFAULT),
+                "config": _config_of(params),
             }
     elif kind == "annotate" and label.isdigit():
         item.trial_id = int(label)

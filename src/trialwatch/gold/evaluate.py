@@ -433,6 +433,8 @@ def unscored_markdown(conn: psycopg.Connection, run_id: int, summary: str) -> st
         outcome = judgement.label
         if judgement.error is not None:
             outcome = f"failed: {judgement.error}"
+        elif judgement.unread is not None:
+            outcome = f"could not be read: {judgement.unread}"
         rows.append(f"| {names[trial_id]} | {outcome} | {', '.join(others)} |")
     lines = [f"## Run {run_id}, without labels", "", summary, "", "| Part | Answers |", "|---|---|"]
     for part, by_answer in counts.items():

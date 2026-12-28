@@ -414,6 +414,8 @@ class JudgementRow:
     trace: dict | None
     served_by: list[str] | None
     error: str | None
+    # why the trial could not be read: all its items count as not reported (ADR-012); None: it was read
+    unread: str | None
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: Decimal | None
@@ -438,7 +440,7 @@ class JudgementRow:
 
 _JUDGEMENT_ROWS = f"""
     SELECT j.run_id, j.trial_id, {_NAME} AS name, j.parts, j.label, rules.trace,
-           j.served_by, j.error, calls.input_tokens, calls.output_tokens, calls.cost_usd, j.duration_ms, r.model, r.prompt,
+           j.served_by, j.error, j.unread, calls.input_tokens, calls.output_tokens, calls.cost_usd, j.duration_ms, r.model, r.prompt,
            r.requirements,
            r.started_at, j.trial_record_id, j.document_versions, r.status AS run_status,
            (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(j.document_versions))
@@ -1155,13 +1157,12 @@ class SourceTrialRow:
     documents: int | None
     pages: int | None
     errors: dict | None
-    # days in a row its transfer failed; stuck: left for a person (core.evidence_status)
+    # days in a row its transfer failed
     failures: int = 0
-    stuck: bool = False
 
 
 # What the source page filters on: a state of core.evidence_status, or no longer listed
-SOURCE_TRIAL_FILTERS = ("not transferred", "complete", "stale", "failed", "stuck", "no longer listed")
+SOURCE_TRIAL_FILTERS = ("not transferred", "complete", "stale", "failed", "no longer listed")
 
 
 def _source_trial_filter() -> str:
@@ -1174,8 +1175,7 @@ def _source_trial_filter() -> str:
         WHERE s.code = %(source)s
           AND (%(state)s::text IS NULL
                OR (%(state)s = 'no longer listed' AND e.delisted_at IS NOT NULL)
-               OR (%(state)s = 'stuck' AND e.stuck)
-               OR (%(state)s NOT IN ('no longer listed', 'stuck') AND e.status = %(state)s))
+               OR (%(state)s <> 'no longer listed' AND e.status = %(state)s))
           AND (%(search)s::text IS NULL OR e.source_key ILIKE '%%' || %(search)s || '%%'
                OR coalesce(e.title, rec.registered->>'public_title') ILIKE '%%' || %(search)s || '%%'
                OR e.summary::text ILIKE '%%' || %(search)s || '%%')
@@ -1190,7 +1190,7 @@ def source_trials(conn: psycopg.Connection, code: str, state: str | None = None,
             """
             SELECT e.source_key, e.trial_id, coalesce(e.title, rec.registered->>'public_title') AS title,
                    e.listed, e.delisted_at, e.source_updated_on, e.summary, e.status, e.transferred_at,
-                   e.ingest_run_id, e.documents, e.pages, e.errors, e.failures, e.stuck
+                   e.ingest_run_id, e.documents, e.pages, e.errors, e.failures
             """ + _source_trial_filter() + " ORDER BY e.source_key OFFSET %(offset)s LIMIT %(limit)s",
             {"source": code, "state": state, "search": like_text(search), "offset": offset, "limit": limit},
         ).fetchall()
@@ -1243,7 +1243,6 @@ class TransferRow:
     pages: int | None
     errors: dict | None
     failures: int = 0
-    stuck: bool = False
 
 
 def trial_transfers(conn: psycopg.Connection, trial_id: int) -> list[TransferRow]:
@@ -1252,7 +1251,7 @@ def trial_transfers(conn: psycopg.Connection, trial_id: int) -> list[TransferRow
         return cur.execute(
             """
             SELECT s.code AS source, s.adapter, e.source_key, e.listed, e.delisted_at, e.source_updated_on, e.status,
-                   e.transferred_at, e.ingest_run_id, e.documents, e.pages, e.errors, e.failures, e.stuck
+                   e.transferred_at, e.ingest_run_id, e.documents, e.pages, e.errors, e.failures
             FROM core.evidence_status e JOIN core.source s ON s.id = e.source_id
             WHERE e.trial_id = %s ORDER BY s.id, e.source_key
             """,

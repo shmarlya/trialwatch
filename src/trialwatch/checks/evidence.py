@@ -15,7 +15,10 @@ document linked to it: retrieve → extract → verify → judge, logging every 
    What the rules would leave undecided is asked once more with the PDF pages themselves
    (checks/second_try.py), and those answers are verified the same way.
 5. Judge: the set's rules (checks/requirements.py) turn verified evidence into parts and a label.
-   Anything they can't settle is undecided (a person decides, ADR-001), never a guess.
+   Anything they can't settle is undecided, never a guess.
+
+A trial of which nothing can be read (every results file broken, or the model refuses it) is judged too:
+all its items count as not reported, with the reason (`unread`, ADR-012).
 
 Each judgement records its inputs at that moment (the trial record and document versions read); each
 run records the prompt and requirement set it used. On the autonomy ladder (card 02) this is rung 3,
@@ -30,12 +33,12 @@ from decimal import Decimal
 import psycopg
 from opentelemetry.trace import StatusCode
 
-from trialwatch import batching, fingerprint, llm, telemetry
+from trialwatch import batching, config, fingerprint, llm, telemetry
 from trialwatch.checks import requirements
 from trialwatch.checks import trace as tracing
 from trialwatch.checks.ask import (MAX_FILES_BYTES, OPERATION, ask, build_files_request, build_request,
                                    expected_output_tokens, found_value, is_pdf, no_clear_answer, question_keys,
-                                   request_for_trace)
+                                   request_for_trace, why_no_answer)
 from trialwatch.checks.parts import PartsRead, Place, best_places, next_part, place_of, places_of
 from trialwatch.checks.prompts import Prompt, load_prompt
 from trialwatch.checks.requirements import Question, RequirementSet
@@ -52,11 +55,13 @@ from trialwatch.db.core import Page
 from trialwatch.llm import CallResult, MessagesClient
 from trialwatch.progress import Progress, report
 from trialwatch.progress import count as count_done
-from trialwatch.trials import readiness
+from trialwatch.trials import ocr, readiness
 
 # A trial's calls by number: 1 the first questions, 2 widening, 3 the second try with the PDF pages, and this one,
 # the first questions once more when their answer was cut off. The parts of long documents follow, from 5 on
 LONGER_CALL = 4
+# Ends the error of a trial that can't be read now but was, from the same documents: that judgement stays
+EARLIER_STAYS = "; its earlier result stays"
 
 
 def trial_pages(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet) -> list[Page]:
@@ -102,6 +107,8 @@ class Evidence:
 class TrialResult:
     label: str | None = None
     error: str | None = None
+    # why nothing of it could be read, for the public: every item counts as not reported (ADR-012)
+    unread: str | None = None
     widened: int = 0
     evidence: int = 0
     verified: int = 0
@@ -587,6 +594,8 @@ class Inputs:
     pages: list[Page]
     # documents of those kinds whose page text is not extracted yet
     unread: list[str]
+    # documents of the kinds the set reads, first or last, whose file can't be read: judged without them
+    unreadable: list[core.UnreadableDocument]
     # what the model is told about the trial and its documents
     context: dict
     # nothing is unread and at most the setup's allowed pages lack readable text: an answer from every
@@ -636,13 +645,13 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
     questions = _questions(requirement_set, inputs, trace)
     result.error = _why_not_asked(settings, requirement_set, inputs)
     if result.error:
-        _finish_failed(conn, run_id, trial_id, result, trace, started)
+        _finish_without_answers(conn, run_id, trial_id, requirement_set, questions, inputs, result, trace, started)
         return result
     asked = _ask(conn, client, settings, prompt, requirement_set, trial_id, questions, inputs, result, trace)
     # what was billed is recorded at once, whatever happens to the trial next
     record_calls(conn, run_id, trial_id, result, trace)
     if asked is None:
-        _finish_failed(conn, run_id, trial_id, result, trace, started)
+        _finish_without_answers(conn, run_id, trial_id, requirement_set, questions, inputs, result, trace, started)
         return result
     shown = asked.shown
     widened_keys = asked.widened_keys
@@ -652,8 +661,15 @@ def _check_trial(conn: psycopg.Connection, client: MessagesClient, run_id: int, 
     shown.update(_read_last(conn, client, settings, prompt, requirement_set, questions, inputs, evidence, result, trace))
     # the calls of the second try and of the documents read last, if any
     record_calls(conn, run_id, trial_id, result, trace)
+    if why_no_answer(result.error) is not None and some_page_readable(inputs.pages):
+        # the model gives no answer about the documents read last: the trial is judged on the others, unless it
+        # was judged on all of them before
+        if _was_read_before(conn, trial_id, requirement_set, result):
+            result.error += EARLIER_STAYS
+        else:
+            result.error = None
     if result.error:
-        _finish_failed(conn, run_id, trial_id, result, trace, started)
+        _finish_without_answers(conn, run_id, trial_id, requirement_set, questions, inputs, result, trace, started)
         return result
     judged, rules_trace = _judge(requirement_set, questions, evidence, first_evidence, result, trace)
     if confirm and _confirms(conn, trial_id, requirement_set, questions, evidence, widened_keys, judged, result):
@@ -699,18 +715,22 @@ def _gather(conn: psycopg.Connection, trial_id: int, settings: Settings, require
     kinds = requirement_set.read_first
     pages = core.trial_pages(conn, trial_id, kinds)
     unread = core.unread_documents(conn, trial_id, kinds)
+    unreadable = core.unreadable_documents(conn, trial_id, requirement_set.document_kinds)
     last = _gather_last(conn, trial_id, settings, requirement_set.read_last, record, pages)
     if record is not None:
         result.record_id = record.id
     for page in pages + last.pages:
         if page.document_version_id not in result.document_versions:
             result.document_versions.append(page.document_version_id)
+    for document in unreadable:
+        # a new version of it may be readable: the judgement is outdated then
+        result.document_versions.append(document.version_id)
     context = trial_context(conn, trial_id, record, pages)
     # a page without readable text, or a linked document not extracted yet, can't have been read, so
     # then no answer counts as "the whole document"; the setup may allow a page or so (a cover, a
     # signature page) with too few letters
     readable = read_enough(pages, settings.unreadable_pages_allowed) and not unread
-    return Inputs(record, pages, unread, context, readable, last)
+    return Inputs(record, pages, unread, unreadable, context, readable, last)
 
 
 def _gather_last(conn: psycopg.Connection, trial_id: int, settings: Settings, kinds: tuple[str, ...], record,
@@ -735,7 +755,7 @@ def _questions(requirement_set: RequirementSet, inputs: Inputs, trace: tracing.T
         questions = requirements.questions_for(requirement_set, inputs.record.registered)
     trace.add("questions", tracing.questions_data(questions, requirement_set, inputs.context, inputs.record))
     trace.add("pages", tracing.pages_data(inputs.pages + inputs.last.pages, inputs.unread + inputs.last.unread,
-                                          inputs.readable))
+                                          inputs.readable, [document.title for document in inputs.unreadable]))
     return questions
 
 
@@ -751,7 +771,7 @@ def _why_not_asked(settings: Settings, requirement_set: RequirementSet, inputs: 
         kinds = ", ".join(requirement_set.document_kinds)
         return f"no page text in documents of the kinds the requirements read ({kinds})"
     if not some_page_readable(pages):
-        # a scanned PDF without a text layer: nothing to quote, so no call; a person decides
+        # a scanned PDF without a text layer: nothing to quote, so no call
         return "no readable page text in its documents (scanned PDF?)"
     return None
 
@@ -855,7 +875,7 @@ def _second_try(conn: psycopg.Connection, client: MessagesClient, settings: Sett
         again = _evidence_again(conn, question.key, answer, whole, pages_by_ref, items)
         first = evidence.get(question.key)
         if again.found is False and first is not None and first.found:
-            # one look found a passage and the other none: for a person, never "not reported"
+            # one look found a passage and the other none: undecided, never "not reported"
             continue
         if requirements.settle_question(requirement_set, question, again, {}) is not None:
             evidence[question.key] = again
@@ -882,7 +902,7 @@ def _read_last(conn: psycopg.Connection, client: MessagesClient, settings: Setti
                             inputs.last.pages, inputs.last.readable, evidence, result, trace)
     if reading.error:
         # as in widening: judging without the pages not read would call missing what may be on them, so the
-        # trial is stored as failed and can be run again
+        # trial is stored as failed and can be run again (unless the model itself gives no answer: _check_trial)
         result.error = f"documents read last: {reading.error}"
         return {}
     pages_by_ref = _pages_by_ref(inputs.last.pages)
@@ -1001,6 +1021,69 @@ def _stored_answer(item: Evidence | None) -> checks_db.Answer | None:
                             file_sha256=file_sha256, page_no=page_no, note=note, verified=item.verified)
 
 
+def _finish_without_answers(conn: psycopg.Connection, run_id: int, trial_id: int, requirement_set: RequirementSet,
+                            questions: list[Question], inputs: Inputs, result: TrialResult, trace: tracing.Trace,
+                            started: float) -> None:
+    """End the check of a trial that gave no answers (`result.error` says why). When the trial can't be read,
+    every item counts as not reported (ADR-012), unless it was judged from the same documents before: then
+    that judgement stays. Any other failure (an outage, say) says nothing about the trial: it is stored as
+    failed."""
+    unread = _why_unread(conn, trial_id, requirement_set, inputs, result.error)
+    if unread is None:
+        _finish_failed(conn, run_id, trial_id, result, trace, started)
+        return
+    if _was_read_before(conn, trial_id, requirement_set, result):
+        if not result.error.endswith(EARLIER_STAYS):
+            result.error += EARLIER_STAYS
+        _finish_failed(conn, run_id, trial_id, result, trace, started)
+        return
+    trace.add("error", {"error": result.error})
+    result.error = None
+    result.unread = unread
+    judged, rules_trace = requirements.none_reported(requirement_set, questions)
+    trace.add("rules", {"requirements": requirement_set.name, "parts": judged["parts"], "label": judged["label"],
+                        "trace": rules_trace})
+    result.label = judged["label"]
+    _save(conn, run_id, trial_id, questions, {}, {}, set(), judged, rules_trace, result, trace, started)
+
+
+def _why_unread(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet, inputs: Inputs,
+                error: str) -> str | None:
+    """Why the trial can't be read, in words for the public; None when the failure is not the trial's, or may
+    pass: a document not read yet, or a scan OCR has not looked at yet."""
+    refused = why_no_answer(error)
+    if refused is not None:
+        return refused
+    pages = inputs.pages + inputs.last.pages
+    if inputs.record is None or inputs.unread or inputs.last.unread or some_page_readable(pages):
+        return None
+    if pages:
+        kinds = requirement_set.document_kinds
+        if core.ocr_not_tried(conn, trial_id, kinds, config.ocr_max_pages(), ocr.LOOKS_FOR):
+            return None
+        return "Its results documents have no text that can be read."
+    if not inputs.unreadable:
+        # it has no results document at all
+        return None
+    reasons = []
+    for document in inputs.unreadable:
+        reasons.append(document.why)
+    if all("the file is cut short" in reason for reason in reasons):
+        return "The file in the register is cut short."
+    if all("not a PDF" in reason for reason in reasons):
+        return "The file in the register is not a PDF."
+    return "The file in the register can't be opened."
+
+
+def _was_read_before(conn: psycopg.Connection, trial_id: int, requirement_set: RequirementSet,
+                     result: TrialResult) -> bool:
+    """Whether the trial's current judgement was made from the document versions it has now."""
+    current = checks_db.current_outcome(conn, trial_id, requirement_set.name)
+    if current is None:
+        return False
+    return current.outcome.document_versions == tuple(sorted(result.document_versions))
+
+
 def _finish_failed(conn: psycopg.Connection, run_id: int, trial_id: int, result: TrialResult, trace: tracing.Trace,
                    started: float) -> None:
     trace.add("error", {"error": result.error})
@@ -1020,7 +1103,7 @@ def _save_judgement(conn: psycopg.Connection, run_id: int, trial_id: int, judged
         label = judged["label"]
     checks_db.save_judgement(conn, run_id, trial_id, parts=parts, label=label, served_by=result.served_by,
                              record_id=result.record_id, document_versions=result.document_versions,
-                             duration_ms=_milliseconds_since(started), error=result.error)
+                             duration_ms=_milliseconds_since(started), error=result.error, unread=result.unread)
 
 
 # --- a run -----------------------------------------------------------------------------------
@@ -1034,6 +1117,8 @@ class RunSummary:
     skipped: dict[str, str] = field(default_factory=dict)
     # trial name (EU CT number where there is one) -> error
     failed: dict[str, str] = field(default_factory=dict)
+    # trial name -> why it could not be read: judged, every item not reported (counted in `labels` too)
+    unread: dict[str, str] = field(default_factory=dict)
     evidence: int = 0
     verified: int = 0
     widened: int = 0
@@ -1056,6 +1141,8 @@ class RunSummary:
         unchanged = ""
         if self.confirmed:
             unchanged = f"; unchanged (confirmed) {self.confirmed}"
+        if self.unread:
+            unchanged += f"; could not be read (0%) {len(self.unread)}"
         return (f"run {self.run_id}: {', '.join(label_counts) or 'no new judgement'}{unchanged}; failed "
                 f"{len(self.failed)}; evidence quotes "
                 f"{self.evidence}, verified on the page {self.verified}; questions widened to every page "
@@ -1203,6 +1290,8 @@ def _report_trial(progress: Progress, position: str, name: str, trial_result: Tr
         report(progress, f"{position} {name}: error: {trial_result.error}")
     elif trial_result.confirmed is not None:
         report(progress, f"{position} {name}: {trial_result.label}, unchanged (as run {trial_result.confirmed})")
+    elif trial_result.unread is not None:
+        report(progress, f"{position} {name}: could not be read, so nothing counts as reported: {trial_result.unread}")
     else:
         report(progress, f"{position} {name}: {trial_result.label}")
 
@@ -1227,6 +1316,8 @@ def _add_trial(summary: RunSummary, name: str, trial_result: TrialResult) -> Non
         if trial_result.label not in summary.labels:
             summary.labels[trial_result.label] = 0
         summary.labels[trial_result.label] += 1
+        if trial_result.unread is not None:
+            summary.unread[name] = trial_result.unread
 
 
 # --- a run in Message Batches (ADR-009) ------------------------------------------------------------
@@ -1467,6 +1558,8 @@ def _finish_batched_run(conn: psycopg.Connection, run_id: int, state: dict, prog
             if judgement.label not in summary.labels:
                 summary.labels[judgement.label] = 0
             summary.labels[judgement.label] += 1
+            if judgement.unread is not None:
+                summary.unread[name] = judgement.unread
     totals = batches_db.call_totals(conn, check_run_id=run_id)
     summary.input_tokens = totals.input_tokens
     summary.output_tokens = totals.output_tokens

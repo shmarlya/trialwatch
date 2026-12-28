@@ -216,8 +216,9 @@ def _run_step(conn: psycopg.Connection, kind: str, params: dict) -> Outcome:
     except PermanentError as exc:
         raise typer.BadParameter(str(exc)) from exc
     _echo_failures(outcome.failed)
-    # a step leaves to a person what another attempt can't fix; nothing is tried again here, so it fails too
-    if outcome.failed or outcome.left:
+    _echo_failures(outcome.faults)
+    # said by the exit code too, though a job would succeed with a note: whoever runs it here wants to know
+    if outcome.failed or outcome.faults or outcome.left:
         raise typer.Exit(1)
     return outcome
 
@@ -343,7 +344,7 @@ def source_transfer(
     from_file: Annotated[
         Path | None, typer.Option("--file", exists=True, dir_okay=False, help="A file with one key per line")
     ] = None,
-    which: Annotated[str | None, typer.Option(help="Instead of keys: pending | failed | stuck | stale | recruiting | listed")] = None,
+    which: Annotated[str | None, typer.Option(help="Instead of keys: pending | failed | stale | recruiting | listed")] = None,
     limit: Annotated[int | None, typer.Option(min=1, help="Transfer at most this many trials")] = None,
     recheck: Annotated[
         bool, typer.Option("--recheck", help="Download every document again, even those held at the listed version")

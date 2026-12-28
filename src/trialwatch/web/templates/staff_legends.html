@@ -1,7 +1,7 @@
 {#- What the staff pages' tables mean: (term, meaning) pairs for components.html data_table's legend -#}
 
 {% set JOB_LEGEND = [
-  ("Status", "queued, running, waiting (on a Message Batch), held, succeeded, partial (some items failed or were left to a person), failed, or cancelled."),
+  ("Status", "queued, running, waiting (on a Message Batch), held, succeeded, partial (some items failed), failed, or cancelled."),
   ("Attempts", "Tries so far; a failed attempt is tried again after a growing pause, until the job's limit."),
   ("Next try", "When a queued job is tried again."),
   ("Cost", "What the job's model calls cost."),

@@ -808,6 +808,21 @@ def judge(requirement_set: RequirementSet, questions: list[Question], evidence: 
     return {"parts": parts, "label": label}, trace
 
 
+def none_reported(requirement_set: RequirementSet, questions: list[Question]) -> tuple[dict, dict]:
+    """(parts and label, trace) of a trial nothing of which could be read: every part counts as not reported,
+    also one a trial may lack (ADR-012)."""
+    trace: dict[str, dict] = {}
+    for question in questions:
+        settle(trace, question.key, False, "the trial could not be read")
+        if requirement_set.item_answers:
+            trace[question.key]["answer"] = MISSING
+    values: dict[str, bool | None] = dict.fromkeys(requirement_set.parts, False)
+    label = label_for(requirement_set.labels, values)
+    if requirement_set.item_answers:
+        return {"parts": dict.fromkeys(requirement_set.parts, MISSING), "label": label}, trace
+    return {"parts": values, "label": label}, trace
+
+
 def _part_key(part: str, questions: list[Question]) -> str:
     """The trace key of a part: its name, or "part:<name>" when a question has the same key, so a part
     settled by an inference never hides what its question's own rule said."""

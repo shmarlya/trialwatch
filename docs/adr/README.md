@@ -17,6 +17,7 @@ ones start from the [template](ADR-template.md).
 | [ADR-009](ADR-009-model-calls-in-batches.md) | Model calls in Message Batches, at half price | accepted |
 | [ADR-010](ADR-010-one-refresh-for-every-trial.md) | One refresh for every trial; checks follow the code (amends ADR-009's refresh) | accepted |
 | [ADR-011](ADR-011-one-check-the-24-items.md) | One check, the 24 items of Annex IV; the reviewers' three questions are read from its answers | accepted |
+| [ADR-012](ADR-012-no-person-in-a-run.md) | No person in a run: a trial that can't be read counts as not reported | accepted |
 
 The [AI decision map](ai-decision-map.md) lists the 21 decisions every production AI system has to make, each
 tied to a TrialWatch case and a lab; the [roadmap](roadmap.md) of 2026-11-01 orders them into ADR sessions.

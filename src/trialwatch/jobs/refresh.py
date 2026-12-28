@@ -15,7 +15,7 @@ each the same step a job of its own kind runs (jobs/steps.py):
    nothing; a judgement that comes out the same is confirmed (checks.confirmation) instead of saved again, a
    different one is saved and published.
 
-Nothing is skipped because of an earlier result: no "left to a person", no "stuck", no waiting for OCR,
+Nothing is skipped because of an earlier result: no trial waits for a person, none is "stuck", none waits for OCR,
 no "nothing changed". What stays out, and why, is in the currency report the check job writes when it
 ends (jobs/currency.py): every trial not current, by reason.
 

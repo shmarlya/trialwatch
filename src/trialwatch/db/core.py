@@ -1034,7 +1034,7 @@ def save_transfer(conn: psycopg.Connection, *, source: str, source_key: str, run
     """Record how a trial's evidence transfer from a source ended: 'complete' without errors, else
     'failed', with the document kinds it brought in (None: every kind). Replaces the previous
     transfer's row (its history is in the audit log). A failure counts the days in a row its transfer
-    failed (once per day); a complete transfer starts them again (core.evidence_status.stuck)."""
+    failed (once per day); a complete transfer starts them again."""
     status = "complete"
     if errors:
         status = "failed"
@@ -1071,8 +1071,7 @@ def save_transfer(conn: psycopg.Connection, *, source: str, source_key: str, run
 # Which of a source's trials a transfer takes, by their state in core.evidence_status
 TRANSFER_CHOICES = {
     "pending": "listed, evidence not transferred yet",
-    "failed": "the last transfer failed (and the source has not delisted it), unless it is stuck",
-    "stuck": "failed on 3 days in a row and unchanged since: left for a person, not taken by a refresh",
+    "failed": "the last transfer failed (and the source has not delisted it)",
     "stale": "transferred, but the source changed the trial since (and has not delisted it)",
     "recruiting": "listed as recruiting now, and not transferred since it last changed",
     "listed": "every trial the source lists",
@@ -1080,8 +1079,7 @@ TRANSFER_CHOICES = {
 _TRANSFER_CONDITIONS = {
     "pending": "e.listed AND e.delisted_at IS NULL AND e.status = 'not transferred'",
     # a trial the source no longer lists is not asked for again: it would fail at every refresh
-    "failed": "e.delisted_at IS NULL AND e.status = 'failed' AND NOT e.stuck",
-    "stuck": "e.delisted_at IS NULL AND e.stuck",
+    "failed": "e.delisted_at IS NULL AND e.status = 'failed'",
     "stale": "e.delisted_at IS NULL AND e.status = 'stale'",
     "recruiting": "e.listed AND e.delisted_at IS NULL AND e.recruiting AND e.status <> 'complete'",
     "listed": "e.listed AND e.delisted_at IS NULL",
@@ -1273,6 +1271,7 @@ def save_pages(conn: psycopg.Connection, sha256: bytes, texts: Sequence[str], ex
             _save_looks(conn, sha256, looks)
         conn.execute(
             "UPDATE core.file SET text_fingerprint = %s, pages_extracted_at = clock_timestamp(),"
+            " unreadable = NULL,"
             " ocr_at = CASE WHEN %s THEN clock_timestamp() END, ocr_looked_for = CASE WHEN %s THEN %s END"
             " WHERE sha256 = %s",
             (fingerprint, looks is not None, looks is not None, looks_for, sha256),
@@ -1286,6 +1285,11 @@ def save_pages(conn: psycopg.Connection, sha256: bytes, texts: Sequence[str], ex
     for row in rows:
         same.append(bytes(row[0]))
     return same
+
+
+def save_unreadable(conn: psycopg.Connection, sha256: bytes, why: str) -> None:
+    """Why a file's bytes can't be read (core.file.unreadable): its trials are checked without it."""
+    conn.execute("UPDATE core.file SET unreadable = %s WHERE sha256 = %s", (why, sha256))
 
 
 def files_for_ocr(conn: psycopg.Connection, trial_ids: Sequence[int] | None, kinds: Sequence[str] | None,
@@ -1484,14 +1488,15 @@ def trial_files(conn: psycopg.Connection, trial_id: int, kinds: Sequence[str]) -
 
 def unread_documents(conn: psycopg.Connection, trial_id: int, kinds: Sequence[str]) -> list[str]:
     """Titles of linked documents of these kinds whose text has not been extracted yet (so a check
-    would not see them; it must not judge as if it had read everything)."""
+    would not see them; it must not judge as if it had read everything). Not those whose file can't be read
+    (unreadable_documents): waiting for them would never end."""
     rows = conn.execute(
         """
         SELECT coalesce(d.title, d.source_key)
         FROM core.document_current d
         JOIN core.trial_document l ON l.document_id = d.id AND l.removed_at IS NULL
         JOIN core.file f ON f.sha256 = d.file_sha256
-        WHERE l.trial_id = %s AND d.kind = ANY(%s) AND f.pages_extracted_at IS NULL
+        WHERE l.trial_id = %s AND d.kind = ANY(%s) AND f.pages_extracted_at IS NULL AND f.unreadable IS NULL
         ORDER BY 1
         """,
         (trial_id, list(kinds)),
@@ -1500,6 +1505,50 @@ def unread_documents(conn: psycopg.Connection, trial_id: int, kinds: Sequence[st
     for row in rows:
         titles.append(row[0])
     return titles
+
+
+@dataclass(frozen=True)
+class UnreadableDocument:
+    """A document whose file can't be read (core.file.unreadable), and why."""
+
+    version_id: int
+    title: str
+    why: str
+
+
+def unreadable_documents(conn: psycopg.Connection, trial_id: int, kinds: Sequence[str]) -> list[UnreadableDocument]:
+    """The trial's linked documents of these kinds whose current file can't be read."""
+    with conn.cursor(row_factory=class_row(UnreadableDocument)) as cur:
+        return cur.execute(
+            """
+            SELECT d.version_id, coalesce(d.title, d.source_key) AS title, f.unreadable AS why
+            FROM core.document_current d
+            JOIN core.trial_document l ON l.document_id = d.id AND l.removed_at IS NULL
+            JOIN core.file f ON f.sha256 = d.file_sha256
+            WHERE l.trial_id = %s AND d.kind = ANY(%s) AND f.pages_extracted_at IS NULL AND f.unreadable IS NOT NULL
+            ORDER BY d.version_id
+            """,
+            (trial_id, list(kinds)),
+        ).fetchall()
+
+
+def ocr_not_tried(conn: psycopg.Connection, trial_id: int, kinds: Sequence[str], max_pages: int,
+                  looks_for: str) -> bool:
+    """Whether a file of the trial, of these kinds and of at most `max_pages` pages, still waits for OCR: it
+    was not looked at for `looks_for`, and no try failed."""
+    row = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT FROM core.document_current d
+            JOIN core.trial_document l ON l.document_id = d.id AND l.removed_at IS NULL
+            JOIN core.file f ON f.sha256 = d.file_sha256 AND f.pages_extracted_at IS NOT NULL
+            WHERE l.trial_id = %s AND d.kind = ANY(%s) AND f.ocr_error IS NULL
+              AND f.ocr_looked_for IS DISTINCT FROM %s
+              AND (SELECT count(*) FROM core.page p WHERE p.file_sha256 = f.sha256) <= %s)
+        """,
+        (trial_id, list(kinds), looks_for, max_pages),
+    ).fetchone()
+    return row[0]
 
 
 def rank_pages(conn: psycopg.Connection, files: Sequence[bytes], terms: Sequence[str], limit: int,
@@ -1529,14 +1578,16 @@ def rank_pages(conn: psycopg.Connection, files: Sequence[bytes], terms: Sequence
 
 
 def trials_with_pages(conn: psycopg.Connection, kinds: Sequence[str]) -> list[int]:
-    """Trials (not merged into another) with at least one linked document of these kinds whose text is extracted."""
+    """Trials (not merged into another) with at least one linked document of these kinds whose text is
+    extracted, or can't be (a check says so)."""
     rows = conn.execute(
         """
         SELECT DISTINCT l.trial_id
         FROM core.trial_document l
         JOIN core.trial t ON t.id = l.trial_id AND t.merged_into IS NULL
         JOIN core.document_current d ON d.id = l.document_id AND d.kind = ANY(%s)
-        JOIN core.file f ON f.sha256 = d.file_sha256 AND f.pages_extracted_at IS NOT NULL
+        JOIN core.file f ON f.sha256 = d.file_sha256
+             AND (f.pages_extracted_at IS NOT NULL OR f.unreadable IS NOT NULL)
         WHERE l.removed_at IS NULL
         ORDER BY l.trial_id
         """,

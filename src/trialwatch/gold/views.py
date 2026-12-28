@@ -174,8 +174,8 @@ def gold_items_for(identifiers: list, judgements: list) -> list[tuple]:
 
 
 def comparable(judgement: overview.JudgementRow, dataset: gold_datasets.Dataset) -> bool:
-    """A judgement whose run has ended, without an error, under the requirement set the dataset's
+    """A judgement whose run has ended, without an error, of a trial that could be read, under the requirement set the dataset's
     reading reads."""
-    if judgement.error or judgement.run_status in ("running", "waiting"):
+    if judgement.error or judgement.unread or judgement.run_status in ("running", "waiting"):
         return False
     return judgement.requirements == readings.load(dataset.requirements).requirements

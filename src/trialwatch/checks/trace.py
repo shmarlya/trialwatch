@@ -51,7 +51,7 @@ def questions_data(questions: list[Question], requirement_set: RequirementSet, c
     }
 
 
-def pages_data(pages: list[Page], unread: list[str], readable: bool) -> dict:
+def pages_data(pages: list[Page], unread: list[str], readable: bool, unreadable: list[str]) -> dict:
     documents = {}
     for page in pages:
         if page.doc not in documents:
@@ -77,6 +77,8 @@ def pages_data(pages: list[Page], unread: list[str], readable: bool) -> dict:
         # without readable text)
         "read_whole": readable,
         "documents_without_text": unread,
+        # documents whose file can't be read: judged without them
+        "documents_unreadable": unreadable,
     }
 
 

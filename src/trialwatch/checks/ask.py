@@ -280,6 +280,19 @@ def ask(client: MessagesClient, request: dict, keys: list[str]) -> tuple[CallRes
     return result, answers
 
 
+def why_no_answer(error: str | None) -> str | None:
+    """In words for the public, why a failed call gave no answer when the model itself is the reason: it
+    refused, or what it gave can't be used. None for any other error (an outage, a request the API takes for
+    invalid), which says nothing about the trial."""
+    if error is None:
+        return None
+    if "stop_reason refusal" in error:
+        return "Our AI refused to read its results documents."
+    if f"stop_reason {llm.CUT_OFF}" in error or "invalid answer: " in error:
+        return "Our AI gave no usable answer about its results documents."
+    return None
+
+
 def no_clear_answer(key: str, why: str) -> dict:
     """An answer that settles nothing, in the model's format, for a question it did not answer clearly."""
     return {"key": key, "found": "dont_know", "quote": "", "document": 0, "page": 0, "kind": "other", "note": why}

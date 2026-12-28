@@ -13,7 +13,7 @@ BACKOFF = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), ti
            timedelta(hours=6))
 JITTER = 0.10
 # A trial's check error that says the API call failed for a reason that passes (an outage, a rate limit,
-# a timeout): the trial is tried again. Other errors (a scanned PDF, a refusal) stay for a person.
+# a timeout): the trial is tried again. Other errors would come back the same.
 TRANSIENT_ERRORS = ("APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError",
                     "OverloadedError", "ServiceUnavailableError", "DeadlineExceededError",
                     # the SDK names a 504 GatewayTimeoutError (DeadlineExceededError is its alias) and a 408

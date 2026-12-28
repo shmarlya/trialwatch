@@ -4,7 +4,7 @@ section, from judgements made with the setup's own rules (checks/requirement_set
 import pytest
 from conftest import small_settings
 from fastapi.testclient import TestClient
-from test_evidence import ANNEX, CT, FakeClient, answer, readable, seed, start_a_run
+from test_evidence import ANNEX, CT, FakeClient, answer, not_readable, readable, seed, start_a_run
 from test_publication import finish
 
 from trialwatch.checks import evidence as ev
@@ -94,6 +94,19 @@ def trials(app_conn):
     judged_items(app_conn, ids[1], lacking=("F4", "A5:analysis_date"))
     judged_items(app_conn, ids[2], lacking=("F4",))
     return ids
+
+
+def test_a_trial_that_could_not_be_read_shows_zero_and_why_and_counts_in_the_averages(app_conn):
+    trial = seed(app_conn, extract=not_readable("damaged"))
+    settings = small_settings({"requirements": "annex-iv", "second_try_pages": 0})
+    summary = ev.run(app_conn, FakeClient(), [trial], settings, load_prompt("evidence"))
+    assert len(summary.unread) == 1
+    reports_db.refresh(app_conn)
+    total = reports_db.totals(app_conn, "annex-iv")
+    assert (total.total, total.items_reported) == (1, 0)
+    page = TestClient(web.app).get(f"/trials/{trial}").text
+    assert "The file in the register can&#39;t be opened." in page and "So every item counts as not reported" in page
+    assert "0%" in page and "An AI looked for each answer" not in page
 
 
 def test_the_items_are_counted_over_every_trial_and_in_one_country(app_conn, trials):

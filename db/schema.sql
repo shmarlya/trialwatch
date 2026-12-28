@@ -501,7 +501,9 @@ CREATE TABLE checks.judgement (
     withdrawn_at timestamp with time zone,
     withdrawn_by bigint,
     withdrawn_reason text,
+    unread text,
     CONSTRAINT judgement_check CHECK (((label IS NULL) = (error IS NOT NULL))),
+    CONSTRAINT judgement_unread_check CHECK (((unread IS NULL) OR (error IS NULL))),
     CONSTRAINT judgement_withdrawn_check CHECK ((((withdrawn_at IS NULL) = (withdrawn_by IS NULL)) AND ((withdrawn_at IS NULL) = (withdrawn_reason IS NULL))))
 );
 
@@ -525,6 +527,13 @@ COMMENT ON COLUMN checks.judgement.agreement IS '{"confidence": share or null, "
 --
 
 COMMENT ON COLUMN checks.judgement.withdrawn_reason IS 'why staff withdrew it: shown to the public, with the judgement';
+
+
+--
+-- Name: COLUMN judgement.unread; Type: COMMENT; Schema: checks; Owner: -
+--
+
+COMMENT ON COLUMN checks.judgement.unread IS 'why the trial could not be read, for the public: all its items then count as not reported; NULL: it was read';
 
 
 --
@@ -1241,8 +1250,7 @@ CREATE VIEW core.evidence_status AS
     e.pages,
     e.errors,
     l.recruiting,
-    COALESCE(e.failures, 0) AS failures,
-    COALESCE(((e.status = 'failed'::text) AND (e.failures >= 3) AND (NOT COALESCE((l.source_updated_on >= e.failed_on), false))), false) AS stuck
+    COALESCE(e.failures, 0) AS failures
    FROM ((core.trial_source ts
      LEFT JOIN core.source_listing l USING (source_id, source_key))
      LEFT JOIN core.evidence_transfer e USING (source_id, source_key));
@@ -1264,11 +1272,19 @@ CREATE TABLE core.file (
     ocr_at timestamp with time zone,
     ocr_error text,
     ocr_looked_for text,
+    unreadable text,
     CONSTRAINT file_check CHECK ((size_bytes = length(content))),
     CONSTRAINT file_sha256_check CHECK ((length(sha256) = 32)),
     CONSTRAINT file_text_fingerprint_check CHECK ((length(text_fingerprint) = 32))
 );
 ALTER TABLE ONLY core.file ALTER COLUMN content SET STORAGE EXTERNAL;
+
+
+--
+-- Name: COLUMN file.unreadable; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.file.unreadable IS 'why its page text can''t be read, as found by the last try; NULL: it was read, or not tried yet';
 
 
 --
@@ -4567,4 +4583,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261129120000'),
     ('20261129130000'),
     ('20261208120000'),
-    ('20261227110000');
+    ('20261227110000'),
+    ('20261228130000');

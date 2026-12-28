@@ -27,7 +27,7 @@ class Task:
 
 
 # Every kind is tried twice: a second attempt, after a pause (retry.BACKOFF), gets past an outage or a busy
-# source; what fails twice is left for a person, who can try it again from its page
+# source; what fails twice is tried again by the next refresh, or from its page
 ATTEMPTS = 2
 
 TASKS = {

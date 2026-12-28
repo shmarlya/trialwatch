@@ -21,7 +21,8 @@ from trialwatch.db import jobs as jobs_db
 
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
 # The routes that need no action: signing in and out
-OPEN_POSTS = ("/login", "/logout")
+# a visitor signs in, or reports incorrect data (limited: tests/test_feedback.py)
+OPEN_POSTS = ("/login", "/logout", "/trials/{trial_id}/report")
 
 
 # --- the chart -----------------------------------------------------------------------------------
@@ -38,7 +39,7 @@ def test_the_chart_gives_the_public_only_published_results_and_recruiting_trials
 def test_an_admin_may_do_everything_and_a_moderator_curates():
     admin_only = ["check.run", "source.sync", "source.register", "source.configure", "job.stop.any", "job.retry",
                   "schedule.edit", "spend.cap.set", "user.manage", "ops.view",
-                  "trial.pending.set"]
+                  "trial.pending.set", "report.handle"]
     for action in actions.ACTIONS:
         assert actions.allowed("admin", action.name), action.name
         if action.name in admin_only:

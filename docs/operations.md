@@ -120,6 +120,8 @@ worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafa
 3. **Environment variables** (Coolify lists the ones the file uses):
    - required: `TRIALWATCH_DOMAIN` (e.g. `trialwatch.app`), `POSTGRES_PASSWORD`;
    - for sign-in: `TRIALWATCH_ADMIN_EMAIL`, `TRIALWATCH_ADMIN_PASSWORD` (the first admin, 12+ characters);
+   - for reports of incorrect data: `TRIALWATCH_PRIVACY_NAME`, `TRIALWATCH_PRIVACY_EMAIL` (who answers for visitors'
+     personal data, shown publicly on `/privacy`; without both, the form and the page are off);
    - for checks and AI tags: `ANTHROPIC_API_KEY`;
    - optional: `TRIALWATCH_TAG` (default `latest`; `sha-<commit>` pins one), `POSTGRES_USER` and `POSTGRES_DB`
      (both `trialwatch`).
@@ -321,6 +323,10 @@ stderr (time, level, logger, message, and the trace they were written in), which
   access log lines leave out query strings and the visitor's address; libraries that log whole
   addresses (`httpx`, `httpx2`) log warnings only. `tests/test_telemetry.py` searches with a marker word and checks
   it appears in no span, event, metric or log.
+  Reports of incorrect data (ADR-014) hold a visitor's email address and message: they are in
+  `feedback.trial_report` only, never in an address, a log line, a span, a metric or the audit log, and an error on
+  `/trials/<id>/report` or `/admin/reports` keeps its type only. The worker deletes them 12 months after the report
+  was closed. Backups made before then still hold them until they are deleted themselves.
 - **The worker's heartbeat**: it touches `TRIALWATCH_HEARTBEAT_FILE` (default `/tmp/trialwatch-worker.alive`) every
   loop and every 30 seconds while a job runs; compose's healthcheck reads its age. A job that has not moved (no
   progress line, document, file read or download chunk) for `TRIALWATCH_STUCK_MINUTES` (45) is not kept alive by
@@ -492,6 +498,7 @@ erDiagram
 | `jobs.schedule` | when a job starts by itself: name, kind and params, frequency (daily, weekly, monthly), weekday, hour UTC, enabled, next run |
 | `core.llm_call` | every model call, one row each, failed ones too: model asked and model that answered, operation (check, annotate), run, trial, call number, job, the request as sent (no system prompt; files by sha256), the answer, stop reason, latency, error, the provider's request id, and each billed attempt priced (more than one after a fallback, or a refusal in a batch asked again directly) with their sums: tokens, cost, attempts on an unpriced model; tier (direct or batch), its batch and its custom id there |
 | `core.llm_batch`, `core.llm_batch_item` | each Message Batch a run sent (ADR-009): Anthropic's id, operation, job, run, round, status, estimated cost, Anthropic's counts, when sent, ended and collected; and its requests: custom id (the sha256 of the request), trial, call number, model, and the call it was recorded as |
+| `feedback.trial_report` | what visitors reported as incorrect (ADR-014): trial, run shown, email, message, status, who closed it and when, `erased_at`; the audit log has none of the personal columns |
 | `core.app_setting` | settings an admin changes (audited): `spend.monthly_cap_usd` |
 | `core.backup` | each nightly backup: file, size in bytes, when ([backups](#backups)) |
 | `core.metric_point`, `core.log_event` | what the web server and the worker record about themselves each minute: counters, histograms and gauges (kept 90 days), warnings and errors (30 days), for [Health](#health) |

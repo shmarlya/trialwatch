@@ -21,10 +21,13 @@ The settings (each read by a function below):
   (trialwatch.jobs.worker)
 - TRIALWATCH_ALERT_EMAIL / TRIALWATCH_SMTP_URL / TRIALWATCH_ALERT_FROM: who the worker emails when a health
   check turns bad, through which mail server, and as whom (trialwatch.alerts)
+- TRIALWATCH_PRIVACY_NAME / TRIALWATCH_PRIVACY_EMAIL: who answers for visitors' personal data, named on the
+  privacy page; without both, visitors can't report incorrect data (trialwatch.feedback)
 """
 
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
@@ -183,6 +186,22 @@ def _positive_int(name: str, default: int) -> int:
     if value < 1:
         raise ValueError(f"{name} must be 1 or more, not {configured}")
     return value
+
+
+@dataclass(frozen=True)
+class PrivacyContact:
+    name: str
+    email: str
+
+
+def privacy_contact() -> PrivacyContact | None:
+    """Who answers for visitors' personal data: TRIALWATCH_PRIVACY_NAME and TRIALWATCH_PRIVACY_EMAIL; None unless
+    both are set."""
+    name = os.environ.get("TRIALWATCH_PRIVACY_NAME", "").strip()
+    email = os.environ.get("TRIALWATCH_PRIVACY_EMAIL", "").strip()
+    if not name or not email:
+        return None
+    return PrivacyContact(name, email)
 
 
 def alert_recipients() -> list[str]:

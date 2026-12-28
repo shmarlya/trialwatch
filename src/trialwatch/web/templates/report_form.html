@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Report incorrect data · TrialWatch{% endblock %}
+{% block content %}
+<p class="small"><a href="/trials/{{ row.id }}">← Back to the trial</a></p>
+<h1>Report incorrect data</h1>
+<p class="sub">{{ row.name }}{% if row.title %} · {{ row.title }}{% endif %}</p>
+{% if errors %}<div class="alert" role="alert">{% for error in errors %}{{ error }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
+<form class="panel step narrow" method="post" action="/trials/{{ row.id }}/report">
+  <label>What is incorrect?<textarea name="message" rows="7" minlength="{{ limits.SHORTEST_MESSAGE }}" maxlength="{{ limits.LONGEST_MESSAGE }}" placeholder="For example: item D2 says missing, but the result is on page 14 of the summary." required>{{ typed.message }}</textarea></label>
+  <label>Your email (optional)<input type="email" name="email" value="{{ typed.email }}" maxlength="{{ limits.LONGEST_EMAIL }}" autocomplete="email"></label>
+  <p class="small muted">Only used to write to you if something is unclear.</p>
+  <label>{{ question.text }}<input type="text" name="answer" inputmode="numeric" maxlength="10" autocomplete="off" required></label>
+  <p class="small muted">This keeps out programs that send spam.</p>
+  <div class="not-for-people" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+  <input type="hidden" name="token" value="{{ question.token }}">
+  {% if run_id %}<input type="hidden" name="run" value="{{ run_id }}">{% endif %}
+  <p class="small muted">Only TrialWatch's admins see this. Please don't write about anyone's health. <a href="/privacy">What we do with your data</a></p>
+  <button>Send the report</button>
+</form>
+{% endblock %}

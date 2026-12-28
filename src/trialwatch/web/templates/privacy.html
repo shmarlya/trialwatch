@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Privacy · TrialWatch{% endblock %}
+{% block content %}
+<h1>Privacy</h1>
+<p class="sub">What TrialWatch does with your personal data.</p>
+
+<h2>Who is responsible</h2>
+<p>{{ contact.name }}, <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>.</p>
+
+<h2>When you report incorrect data</h2>
+<ul>
+  <li><b>What we keep:</b> your message, the trial and when you sent it. Your email address only if you give it: you can send a report without. We don't ask for your name.</li>
+  <li><b>Why:</b> to check what you report, and to write to you if something is unclear and you left an email address. We rely on our legitimate interest in showing correct data (Article 6(1)(f) of the GDPR).</li>
+  <li><b>Who sees it:</b> TrialWatch's admins only. It is stored on our server at our hosting provider. We don't publish it, sell it, or send it to any AI.</li>
+  <li><b>How long:</b> we delete your email address and message 12 months after your report is closed, or earlier if you ask. Copies in our backups go when those backups are deleted in turn.</li>
+</ul>
+
+<h2>When you only visit</h2>
+<ul>
+  <li>You need no account. We set no cookies unless you sign in as staff, and use no tracking.</li>
+  <li>We don't store what you search for.</li>
+  <li>To stop abuse, the server remembers in its memory, for about an hour, which network address sent a report. It is not saved with the report.</li>
+</ul>
+
+<h2>Your rights</h2>
+<p>You can ask us what we hold about you, and to correct or delete it. You can also object to its use. Write to
+  <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>. You can complain to the data protection authority of your country.</p>
+{% endblock %}

@@ -15,6 +15,7 @@ query string, no visitor's address, and on /find no error message, only its type
 without their parameters.
 """
 
+import re
 import collections
 import json
 import logging
@@ -108,11 +109,20 @@ PRIVATE_ATTRIBUTES = (
 # Pages whose errors may quote what someone searched for: their error log line keeps only the error's
 # type (web/app.py; every span keeps only an error's type anyway)
 PRIVATE_PATHS = ("/find",)
+# ... or what someone wrote about themselves in a report of incorrect data (feedback/routes.py)
+PRIVATE_PATTERNS = (re.compile(r"/trials/[^/]+/report"), re.compile(r"/admin/reports(/.*)?"))
 # Not traced: the health checks Docker and the proxy make every few seconds
 UNTRACED_PATHS = "healthz,readyz"
 # Libraries that log every request with its whole address (a query string included), and the
 # development server's file watcher: warnings only. httpx2 is the client of Anthropic's SDK and the tests
 QUIET_LOGGERS = ("httpx", "httpcore", "httpx2", "httpcore2", "watchfiles")
+
+
+def is_private(path: str) -> bool:
+    """Whether an error on this page may quote what a visitor typed."""
+    if path in PRIVATE_PATHS:
+        return True
+    return any(pattern.fullmatch(path) for pattern in PRIVATE_PATTERNS)
 
 
 # --- the worker's heartbeat ------------------------------------------------------------------------

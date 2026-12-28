@@ -222,30 +222,41 @@ def remove_sponsor(
     return see_other(f"/trials/{trial_id}#sponsors")
 
 
+def page_after(back: str, trial_id: int) -> str:
+    """Where a form goes when it is done: the page it was on if it says so, else the trial's."""
+    if back:
+        return back
+    return f"/trials/{trial_id}"
+
+
 @router.post("/trials/{trial_id}/pending")
 def set_pending(
     trial_id: int,
     background: BackgroundTasks,
     note: Annotated[str, Form()] = "",
+    back: Annotated[str, Form()] = "",
     user: auth_db.User = Depends(Requires("trial.pending.set")),
 ) -> Response:
     """Hide a trial from the public until an admin shows it again (ADR-013), with a note for staff."""
     with db.connect(actor=user.email) as conn:
-        if core.set_pending(conn, trial_id, or_none(note)):
+        if core.set_pending(conn, trial_id, or_none(note.replace("\x00", ""))):
             # the pages leave it out at once; the reports' counts once worked out again, after the answer is sent
             background.add_task(refresh_reports)
-    return see_other(f"/trials/{trial_id}")
+    return see_other(page_after(back, trial_id))
 
 
 @router.post("/trials/{trial_id}/show")
 def show_again(
-    trial_id: int, background: BackgroundTasks, user: auth_db.User = Depends(Requires("trial.pending.set"))
+    trial_id: int,
+    background: BackgroundTasks,
+    back: Annotated[str, Form()] = "",
+    user: auth_db.User = Depends(Requires("trial.pending.set")),
 ) -> Response:
     """Show a pending trial to the public again."""
     with db.connect(actor=user.email) as conn:
         if core.show_again(conn, trial_id):
             background.add_task(refresh_reports)
-    return see_other(f"/trials/{trial_id}")
+    return see_other(page_after(back, trial_id))
 
 
 @router.get("/sponsors", response_class=HTMLResponse)

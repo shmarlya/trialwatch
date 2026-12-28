@@ -15,11 +15,12 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from trialwatch import db
+from trialwatch import config, db
 from trialwatch.auth import actions, sessions
 from trialwatch.checks import settings as check_settings
 from trialwatch.checks.views import items_reported
 from trialwatch.db import auth as auth_db
+from trialwatch.db import feedback as feedback_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import overview
 from trialwatch.db import reference as reference_db
@@ -40,6 +41,10 @@ def auth_context(request: Request) -> dict:
     user = signed_in(request)
     attention = 0
     missing = []
+    user_reports = 0
+    if user is not None and actions.allowed(user.role, "report.handle"):
+        with db.connect_system() as conn:
+            user_reports = feedback_db.open_count(conn)
     if user is not None and actions.allowed(user.role, "job.view"):
         with db.connect_system() as conn:
             attention = jobs_db.needing_attention(conn)
@@ -50,6 +55,9 @@ def auth_context(request: Request) -> dict:
         "chart_roles": actions.ROLES,
         "who": Who(staff_view(request)),
         "jobs_needing_attention": attention,
+        "open_user_reports": user_reports,
+        # the form "Report incorrect data" and the privacy page are there (feedback/routes.py)
+        "takes_reports": config.privacy_contact() is not None,
         "reference_missing": missing,
     }
 

@@ -40,8 +40,8 @@ ACTIONS = (
            "withdrawn); every judgement is published by its run, nobody publishes by hand", (MODERATOR, ADMIN)),
     Action("trial.pending.set", "Set a trial to pending, which hides it from the public everywhere, and show it again",
            (ADMIN,)),
-    Action("report.handle", "Read what visitors reported as incorrect, with their names and email addresses, close "
-           "reports and delete the senders' details (/admin/reports)", (ADMIN,)),
+    Action("report.handle", "Read what visitors reported as incorrect, with the senders' email addresses, close "
+           "reports and delete those details (/admin/reports)", (ADMIN,)),
     Action("job.view", "See jobs (/admin/jobs), a job's page and its live progress", (MODERATOR, ADMIN)),
     Action("spend.view", "See what TrialWatch spent on paid APIs (/admin/spend)", (MODERATOR, ADMIN)),
     Action("trial.create", "Add a trial by hand with uploaded documents", (MODERATOR, ADMIN)),

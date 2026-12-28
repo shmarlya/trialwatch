@@ -280,7 +280,7 @@ runs. Everything it does, and what TrialWatch publishes by itself, is recorded a
 
 | Where | What |
 |---|---|
-| `web/app.py`, `web/deps.py`, `web/home.py` | the app (hosts, form origins, error pages, health) and what every route shares (templates, sign-in, the action guard, `with_error`); the public's home page, checked trials (`/checked`) and FAQ (`/faq`); staff's home page, the workflow |
+| `web/app.py`, `web/deps.py`, `web/visitor.py`, `web/home.py` | the app (hosts, form origins, error pages, health) and what every route shares (templates, sign-in, the action guard, `with_error`, the visitor's address behind Cloudflare); the public's home page, checked trials (`/checked`) and FAQ (`/faq`); staff's home page, the workflow |
 | `<part>/routes.py` | each part's pages and forms: `trials/`, `checks/`, `search/`, `gold/`, `sources/`, `jobs/` (queuing jobs, their live progress, schedules, spend), `auth/` (sign-in, users, the chart) |
 | `web/templates/`, `web/static/` | pages, and the brand and UI components ([STYLE.md](../STYLE.md), UI) |
 | `auth/` | accounts, passwords, sessions, the action chart |

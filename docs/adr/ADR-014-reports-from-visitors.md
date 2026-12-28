@@ -49,11 +49,13 @@ We choose option B: a report we can act on, and data we control.
 - **The personal data** is in `feedback.trial_report` only: not in addresses, logs, spans, metrics, the audit log or
   anything sent to a model. It is deleted 12 months after the report is closed, or at once on request, for every
   report sent with the same email address. What stays is the trial, the dates and how the report ended.
-- **Against programs:** a small sum in words ("What is seven plus four?"), good for one try; a field people don't see; at
-  least 3 seconds to fill in the form; length limits; 5 reports an hour from one address (kept in memory) and 60 from
+- **Against programs:** a small sum in words ("What is seven plus four?"), good for one try, right or wrong; a field people don't see; at
+  least 3 seconds to fill in the form; length limits; 5 reports an hour from one address (kept in memory for that hour) and 60 from
   everybody. No captcha of another company, with its script and cookies. The sum stops programs that spam every form,
   not one written for this site; the limits keep that one small.
-- **The privacy page** names who answers for the data. Without that name and address (`TRIALWATCH_PRIVACY_NAME`,
+- **The visitor's address** is the one Cloudflare names, believed only when Cloudflare is who connected to our proxy
+  (`web/visitor.py`): else visitors would share a limit, or write themselves a new address for each report.
+- **The privacy page** names who answers for the data, and Cloudflare, through which every report passes. Without that name and address (`TRIALWATCH_PRIVACY_NAME`,
   `TRIALWATCH_PRIVACY_EMAIL`) the form is off.
 - **No email to admins** in this version: the menu shows how many reports are open.
 

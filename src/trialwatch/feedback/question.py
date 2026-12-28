@@ -50,19 +50,33 @@ def _number(typed: str) -> int | None:
     return None
 
 
+def _right_answer(opened: int, nonce: str, signature: str) -> int | None:
+    """The answer the token was made for; None when it is not one of ours."""
+    for answer in range(len(NUMBERS)):
+        if hmac.compare_digest(_signature(opened, nonce, answer).encode(), signature.encode("utf-8", "replace")):
+            return answer
+    return None
+
+
 class UsedTokens:
-    """The tokens tried since they were made, in memory: each counts for one try."""
+    """The tokens tried, in memory, until they are too old to count anyway: each is good for one try, right or
+    wrong, else a program could try every answer on one form."""
+
+    # past this many the oldest go: a flood must not fill the memory
+    MOST = 10_000
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        # in the order they were tried, so the oldest come first
         self._until: dict[str, float] = {}
 
     def first_use(self, token: str) -> bool:
         now = time.time()
         with self._lock:
             for old, until in list(self._until.items()):
-                if until < now:
-                    del self._until[old]
+                if until > now and len(self._until) < self.MOST:
+                    break
+                del self._until[old]
             if token in self._until:
                 return False
             self._until[token] = now + MOST_SECONDS
@@ -73,20 +87,18 @@ _used = UsedTokens()
 
 
 def problem(token: str, typed: str) -> str | None:
-    """Why the answer does not count, in words for whoever typed it; None when it does."""
+    """Why the answer does not count, in words for whoever typed it; None when it does. Asking uses the token up."""
     again = "Please answer the new question."
     parts = token.split(".")
     if len(parts) != 3 or not (parts[0].isascii() and parts[0].isdigit()) or len(parts[0]) > 12:
         return again
     opened = int(parts[0])
-    answer = _number(typed)
-    if answer is None or not hmac.compare_digest(
-        _signature(opened, parts[1], answer).encode(), parts[2].encode("utf-8", "replace")
-    ):
-        return f"The answer to the question was not right. {again}"
+    right = _right_answer(opened, parts[1], parts[2])
     age = time.time() - opened
+    if right is None or age > MOST_SECONDS or not _used.first_use(token):
+        return again
+    if _number(typed) != right:
+        return f"The answer to the question was not right. {again}"
     if age < LEAST_SECONDS:
         return f"That was very quick. {again}"
-    if age > MOST_SECONDS or not _used.first_use(token):
-        return again
     return None

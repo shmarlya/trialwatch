@@ -25,6 +25,7 @@ from trialwatch.web.deps import (
     with_error,
     see_other,
 )
+from trialwatch.web.visitor import network_address
 
 router = APIRouter()
 
@@ -85,9 +86,7 @@ login_throttle = LoginThrottle()
 
 
 def throttle_keys(request: Request, email: str) -> list[str]:
-    address = "unknown"
-    if request.client is not None:
-        address = request.client.host
+    address = network_address(request)
     # an email longer than any allowed one is cut: a key must not keep whatever size was sent
     name = accounts.normalised_email(email[: accounts.LONGEST_EMAIL + 1])
     return [f"user:{name}", f"address:{address}"]

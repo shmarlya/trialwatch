@@ -8,7 +8,9 @@ import time
 
 import pytest
 from conftest import signed_in_client
+from fastapi import Request
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 from test_evidence import CT, seed
 from test_publication import judged
 
@@ -19,6 +21,7 @@ from trialwatch.feedback import question
 from trialwatch.feedback import routes as feedback_routes
 from trialwatch.jobs import worker
 from trialwatch.web import app as web
+from trialwatch.web import visitor
 
 PERSONAL = ("ada@analytical.example", "D2 is on page 14")
 
@@ -166,7 +169,9 @@ def test_without_a_contact_there_is_no_form(app_conn, trial, monkeypatch, admin_
 
 def test_the_privacy_page_names_who_answers_for_the_data(site):
     page = site.get("/privacy").text
-    assert "Test Owner" in page and "mailto:privacy@test.example" in page and "12 months" in page
+    assert (
+        "Cloudflare" in page and "Test Owner" in page and "mailto:privacy@test.example" in page and "12 months" in page
+    )
     assert 'href="/privacy"' in site.get("/").text
 
 
@@ -266,13 +271,87 @@ def test_the_question_counts_once_with_the_right_answer_in_digits_or_words(monke
     asked = question.ask()
     first, second = re.fullmatch(r"What is (\w+) plus (\w+)\?", asked.text).groups()
     total = question.NUMBERS.index(first) + question.NUMBERS.index(second)
-    assert "very quick" in question.problem(asked.token, str(total))
     later = time.time() + 10
     monkeypatch.setattr(question.time, "time", lambda: later)
-    assert "not right" in question.problem(asked.token, str(total + 1))
     assert question.problem(asked.token, question.NUMBERS[total].upper()) is None
     assert question.problem(asked.token, str(total)) is not None  # the same form sent again by a program
+    # a wrong answer uses the form up too: no trying every answer
+    tried = answered()["token"]
+    assert "not right" in question.problem(tried, "12")
+    assert question.problem(tried, "11") == "Please answer the new question."
     for token in ("", "a.b.c", "1.2", f"{'9' * 40}.x.y", asked.token.replace(".", ".é", 1), "1.x.é"):
         assert question.problem(token, "11") is not None
     old = answered(seconds_ago=question.MOST_SECONDS + 60)
     assert question.problem(old["token"], "11") == "Please answer the new question."
+
+
+def test_the_tried_tokens_stay_few(monkeypatch):
+    monkeypatch.setattr(question.UsedTokens, "MOST", 3)
+    used = question.UsedTokens()
+    for token in "abcde":
+        assert used.first_use(token)
+    assert len(used._until) == 3 and not used.first_use("e")
+
+
+def test_an_address_is_forgotten_after_its_hour_without_another_report(monkeypatch):
+    timers = []
+
+    class Timer:
+        def __init__(self, seconds, action):
+            timers.append((seconds, action))
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(feedback_routes.threading, "Timer", Timer)
+    throttle = feedback_routes.ReportThrottle()
+    assert throttle.try_counted(["203.0.113.7"]) and "203.0.113.7" in throttle._failures
+    [(seconds, action)] = timers
+    assert 60 * 60 < seconds < 61 * 60
+    later = time.monotonic() + seconds
+    monkeypatch.setattr(feedback_routes.time, "monotonic", lambda: later)
+    action()
+    assert throttle._failures == {}
+
+
+def test_visitors_behind_cloudflare_have_a_limit_each_and_cannot_make_up_an_address(site, trial, monkeypatch):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")
+    limit = feedback_routes.ReportThrottle.FAILURES
+
+    def refused_of(headers_of_each):
+        refused = 0
+        for headers in headers_of_each:
+            answer = site.post(f"/trials/{trial}/report", data=filled(), headers=headers, follow_redirects=False)
+            if answer.status_code != 303:
+                refused += 1
+        return refused
+
+    # different visitors through one Cloudflare server
+    many = [{"x-forwarded-for": "172.70.1.1", "cf-connecting-ip": f"203.0.113.{i}"} for i in range(limit + 3)]
+    assert refused_of(many) == 0
+    # one visitor who writes another address at the start of X-Forwarded-For each time
+    one = [
+        {"x-forwarded-for": f"198.51.100.{i}, 203.0.113.99, 172.70.1.1", "cf-connecting-ip": "203.0.113.99"}
+        for i in range(limit + 3)
+    ]
+    assert refused_of(one) == 3
+    # one who reaches our proxy without Cloudflare and makes up its header
+    direct = [{"x-forwarded-for": "192.0.2.50", "cf-connecting-ip": f"203.0.113.{i}"} for i in range(limit + 3)]
+    assert refused_of(direct) == 3
+
+
+@pytest.mark.parametrize(
+    ("proxy", "headers", "address"),
+    [
+        ("*", {"x-forwarded-for": "2606:4700::1", "cf-connecting-ip": "2001:db8:1:2:3::4"}, "2001:db8:1:2::/64"),
+        ("*", {"x-forwarded-for": "172.70.1.1", "cf-connecting-ip": "nonsense"}, "172.70.1.1"),
+        ("*", {"x-forwarded-for": "172.70.1.1"}, "172.70.1.1"),
+        ("*", {}, "127.0.0.1"),
+        # no proxy of ours: every such header is the visitor's own
+        ("", {"x-forwarded-for": "172.70.1.1", "cf-connecting-ip": "203.0.113.1"}, "127.0.0.1"),
+    ],
+)
+def test_the_address_a_visitor_is_counted_by(monkeypatch, proxy, headers, address):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", proxy)
+    request = Request({"type": "http", "client": ("127.0.0.1", 1), "headers": Headers(headers).raw})
+    assert visitor.network_address(request) == address

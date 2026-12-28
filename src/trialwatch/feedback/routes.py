@@ -3,6 +3,8 @@ reports on, and the privacy page. The form and the privacy page exist only once 
 personal data (config.privacy_contact): without a name and an address nobody may be asked for theirs."""
 
 import logging
+import threading
+import time
 from typing import Annotated
 
 import psycopg
@@ -18,6 +20,7 @@ from trialwatch.db import search as search_db
 from trialwatch.feedback import form, question
 from trialwatch.trials.routes import shown_judgement
 from trialwatch.web.deps import TEMPLATES, Requires, default_settings, or_none, see_other
+from trialwatch.web.visitor import network_address
 
 router = APIRouter()
 log = logging.getLogger("trialwatch.web")
@@ -28,10 +31,23 @@ SITE_LIMIT = 60
 
 
 class ReportThrottle(LoginThrottle):
-    """At most this many reports from one address in an hour. The address is kept in memory only."""
+    """At most this many reports from one address in an hour. The address is kept in memory only, and forgotten
+    when the hour is over, as the privacy page says: also when nobody sends another report."""
 
     FAILURES = 5
     WINDOW = 60 * 60
+
+    def try_counted(self, keys: list[str]) -> bool:
+        counted = super().try_counted(keys)
+        if counted:
+            timer = threading.Timer(self.WINDOW + 1, self.forget_old)
+            timer.daemon = True
+            timer.start()
+        return counted
+
+    def forget_old(self) -> None:
+        with self._lock:
+            self._sweep(time.monotonic())
 
 
 report_throttle = ReportThrottle()
@@ -121,11 +137,8 @@ def send_report(
                 errors.append(wrong)
         if errors:
             return form_page(request, row, run_id, typed, errors)
-        address = "unknown"
-        if request.client is not None:
-            address = request.client.host
         site_full = feedback_db.sent_in_the_last_hour(conn) >= SITE_LIMIT
-        if site_full or not report_throttle.try_counted([address]):
+        if site_full or not report_throttle.try_counted([network_address(request)]):
             log.warning("a report on trial %s was refused: too many in the last hour", trial_id)
             return form_page(request, row, run_id, typed, ["Too many reports just now. Please try in an hour."])
         report = feedback_db.NewReport(

@@ -237,3 +237,9 @@ def gold_dir() -> Path:
     if configured:
         return Path(configured)
     return REPOSITORY / "data" / "gold"
+
+
+def behind_proxy() -> bool:
+    """Whether only our own proxy reaches the web server (FORWARDED_ALLOW_IPS, which uvicorn reads too), so that
+    what it adds to a request's X-Forwarded-* headers is true."""
+    return bool(os.environ.get("FORWARDED_ALLOW_IPS", "").strip())

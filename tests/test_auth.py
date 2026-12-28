@@ -37,7 +37,8 @@ def test_the_chart_gives_the_public_only_published_results_and_recruiting_trials
 
 def test_an_admin_may_do_everything_and_a_moderator_curates():
     admin_only = ["check.run", "source.sync", "source.register", "source.configure", "job.stop.any", "job.retry",
-                  "schedule.edit", "spend.cap.set", "user.manage", "ops.view"]
+                  "schedule.edit", "spend.cap.set", "user.manage", "ops.view",
+                  "trial.pending.set"]
     for action in actions.ACTIONS:
         assert actions.allowed("admin", action.name), action.name
         if action.name in admin_only:

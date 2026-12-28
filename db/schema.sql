@@ -850,8 +850,26 @@ CREATE TABLE core.trial (
     created_by bigint NOT NULL,
     first_source smallint NOT NULL,
     merged_into bigint,
-    CONSTRAINT trial_check CHECK ((merged_into IS DISTINCT FROM id))
+    pending_at timestamp with time zone,
+    pending_by bigint,
+    pending_note text,
+    CONSTRAINT trial_check CHECK ((merged_into IS DISTINCT FROM id)),
+    CONSTRAINT trial_pending_check CHECK ((((pending_at IS NULL) = (pending_by IS NULL)) AND ((pending_note IS NULL) OR (pending_at IS NOT NULL))))
 );
+
+
+--
+-- Name: COLUMN trial.pending_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.trial.pending_at IS 'since when an admin hides the trial from the public; NULL: it is shown';
+
+
+--
+-- Name: COLUMN trial.pending_note; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.trial.pending_note IS 'why, for staff only';
 
 
 --
@@ -865,7 +883,7 @@ CREATE MATERIALIZED VIEW checks.reported_trial AS
     checks.items_reported(jc.parts) AS items_reported
    FROM (core.trial t
      JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
-  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
+  WHERE ((t.merged_into IS NULL) AND (t.pending_at IS NULL) AND (jc.withdrawn_at IS NULL))
   WITH NO DATA;
 
 
@@ -933,7 +951,7 @@ CREATE MATERIALIZED VIEW checks.reported_trial_country AS
             checks.items_reported(jc.parts) AS items_reported
            FROM (core.trial t
              JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
-          WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))) rt
+          WHERE ((t.merged_into IS NULL) AND (t.pending_at IS NULL) AND (jc.withdrawn_at IS NULL))) rt
      JOIN core.trial_location l ON ((l.trial_id = rt.trial_id)))
   GROUP BY rt.trial_id, rt.requirements, rt.label, rt.items_reported, (lower(l.country))
   WITH NO DATA;
@@ -992,7 +1010,7 @@ CREATE MATERIALIZED VIEW checks.reported_trial_sponsor AS
      JOIN checks.judgement_current jc ON ((jc.trial_id = t.id)))
      JOIN core.trial_sponsor s ON (((s.trial_id = t.id) AND s.is_primary AND (s.removed_at IS NULL))))
      JOIN core.organisation o ON (((o.id = s.organisation_id) AND (o.merged_into IS NULL))))
-  WHERE ((t.merged_into IS NULL) AND (jc.withdrawn_at IS NULL))
+  WHERE ((t.merged_into IS NULL) AND (t.pending_at IS NULL) AND (jc.withdrawn_at IS NULL))
   WITH NO DATA;
 
 
@@ -3606,7 +3624,7 @@ CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF merged_into ON 
 -- Name: trial report_change; Type: TRIGGER; Schema: core; Owner: -
 --
 
-CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF merged_into ON core.trial FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
+CREATE TRIGGER report_change AFTER INSERT OR DELETE OR UPDATE OF merged_into, pending_at ON core.trial FOR EACH STATEMENT EXECUTE FUNCTION checks.note_report_change();
 
 
 --
@@ -4307,6 +4325,14 @@ ALTER TABLE ONLY core.trial
 
 
 --
+-- Name: trial trial_pending_by_fkey; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.trial
+    ADD CONSTRAINT trial_pending_by_fkey FOREIGN KEY (pending_by) REFERENCES core.actor(id);
+
+
+--
 -- Name: trial_profile trial_profile_created_by_fkey; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -4584,4 +4610,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261129130000'),
     ('20261208120000'),
     ('20261227110000'),
-    ('20261228130000');
+    ('20261228130000'),
+    ('20261228150000');

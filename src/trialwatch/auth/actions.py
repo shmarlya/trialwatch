@@ -38,6 +38,8 @@ ACTIONS = (
            "and staff names in history", (MODERATOR, ADMIN)),
     Action("judgement.withdraw", "Withdraw a published judgement with a reason (it stays public, marked "
            "withdrawn); every judgement is published by its run, nobody publishes by hand", (MODERATOR, ADMIN)),
+    Action("trial.pending.set", "Set a trial to pending, which hides it from the public everywhere, and show it again",
+           (ADMIN,)),
     Action("job.view", "See jobs (/admin/jobs), a job's page and its live progress", (MODERATOR, ADMIN)),
     Action("spend.view", "See what TrialWatch spent on paid APIs (/admin/spend)", (MODERATOR, ADMIN)),
     Action("trial.create", "Add a trial by hand with uploaded documents", (MODERATOR, ADMIN)),

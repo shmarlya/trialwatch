@@ -197,7 +197,8 @@ Every judgement without an error is published by its run as the run finishes (al
 whatever it found; nobody publishes by hand and nothing waits for review.
 
 A moderator or admin may withdraw a published judgement with a reason (`judgement.withdraw`); it stays public,
-marked withdrawn with that reason and the date, so nothing disappears silently. This is the only manual step.
+marked withdrawn with that reason and the date. An admin can also set a whole trial to pending, which hides it from
+the public until an admin shows it again ([ADR-013](adr/ADR-013-pending-trials.md)). No run needs either step.
 
 **What the public sees** (`view.published`):
 - **The home page:** the search for trials that recruit now; when the last scheduled run was and the next is due
@@ -215,7 +216,7 @@ marked withdrawn with that reason and the date, so nothing disappears silently. 
     a table, and each country's sponsors and trials;
   - **by sponsor:** every primary sponsor, and each sponsor's countries and trials, in one country or all.
 
-  Counts are each trial's current published result, withdrawn ones left out (`db/reports.py`, `web/reports.py`).
+  Counts are each trial's current published result, withdrawn ones and pending trials left out (`db/reports.py`, `web/reports.py`).
   Countries are matched to the map by `geo/countries.py` `map_code` (`geo/world.json`, written from svgMap by
   `tools/world_names.py`).
 - **The FAQ** (`/faq`).
@@ -331,7 +332,7 @@ erDiagram
 | `checks.confirmation` | a run that judged a trial exactly as its current judgement, with no new model call: that judgement is current from the confirming run's start |
 | `checks.judgement_current` (view) | the judgement each trial shows, to staff and the public alike: the newest successful one per requirement set from a run that has ended (public from then: `published_at`), when it was last made or confirmed (`checked_at`, `confirmed_by`), whether it is outdated since, and its withdrawal; it reads which one that is from `checks.judgement_latest` |
 | `checks.judgement_latest` | which judgement is current per trial and requirement set, kept by triggers as a run finishes (or a judgement is added to a finished run), so a page finds it by index instead of sorting every judgement |
-| `checks.reported_trial`, `_country`, `_sponsor` (materialized views) | what the public reports count: each checked trial's current result and share of items reported, not withdrawn, once in all, once per country it runs in (lower-cased: `key`) and once per primary sponsor; worked out again (`db/reports.refresh`, concurrently: pages keep reading) after each job, in the worker's housekeeping and a running job's heartbeat (so within a minute, even during a long job), and right after a withdrawal or a sponsor added or removed on the site (all three in one snapshot) |
+| `checks.reported_trial`, `_country`, `_sponsor` (materialized views) | what the public reports count: each checked trial's current result and share of items reported, not withdrawn and its trial not pending, once in all, once per country it runs in (lower-cased: `key`) and once per primary sponsor; worked out again (`db/reports.refresh`, concurrently: pages keep reading) after each job, in the worker's housekeeping and a running job's heartbeat (so within a minute, even during a long job), and right after a withdrawal, a trial set to pending or shown again, or a sponsor added or removed on the site (all in one snapshot) |
 | `checks.report_change`, `checks.report_refresh` | a row per statement that changed what the reports count since they were last worked out (added by triggers on runs, judgements, trials, locations, sponsors and organisations); and when they were last worked out, in how many ms |
 
 ## Claude API

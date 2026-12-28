@@ -157,7 +157,8 @@ See [checks](checks.md).
 | **Trace** | Every step of judging one trial in one run (`checks.step`): questions, pages, retrieval, each model call as sent and answered, quote checks, rules. |
 | **Outdated judgement** | A current judgement whose inputs changed after it was made. It still shows, marked outdated. |
 | **Published judgement** | A judgement the public sees (ADR-007): every judgement without an error, once its run has finished; a withdrawn one stays public, marked. |
-| **Withdrawal** | A moderator or admin takes back a published judgement with a reason. It stays public, marked withdrawn; this is the only manual step. |
+| **Withdrawal** | A moderator or admin takes back a published judgement with a reason. It stays public, marked withdrawn. |
+| **Pending trial** | A trial an admin hides from the public while something about it is looked into (ADR-013). Its address says only that it is being reviewed; an admin shows it again. |
 | **Reading** | How our answers to the 24 items give the label a gold dataset's reviewers would have given (`gold/readings/`, ADR-011): nothing is asked twice. |
 | **False accusation** | Our answers, read that way, say a trial's results are not fully reported where the reviewers found them full. The costliest error (ADR-001). |
 | **Due-date rules** | Bruckner et al.'s rules for which trials are due and whether results came on time, in plain code (`gold/converters/due_date.py`); they reproduce all 277 of their verdicts. |

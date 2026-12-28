@@ -1375,6 +1375,28 @@ def save_page_looks(conn: psycopg.Connection, sha256: bytes, looks: Mapping[int,
 
 # --- what checks read --------------------------------------------------------------------------
 
+def set_pending(conn: psycopg.Connection, trial_id: int, note: str | None) -> bool:
+    """Hide the trial from the public (ADR-013), as the session's actor, with a note for staff. False if
+    there is no such trial or it is pending already."""
+    cursor = conn.execute(
+        "UPDATE core.trial SET pending_at = clock_timestamp(), "
+        "pending_by = current_setting('trialwatch.actor')::bigint, pending_note = %s "
+        "WHERE id = %s AND pending_at IS NULL",
+        (note, trial_id),
+    )
+    return cursor.rowcount == 1
+
+
+def show_again(conn: psycopg.Connection, trial_id: int) -> bool:
+    """Show a pending trial to the public again. False if it was not pending."""
+    cursor = conn.execute(
+        "UPDATE core.trial SET pending_at = NULL, pending_by = NULL, pending_note = NULL "
+        "WHERE id = %s AND pending_at IS NOT NULL",
+        (trial_id,),
+    )
+    return cursor.rowcount == 1
+
+
 def trials_with_scheme(conn: psycopg.Connection, scheme: str, values: Sequence[str]) -> dict[str, int]:
     """Identifier value -> trial id (after merges) for the values known under one scheme."""
     found = {}

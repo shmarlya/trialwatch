@@ -103,10 +103,13 @@ def run_page(
         prompt_text, params = overview.run_prompt(conn, run_id)
         # the run's setup is public; its judgements only once published, and its tallies only for staff;
         # the public opens only a run with a published judgement
-        judgements = overview.run_judgements(conn, run_id, published_only=not staff_view(request))
+        public = not staff_view(request)
+        judgements = overview.run_judgements(conn, run_id, published_only=public)
         # the judgements it judged exactly as before, which it confirmed instead of saving them again
-        confirmed = overview.run_confirmations(conn, run_id) if run.finished_at is not None else []
-        if not judgements and not confirmed and not staff_view(request):
+        confirmed = []
+        if run.finished_at is not None:
+            confirmed = overview.run_confirmations(conn, run_id, published_only=public)
+        if not judgements and not confirmed and public:
             raise HTTPException(404, f"no run {run_id}")
     context = {
         "run": run,

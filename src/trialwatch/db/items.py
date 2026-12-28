@@ -1,5 +1,5 @@
 """Queries behind the report on the 24 items of Annex IV (web/items.py): what each trial's current published
-judgement says of every item, withdrawn ones left out. A judgement's parts are the items' answers
+judgement says of every item, withdrawn ones and pending trials left out. A judgement's parts are the items' answers
 (checks/requirements.py ITEM_ANSWERS). A trial in which nobody took part is counted apart: most items make no
 sense for it, so it is in no share."""
 
@@ -18,7 +18,7 @@ _IN_COUNTRY = """(%(country)s::text IS NULL OR EXISTS (
 _CURRENT = """
     FROM checks.judgement_latest cur
     JOIN checks.judgement j ON j.run_id = cur.run_id AND j.trial_id = cur.trial_id
-    JOIN core.trial t ON t.id = cur.trial_id AND t.merged_into IS NULL"""
+    JOIN core.trial t ON t.id = cur.trial_id AND t.merged_into IS NULL AND t.pending_at IS NULL"""
 _COUNTED = """
    WHERE cur.requirements = %(requirements)s AND j.withdrawn_at IS NULL"""
 

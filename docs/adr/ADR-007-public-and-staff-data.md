@@ -1,6 +1,6 @@
 # ADR-007: What the public sees, and what only staff see
 
-**Status:** accepted · **Date:** 2026-11-21 · **Session:** — · **Cards:** — · **Exam:** — · **Supersedes:** ADR-001's publication rule · **Amended by:** ADR-008, ADR-011 · **Revised:** 2026-11-22
+**Status:** accepted · **Date:** 2026-11-21 · **Session:** — · **Cards:** — · **Exam:** — · **Supersedes:** ADR-001's publication rule · **Amended by:** ADR-008, ADR-011, ADR-013 · **Revised:** 2026-11-22
 
 > **The rule (revised 2026-11-22).** Every judgement without an error is published automatically by its run as
 > the run finishes, whatever its label (full, not full or undecided), with its agreement with the gold datasets
@@ -17,6 +17,9 @@
 > reviewers answered two of its 24 items, so a share next to the whole result would promise too much. The trial page
 > linked to the comparison with them instead (`/comparison`), until that page was hidden from the public the same
 > day.
+>
+> **Amended by ADR-013 (2026-12-28):** an admin can set a trial to pending, which hides it, with its result, until an
+> admin shows it again. So a published result no longer always stays public.
 
 ## Question
 

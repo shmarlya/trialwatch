@@ -1,7 +1,8 @@
 """How many trials TrialWatch follows, and how many of them each page counts: every trial (the trials page),
 recruiting now (patient search), with a results document, with a summary of results, and checked (the checked
 trials page). Per source and in all, so a person can see why the pages' numbers differ: most trials are still
-running, and only a trial whose registry holds a results document can be checked."""
+running, and only a trial whose registry holds a results document can be checked. Pending trials (ADR-013) are in
+no number."""
 
 from dataclasses import dataclass
 
@@ -54,7 +55,7 @@ def trial_numbers(conn: psycopg.Connection, requirements: str) -> list[TrialNumb
                 LEFT JOIN recruiting r ON r.trial_id = t.id
                 LEFT JOIN with_results w ON w.trial_id = t.id
                 LEFT JOIN checked c ON c.trial_id = t.id
-                WHERE t.merged_into IS NULL
+                WHERE t.merged_into IS NULL AND t.pending_at IS NULL
             )
             SELECT s.code AS source, s.name,
                    count(DISTINCT t.id)::int AS trials,

@@ -108,7 +108,7 @@ PRIVATE_ATTRIBUTES = (
 )
 # Pages whose errors may quote what someone searched for: their error log line keeps only the error's
 # type (web/app.py; every span keeps only an error's type anyway)
-PRIVATE_PATHS = ("/find",)
+PRIVATE_PATHS = ("/find", "/api/recruiting")
 # ... or what someone wrote about themselves in a report of incorrect data (feedback/routes.py)
 PRIVATE_PATTERNS = (re.compile(r"/trials/[^/]+/report"), re.compile(r"/admin/reports(/.*)?"))
 # Not traced: the health checks Docker and the proxy make every few seconds

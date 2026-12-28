@@ -72,6 +72,7 @@ def test_a_search_leaves_no_trace_of_what_was_searched_for(traced_app, app_conn,
     client = TestClient(traced_app, raise_server_exceptions=False)
     assert client.get("/find", params={"q": f"{SECRET} Paris"}).status_code == 200
     assert client.get("/find", params={"what": SECRET, "where": "Lyon", "km": "25"}).status_code == 200
+    assert client.get("/api/recruiting", params={"what": SECRET, "where": "Lyon"}).status_code == 200
 
     # an error while searching, inside search.find's span, whose message quotes the search
     def fails_quoting_the_search(*args, **kwargs):

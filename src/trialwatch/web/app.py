@@ -52,7 +52,7 @@ from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
 from trialwatch.sources import routes as sources_routes
 from trialwatch.trials import routes as trials_routes
-from trialwatch.web import health_page, home, items, reports
+from trialwatch.web import api, health_page, home, items, reports
 from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page, see_other
 
 
@@ -269,6 +269,7 @@ PARTS = (
     home,
     reports,
     items,
+    api,
     trials_routes,
     feedback_routes,
     checks_routes,

@@ -58,7 +58,7 @@ def find(
         if params.given():
             # without GeoNames a place is read as a word (db/reference.py): the page says so
             places_missing = reference_db.GEONAMES in reference_db.missing(conn)
-            result = _counted_find(conn, params)
+            result = counted_find(conn, params)
             links = finding.links(params, result)
             urls = result.urls
             why = result.why
@@ -89,7 +89,7 @@ def find(
     return response
 
 
-def _counted_find(conn: psycopg.Connection, params: finding.SearchParams) -> finding.SearchPage:
+def counted_find(conn: psycopg.Connection, params: finding.SearchParams) -> finding.SearchPage:
     """The search, counted by how it went (hits, empty, error) and timed, for Grafana."""
     started = time.monotonic()
     outcome = "error"

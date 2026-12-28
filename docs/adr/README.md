@@ -20,6 +20,7 @@ ones start from the [template](ADR-template.md).
 | [ADR-012](ADR-012-no-person-in-a-run.md) | No person in a run: a trial that can't be read counts as not reported | accepted |
 | [ADR-013](ADR-013-pending-trials.md) | An admin can hide a trial while it is looked into (amends ADR-007) | accepted |
 | [ADR-014](ADR-014-reports-from-visitors.md) | Visitors report incorrect data; only admins read it, and it is deleted after 12 months | accepted |
+| [ADR-015](ADR-015-data-addresses.md) | Two read-only addresses give programs the search and a published result as JSON | accepted |
 
 The [AI decision map](ai-decision-map.md) lists the 21 decisions every production AI system has to make, each
 tied to a TrialWatch case and a lab; the [roadmap](roadmap.md) of 2026-11-01 orders them into ADR sessions.

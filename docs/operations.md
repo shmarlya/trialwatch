@@ -160,6 +160,10 @@ names) and takes form posts only from its own pages. A stored PDF opens in the b
 other file is downloaded; uploads must be PDFs. Served on a network, it needs HTTPS in front (compose's `caddy`): off
 this machine the session cookie is sent over HTTPS only.
 
+Programs get JSON at two public, read-only addresses ([ADR-015](adr/ADR-015-data-addresses.md)):
+`/api/recruiting?what=diabetes&where=Paris` (the search of `/find`, with its parameters) and
+`/api/results/2023-500097-11-00` (a trial's published result, item by item).
+
 The web server takes its database connections from a pool (`src/trialwatch/db/__init__.py`, opened when the server
 starts); a connection goes back with its session reset, so a request never writes as the one before it or holds
 its locks. The worker and the command line open a connection of their own each time.

@@ -222,6 +222,32 @@ def remove_sponsor(
     return see_other(f"/trials/{trial_id}#sponsors")
 
 
+@router.post("/trials/{trial_id}/pending")
+def set_pending(
+    trial_id: int,
+    background: BackgroundTasks,
+    note: Annotated[str, Form()] = "",
+    user: auth_db.User = Depends(Requires("trial.pending.set")),
+) -> Response:
+    """Hide a trial from the public until an admin shows it again (ADR-013), with a note for staff."""
+    with db.connect(actor=user.email) as conn:
+        if core.set_pending(conn, trial_id, or_none(note)):
+            # the pages leave it out at once; the reports' counts once worked out again, after the answer is sent
+            background.add_task(refresh_reports)
+    return see_other(f"/trials/{trial_id}")
+
+
+@router.post("/trials/{trial_id}/show")
+def show_again(
+    trial_id: int, background: BackgroundTasks, user: auth_db.User = Depends(Requires("trial.pending.set"))
+) -> Response:
+    """Show a pending trial to the public again."""
+    with db.connect(actor=user.email) as conn:
+        if core.show_again(conn, trial_id):
+            background.add_task(refresh_reports)
+    return see_other(f"/trials/{trial_id}")
+
+
 @router.get("/sponsors", response_class=HTMLResponse)
 def sponsors_page(request: Request, q: str = "", user: auth_db.User = Depends(Requires("view"))) -> HTMLResponse:
     search = q.strip()
@@ -259,6 +285,10 @@ def trial_page(
         row = overview.trial_row(conn, trial_id, default_settings().requirements, published_only=not staff)
         if row is None:
             raise HTTPException(404, f"no trial {trial_id}")
+        if row.pending_at is not None and not staff:
+            # nothing of it but that it is being looked at, and no search engine keeps the page (ADR-013)
+            headers = {"X-Robots-Tag": "noindex", "Cache-Control": "no-store"}
+            return TEMPLATES.TemplateResponse(request, "pending.html", {"row": row}, headers=headers)
         # the public sees only published judgements, each with its whole trace, and only trials that have
         # one, or that recruit now (ADR-008: what someone looking for a trial to join needs)
         judgements = overview.trial_judgements(conn, trial_id, published_only=not staff)

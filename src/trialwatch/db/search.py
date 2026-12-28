@@ -146,9 +146,13 @@ STILL_RECRUITING = """NOT EXISTS (
     SELECT FROM core.trial_source ts JOIN core.source_listing l USING (source_id, source_key)
     WHERE ts.trial_id = d.trial_id AND (l.recruiting IS FALSE OR l.delisted_at IS NOT NULL))"""
 
+# An admin does not hide it (ADR-013)
+NOT_PENDING = "NOT EXISTS (SELECT FROM core.trial t WHERE t.id = d.trial_id AND t.pending_at IS NOT NULL)"
+
 
 def public_recruiting(conn: psycopg.Connection, trial_id: int) -> bool:
-    """The trial recruits now (as search finds it): its page is public without a judgement (ADR-008)."""
+    """The trial recruits now (as search finds it): its page is public without a judgement (ADR-008),
+    unless it is pending, which its page says instead (ADR-013)."""
     row = conn.execute(
         f"SELECT EXISTS (SELECT FROM search.document d WHERE d.trial_id = %s AND d.recruiting AND {STILL_RECRUITING})",
         (trial_id,),
@@ -216,7 +220,7 @@ class SearchHit:
 
 def _conditions(f: SearchFilter, params: dict) -> list[str]:
     """The WHERE conditions of the filter on search.document d (q.query is the tsquery)."""
-    conditions = ["d.recruiting", STILL_RECRUITING]
+    conditions = ["d.recruiting", STILL_RECRUITING, NOT_PENDING]
     if f.tsquery is not None:
         conditions.append("d.tsv @@ q.query")
     if f.country is not None:
@@ -590,13 +594,15 @@ def document_annotation(conn: psycopg.Connection, trial_id: int) -> Annotation |
 
 def recruiting_count(conn: psycopg.Connection) -> int:
     """How many trials search can find: recruiting now, and not since called otherwise by their list (as the
-    search itself keeps them, STILL_RECRUITING)."""
-    row = conn.execute(f"SELECT count(*)::int FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING}").fetchone()
+    search itself keeps them, STILL_RECRUITING), not pending."""
+    row = conn.execute(
+        f"SELECT count(*)::int FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING} AND {NOT_PENDING}"
+    ).fetchone()
     return row[0]
 
 
 def recruiting_trials(conn: psycopg.Connection) -> list[int]:
-    """Every trial patient search shows as recruiting now, in trial order."""
+    """Every trial that recruits now, in trial order; pending ones too: they are kept up to date while hidden."""
     rows = conn.execute(
         f"SELECT d.trial_id FROM search.document d WHERE d.recruiting AND {STILL_RECRUITING} ORDER BY d.trial_id"
     ).fetchall()

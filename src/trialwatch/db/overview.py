@@ -44,6 +44,10 @@ class TrialRow:
     created_at: datetime
     created_by: str
     merged_into: int | None
+    # an admin hides it from the public (ADR-013): since when, who and why; None: it is shown
+    pending_at: datetime | None
+    pending_by: str | None
+    pending_note: str | None
     documents: int
     results_documents: int
     pages: int
@@ -86,6 +90,7 @@ def _trial_rows(published_only: bool) -> str:
              WHERE s.trial_id = t.id AND s.removed_at IS NULL) AS sponsor,
            reg.r->>'status' AS status,
            t.created_at, a.name AS created_by, t.merged_into,
+           t.pending_at, (SELECT p.name FROM core.actor p WHERE p.id = t.pending_by) AS pending_by, t.pending_note,
            (SELECT count(*)::int FROM core.trial_document l WHERE l.trial_id = t.id AND l.removed_at IS NULL)
                AS documents,
            (SELECT count(*)::int FROM core.trial_document l JOIN core.document d ON d.id = l.document_id
@@ -461,9 +466,10 @@ _JUDGEMENT_ROWS = f"""
         FROM core.llm_call c WHERE c.check_run_id = j.run_id AND c.trial_id = j.trial_id
     ) calls
 """
-# Keeps only published judgements (withdrawn ones too: they stay public, marked) when %(published_only)s
+# Keeps only published judgements (withdrawn ones too: they stay public, marked) of trials that are not
+# pending (ADR-013) when %(published_only)s
 _PUBLISHED_FILTER = """
-      AND (NOT %(published_only)s OR (j.error IS NULL AND r.finished_at IS NOT NULL))
+      AND (NOT %(published_only)s OR (j.error IS NULL AND r.finished_at IS NOT NULL AND t.pending_at IS NULL))
 """
 
 
@@ -605,6 +611,7 @@ _PUBLISHED_TRIALS = f"""
     JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s
     LEFT JOIN LATERAL (SELECT {_LATEST_REGISTERED} AS r) reg ON true
 """ + _trial_filter() + """
+              AND t.pending_at IS NULL
               AND (%(status)s::text IS NULL OR reg.r->>'status' = %(status)s)
               AND (%(checked_from)s::date IS NULL OR jc.checked_at >= %(checked_from)s::date)
               AND (%(checked_to)s::date IS NULL OR jc.checked_at < %(checked_to)s::date + 1)
@@ -677,7 +684,7 @@ def published_trial_countries(conn: psycopg.Connection, requirements: str) -> li
     rows = conn.execute(
         "SELECT DISTINCT l.country FROM core.trial_location l JOIN core.trial t ON t.id = l.trial_id"
         " JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s"
-        " WHERE t.merged_into IS NULL ORDER BY 1",
+        " WHERE t.merged_into IS NULL AND t.pending_at IS NULL ORDER BY 1",
         {"requirements": requirements},
     ).fetchall()
     return [row[0] for row in rows]
@@ -777,7 +784,7 @@ def published_trial_statuses(conn: psycopg.Connection, requirements: str) -> lis
         "SELECT DISTINCT reg.r->>'status' AS status FROM core.trial t"
         " JOIN checks.judgement_current jc ON jc.trial_id = t.id AND jc.requirements = %(requirements)s"
         " LEFT JOIN LATERAL (SELECT " + _LATEST_REGISTERED + " AS r) reg ON true"
-        " WHERE t.merged_into IS NULL AND reg.r->>'status' IS NOT NULL ORDER BY 1",
+        " WHERE t.merged_into IS NULL AND t.pending_at IS NULL AND reg.r->>'status' IS NOT NULL ORDER BY 1",
         {"requirements": requirements},
     ).fetchall()
     return [row[0] for row in rows]
@@ -796,16 +803,25 @@ def process_actor_names(conn: psycopg.Connection) -> set[str]:
 def file_is_public(conn: psycopg.Connection, sha256: bytes) -> bool:
     """Whether the public may open this stored file (ADR-007): a version of a document a registry or
     publications source gave, or a file a published judgement quotes (withdrawn or not). A file only a
-    person uploaded stays with staff until a published judgement cites it."""
+    person uploaded stays with staff until a published judgement cites it. A file of pending trials only
+    (ADR-013) is closed; one that a trial still shown shares stays open."""
     row = conn.execute(
         """
-        SELECT EXISTS (SELECT FROM core.document_version v JOIN core.document d ON d.id = v.document_id
+        WITH of_trial AS (
+            SELECT t.pending_at, t.merged_into FROM core.document_version v
+              JOIN core.trial_document l ON l.document_id = v.document_id
+              JOIN core.trial t ON t.id = l.trial_id
+             WHERE v.file_sha256 = %(sha)s
+        )
+        SELECT (NOT EXISTS (SELECT FROM of_trial WHERE pending_at IS NOT NULL)
+                OR EXISTS (SELECT FROM of_trial WHERE pending_at IS NULL AND merged_into IS NULL))
+           AND (EXISTS (SELECT FROM core.document_version v JOIN core.document d ON d.id = v.document_id
                          JOIN core.source s ON s.id = d.source_id
                         WHERE v.file_sha256 = %(sha)s AND s.kind <> 'manual')
             OR EXISTS (SELECT FROM checks.answer a
                          JOIN checks.judgement j ON j.run_id = a.run_id AND j.trial_id = a.trial_id AND j.error IS NULL
                          JOIN checks.run r ON r.id = a.run_id AND r.finished_at IS NOT NULL
-                        WHERE a.file_sha256 = %(sha)s)
+                        WHERE a.file_sha256 = %(sha)s))
         """,
         {"sha": sha256},
     ).fetchone()
@@ -1281,8 +1297,9 @@ class ConfirmationRow:
     parts: dict
 
 
-def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[ConfirmationRow]:
-    """The judgements this run confirmed (the same outcome, no new model call), by trial name."""
+def run_confirmations(conn: psycopg.Connection, run_id: int, published_only: bool = False) -> list[ConfirmationRow]:
+    """The judgements this run confirmed (the same outcome, no new model call), by trial name; without those of
+    pending trials (ADR-013) if `published_only`."""
     with conn.cursor(row_factory=class_row(ConfirmationRow)) as cur:
         return cur.execute(
             f"""
@@ -1290,10 +1307,10 @@ def run_confirmations(conn: psycopg.Connection, run_id: int) -> list[Confirmatio
             FROM checks.confirmation c
             JOIN core.trial t ON t.id = c.trial_id
             JOIN checks.judgement j ON j.run_id = c.judgement_run_id AND j.trial_id = c.trial_id
-            WHERE c.run_id = %s
+            WHERE c.run_id = %(run)s AND (NOT %(published_only)s OR t.pending_at IS NULL)
             ORDER BY name
             """,
-            (run_id,),
+            {"run": run_id, "published_only": published_only},
         ).fetchall()
 
 

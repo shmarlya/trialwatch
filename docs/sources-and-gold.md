@@ -245,7 +245,7 @@ erDiagram
 | `core.source` | where data comes from: code, kind (registry, publications, manual), adapter, enabled, config |
 | `core.ingest_run` | one run of a source adapter (list or transfer): what it was asked, status, counts, errors |
 | `core.identifier_scheme` | identifier kinds and the pattern a value must match (eu-ct, eudract, nct, isrctn, who-utn, trialwatch, ema-org) |
-| `core.trial` | a trial, whatever the source: our own id; `merged_into` when a person confirms a duplicate |
+| `core.trial` | a trial, whatever the source: our own id; `merged_into` when a person confirms a duplicate; `pending_at` (by, note) while an admin hides it from the public (ADR-013) |
 | `core.trial_identifier` | every known id, normalised, pointing to one trial |
 | `core.trial_source` | a source's own key → one trial |
 | `core.trial_record` | what a source says, one row per version: payload as received, `registered` normalised |

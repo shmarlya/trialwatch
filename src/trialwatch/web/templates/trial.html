@@ -14,6 +14,16 @@
   {% if transferable %}<span class="small muted">fetches the record and its documents</span>{% endif %}{% endif %}
   {% if can("trial.document.upload") %}<a class="button secondary" href="#upload">Upload a document</a>{% endif %}
 </div>
+{% if row.pending_at %}
+<div class="alert"><b>Pending:</b> hidden from the public since {{ when(row.pending_at) }}, by {{ who(row.pending_by) }}.{% if row.pending_note %} {{ row.pending_note }}{% endif %} The weekly run still updates it.
+  {% if can("trial.pending.set") %}<form class="inline" method="post" action="/trials/{{ row.id }}/show"><button class="secondary small">Show it again</button></form>{% endif %}
+</div>
+{% elif can("trial.pending.set") %}
+<form class="inline" method="post" action="/trials/{{ row.id }}/pending">
+  <input type="text" name="note" placeholder="why, for staff only (no names)"> <button class="secondary small">Set to pending</button>
+  <span class="small muted">hides the trial from the public until an admin shows it again</span>
+</form>
+{% endif %}
 {% if row.open_duplicates and can("view.internal") %}<p><span class="badge error">possible duplicate</span></p>{% endif %}
 
 <div class="grid">
@@ -385,7 +395,7 @@
     <td class="small">{{ entry.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
     <td class="small">{{ who(entry.actor) }} <span class="muted">({{ entry.actor_kind }})</span></td>
     <td class="small">{{ entry.action }} {{ entry.table_name.replace("core.", "") }}</td>
-    <td class="small muted">{% set changed = entry.new_row or entry.old_row %}{% if entry.table_name == "core.trial_identifier" %}{{ changed.scheme }} {{ changed.value }}{% elif entry.table_name == "core.trial_document" %}document {{ changed.document_id }} ({{ changed.basis }}){% elif entry.table_name == "core.trial_record" %}{{ "record from source" }} {{ changed.source_key }}{% elif entry.table_name == "core.trial_source" %}source key {{ changed.source_key }}{% endif %}{% if entry.note %} · {{ entry.note }}{% endif %}</td>
+    <td class="small muted">{% set changed = entry.new_row or entry.old_row %}{% if entry.table_name == "core.trial_identifier" %}{{ changed.scheme }} {{ changed.value }}{% elif entry.table_name == "core.trial_document" %}document {{ changed.document_id }} ({{ changed.basis }}){% elif entry.table_name == "core.trial_record" %}{{ "record from source" }} {{ changed.source_key }}{% elif entry.table_name == "core.trial_source" %}source key {{ changed.source_key }}{% elif entry.table_name == "core.trial" and entry.action == "update" and can("view.internal") %}{% if entry.new_row.pending_at and not entry.old_row.pending_at %}set to pending{% elif entry.old_row.pending_at and not entry.new_row.pending_at %}shown again{% endif %}{% endif %}{% if entry.note %} · {{ entry.note }}{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="4" class="muted">No history.</td></tr>{% endfor %}
 {% endcall %}

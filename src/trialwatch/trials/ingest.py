@@ -233,12 +233,12 @@ class TransferResult:
     # "key" or "key/what" -> what went wrong, that another try may mend (a download, a reading cut off)
     failed: dict[str, str] = field(default_factory=dict)
     # "key/what" -> what went wrong that trying again would not mend: a file whose bytes can't be read,
-    # or that the source publishes cut short (the same bytes on two downloads). The trial's transfer
-    # records it as failed (a person sees it; it becomes stuck); the job does not fail and try again.
+    # or that the source publishes cut short (the same bytes on two downloads). The trial's transfer can
+    # still complete, and its check reads the other documents (ADR-012); the next refresh tries again.
     left: dict[str, str] = field(default_factory=dict)
 
     def problems(self) -> dict[str, str]:
-        """Everything that went wrong: what may be mended by trying again, and what is left to people."""
+        """Everything that went wrong: what may be mended by trying again, and what is not (`left`)."""
         return {**self.failed, **self.left}
 
     def counts(self) -> dict:
@@ -511,7 +511,13 @@ def _finish_one(
     read = reading.pages.finish(conn)
     result.pages += read.pages
     for sha, message in read.failed.items():
-        errors[f"file {sha}"] = message
+        if sha not in read.unreadable:
+            errors[f"file {sha}"] = message
+            continue
+        if sha in reading.fetched.cut_short:
+            # the same file, named once: this message says more
+            result.left.pop(f"{key}/{reading.fetched.cut_short[sha]}", None)
+        result.left[f"{key}/file {sha}"] = message
     unread = core.files_without_pages(conn, [trial_id], kinds=kinds)
     own = reading.pages.files
     if own is not None:
@@ -535,14 +541,8 @@ def _finish_one(
         errors=errors,
         document_kinds=kinds,
     )
-    unreadable = set()
-    for sha in read.unreadable:
-        unreadable.add(f"file {sha}")
     for where, message in errors.items():
-        if where in unreadable:
-            result.left[f"{key}/{where}"] = message
-        else:
-            result.failed[f"{key}/{where}"] = message
+        result.failed[f"{key}/{where}"] = message
     if status == "complete":
         result.complete += 1
     return status
@@ -593,6 +593,8 @@ class Saved:
     errors: dict[str, str] = field(default_factory=dict)
     # what went wrong besides the evidence (e.g. reading the sponsors): reported, not blocking
     warnings: dict[str, str] = field(default_factory=dict)
+    # files the source publishes cut short: short sha256 -> the document's key in `warnings`
+    cut_short: dict[str, str] = field(default_factory=dict)
 
 
 def _fetch(source: str, adapter: Adapter, key: str) -> dict:
@@ -762,6 +764,8 @@ def _save_document(
             return
     file, suspect = _download(adapter, key, document, saved)
     with file:
+        if suspect is not None:
+            saved.cut_short[file.sha256().hex()[:12]] = f"document {document.key}"
         stored = core.save_document_version(
             conn,
             source=source,

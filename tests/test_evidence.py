@@ -25,7 +25,7 @@ from trialwatch.db import SESSION_OPTIONS, core
 from trialwatch.db import checks as checks_db
 from trialwatch.db import overview
 from trialwatch.sources import ctis
-from trialwatch.trials import ingest
+from trialwatch.trials import ingest, ocr, pages
 
 CT = "1999-000000-00-00"
 CT_2 = "1999-000000-00-09"
@@ -102,12 +102,15 @@ class PageTexts:
         return texts
 
 
-def seed(conn, pages=PAGES, ct_number=CT):
-    """The trial and its results summary through the CTIS adapter, with these page texts. Returns the trial id."""
+def seed(conn, pages=PAGES, ct_number=CT, extract=None):
+    """The trial and its results summary through the CTIS adapter, with these page texts, or as `extract` reads
+    its files. Returns the trial id."""
+    if extract is None:
+        extract = PageTexts(pages)
     core.act_as(conn, "test-person")
     source = core.registered_source(conn, "ctis")
     result = ingest.transfer(conn, source, ctis.CtisAdapter(FakeCtis(payload(ct_number))), [ct_number],
-                             extract=PageTexts(pages))
+                             extract=extract)
     assert result.statuses == {ct_number: "complete"}
     return core.trials_with_scheme(conn, "eu-ct", [ct_number])[ct_number]
 
@@ -732,12 +735,88 @@ def test_cancelled_quote_conflicting_with_a_count_is_undecided():
     assert trace["part:cancelled"] == {"value": None, "rule": "verified quote conflicts with participants above zero"}
 
 
-def test_scanned_pages_are_not_judged(conn):
+def ocr_done(conn):
+    """OCR looked at every file, and found no text."""
+    conn.execute("UPDATE core.file SET ocr_looked_for = %s", (ocr.LOOKS_FOR,))
+
+
+def test_scanned_pages_count_as_not_reported_once_ocr_found_no_text_either(conn):
     trial = seed(conn, ["", "  ", "\n"])
     client = FakeClient()
     summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
     assert client.requests == []
-    assert "no readable page text" in summary.failed[CT]
+    assert "no readable page text" in summary.failed[CT]  # OCR may still read it: no result yet
+    assert current_judgement(conn, trial) is None
+    ocr_done(conn)
+    summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
+    assert client.requests == [] and summary.failed == {}
+    assert summary.unread == {CT: "Its results documents have no text that can be read."}
+
+
+def not_readable(why):
+    """Reads no file: each fails with this error, as pages.extract_pages raises it."""
+    def fail(content):
+        raise ValueError(why)
+    return fail
+
+
+def annex_settings():
+    return small_settings({"requirements": "annex-iv", "second_try_pages": 0})
+
+
+def test_a_trial_whose_only_file_cannot_be_read_has_nothing_reported(conn):
+    trial = seed(conn, extract=not_readable("not a PDF: only PDF files can be read"))
+    client = FakeClient()
+    summary = ev.run(conn, client, [trial], annex_settings(), PROMPT)
+    assert client.requests == [] and summary.failed == {}
+    assert summary.unread == {CT: "The file in the register is not a PDF."}
+    assert "could not be read (0%) 1" in summary.summary()
+    current = conn.execute(
+        "SELECT j.parts, j.unread, j.error, c.outdated FROM checks.judgement j "
+        "JOIN checks.judgement_current c USING (run_id, trial_id) WHERE j.trial_id = %s", (trial,)
+    ).fetchone()
+    assert current[0] == dict.fromkeys(ANNEX.parts, "missing")  # also D3, the items a trial may lack
+    assert current[1:] == ("The file in the register is not a PDF.", None, False)
+
+
+def current_parts(conn, trial):
+    return conn.execute("SELECT parts FROM checks.judgement_current WHERE trial_id = %s", (trial,)).fetchone()[0]
+
+
+def test_the_first_run_that_can_read_the_trial_replaces_its_zero(conn):
+    trial = seed(conn, extract=not_readable("damaged"))
+    ev.run(conn, FakeClient(), [trial], small_settings(), PROMPT)
+    assert set(current_parts(conn, trial).values()) == {False}
+    pages.extract_missing(conn, extract=PageTexts(PAGES))
+    summary = ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT, reuse=True)
+    assert summary.unread == {} and summary.confirmed == 0
+    assert current_parts(conn, trial)["participants"] is True
+
+
+def test_an_earlier_result_stays_while_its_documents_are_the_same(conn):
+    trial = seed(conn)
+    ev.run(conn, FakeClient(GOOD), [trial], small_settings(), PROMPT)
+    before = current_judgement(conn, trial)
+    refusing = FakeClient(GOOD)
+    refusing.stop_reason = "refusal"
+    summary = ev.run(conn, refusing, [trial], small_settings(), PROMPT)
+    assert summary.unread == {} and summary.failed[CT].endswith(ev.EARLIER_STAYS)
+    assert current_judgement(conn, trial) == before
+
+
+def test_an_outage_never_makes_a_trial_not_reported(conn):
+    trial = seed(conn)
+    broken = FakeClient(api_error(anthropic.InternalServerError, "overloaded"))
+    summary = ev.run(conn, broken, [trial], small_settings(), PROMPT)
+    assert summary.unread == {} and set(summary.failed) == {CT}
+    assert current_judgement(conn, trial) is None
+
+
+def test_an_unread_document_that_may_still_be_read_is_never_a_zero(conn):
+    trial = seed(conn, extract=not_readable("damaged"))
+    conn.execute("UPDATE core.file SET unreadable = NULL")  # not tried yet, or killed for memory
+    summary = ev.run(conn, FakeClient(), [trial], small_settings(), PROMPT)
+    assert summary.unread == {} and set(summary.failed) == {CT}
 
 
 PROTOCOL = {"uuid": "00000000-0000-4000-8000-000000000045", "documentType": "45", "fileType": "PDF",
@@ -824,7 +903,9 @@ def test_an_answer_cut_off_twice_fails_its_trial(conn):
     trial = seed(conn)
     client = FakeClient(CUT_SHORT, CUT_SHORT)
     summary = ev.run(conn, client, [trial], small_settings(), PROMPT)
-    assert len(client.requests) == 2 and "max_tokens" in summary.failed[CT]
+    # no usable answer after the check's own second call: the trial counts as not reported (ADR-012)
+    assert len(client.requests) == 2 and summary.failed == {}
+    assert summary.unread == {CT: "Our AI gave no usable answer about its results documents."}
 
 
 NOTHING = [answer("participants", found=False, kind="other"), answer("cancelled", found=False, kind="other"),
@@ -1265,10 +1346,11 @@ def test_a_failed_call_is_never_reused(conn):
     refusing = FakeClient(GOOD)
     refusing.stop_reason = "refusal"
     failed = ev.run(conn, refusing, [trial], small_settings(), PROMPT, reuse=True)
-    assert failed.failed
+    assert failed.unread == {CT: "Our AI refused to read its results documents."}
     again = FakeClient(GOOD)
     summary = ev.run(conn, again, [trial], small_settings(), PROMPT, reuse=True)
     assert len(again.requests) == 1 and summary.labels == {"not full": 1}
+    assert summary.unread == {}
 
 
 def test_a_run_records_the_code_that_judged(conn):

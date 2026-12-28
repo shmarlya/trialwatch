@@ -129,6 +129,9 @@ flowchart TB
   it is not on the page, or too short and not tied to the endpoint.
   A participant count may leave out the people it counts ("Belgium: 36") when the page names them right before or
   after it ("Number of subjects enrolled").
+  A trial of which nothing can be read (every results file broken, no text even after OCR, or the model refuses it)
+  counts as not reported in every item, and its page says why; an outage never gives that result
+  ([ADR-012](adr/ADR-012-no-person-in-a-run.md)).
   A page counts as read only if its text holds at least 200 letters: on a scanned page "not found"
   can't mean "not reported". OCR reads what the text layer lacks ([Sources](sources-and-gold.md#trials-identity-and-documents)):
   - a picture page (a scan, a results table saved as an image, a chart) is read whole;

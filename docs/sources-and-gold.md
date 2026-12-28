@@ -36,7 +36,7 @@ Trials come in in two stages:
    `core.evidence_transfer` records the transfer as `complete` (everything came in and was read) or `failed`
    (with what), and the document kinds it brought. While a trial is being transferred its row says failed, so an
    interrupted transfer never looks complete. Trials are chosen by key, or all `pending` (listed, never
-   transferred), `failed`, `stuck`, `stale`, `recruiting` or `listed` ones.
+   transferred), `failed`, `stale`, `recruiting` or `listed` ones.
 
    A document already held at the version the source lists (CTIS: its uuid and `systemVersion`) is not downloaded
    again: a stale trial, or a retry after one failed file, fetches only what is new or missing. A transfer with
@@ -63,16 +63,16 @@ counts as stale when that day is the transfer's day or later: a trial changed on
 stale until a transfer on a later day. A transfer with recheck downloads each listed document again and compares
 its bytes, so a file replaced without a new version number is caught too (run one now and then, e.g. monthly).
 
-A trial whose transfer failed on three days in a row (`core.evidence_transfer.failures`; a day's retries count
-once) is **stuck**: the refresh leaves it out of `failed` until the source changes it, a transfer completes, or a
-person transfers it again (`--which stuck`, or its page). The source's and the trial's pages show it.
+`core.evidence_transfer.failures` counts the days in a row a trial's transfer failed (a day's retries count once);
+the source's and the trial's pages show it. The refresh transfers such a trial again each time, like any other.
 
 Some failures can't be mended by trying again, and the job does not fail or retry for them: a file whose bytes
 pypdf can't read, and a PDF still cut short on its second download (the source publishes it so: CTIS holds
-2022-501485-22-00's 32.7 MB safety narratives as their first 17.8 MB). The trial's transfer is still failed, its
-evidence incomplete; the job lists them as left to a person (its lines, its result's `left_to_people`, and its
-page's "What failed"), and the message says when a file is cut short and by how much. A cut-short version is
-downloaded again by later transfers, in case the source mends it, until the trial is stuck.
+2022-501485-22-00's 32.7 MB safety narratives as their first 17.8 MB). The transfer still
+completes, and the check reads the trial's other documents ([ADR-012](adr/ADR-012-no-person-in-a-run.md)). Why a file
+can't be read is kept with it (`core.file.unreadable`); the job names it (its lines, its result's
+`could_not_be_read`, and its page's "Could not be read"), and the message says when a file is cut short and by how
+much. A cut-short version is downloaded again by later transfers, in case the source mends it.
 
 A check reads a trial only when every source that holds it is complete and current, and its transfer brought
 every document kind the check reads that the source can give (`not_ready` in `trials/readiness.py`). A trial entered

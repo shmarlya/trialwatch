@@ -477,6 +477,7 @@ def _record(conn: psycopg.Connection, result: PagesResult, outcome: Read, progre
         result.failed[short_sha] = str(exc)
         if isinstance(exc, UnreadableFile):
             result.unreadable.add(short_sha)
+            core.save_unreadable(conn, outcome.sha256, str(exc))
         report(progress, f"{short_sha}: failed: {result.failed[short_sha]}")
         return
     except Exception as exc:  # a broken file is recorded, the others go on

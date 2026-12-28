@@ -14,7 +14,7 @@
   {% if transferable %}<span class="small muted">fetches the record and its documents</span>{% endif %}{% endif %}
   {% if can("trial.document.upload") %}<a class="button secondary" href="#upload">Upload a document</a>{% endif %}
 </div>
-{% if row.open_duplicates %}<div class="alert">This may be the same trial as another one. Staff will decide.</div>{% endif %}
+{% if row.open_duplicates and can("view.internal") %}<p><span class="badge error">possible duplicate</span></p>{% endif %}
 
 <div class="grid">
   <div class="panel">
@@ -31,7 +31,7 @@
   <div class="panel">
     <h3 class="panel-title">Sources</h3>
     {% for transfer in transfers %}
-    <div class="stat"><span><a href="/sources/{{ transfer.source }}">{{ transfer.source }}</a> · {{ transfer.source_key }}</span>{{ evidence_state(transfer.status) }}{% if transfer.stuck %}<span class="small">stuck: failed on {{ transfer.failures }} days in a row; the refresh leaves it until {{ transfer.source }} changes it or a person transfers it again</span>{% endif %}</div>
+    <div class="stat"><span><a href="/sources/{{ transfer.source }}">{{ transfer.source }}</a> · {{ transfer.source_key }}</span>{{ evidence_state(transfer.status) }}{% if transfer.status == "failed" and transfer.failures > 1 %}<span class="small">on {{ transfer.failures }} days in a row</span>{% endif %}</div>
     <div class="small muted">
       {% if transfer.delisted_at %}no longer listed since {{ when(transfer.delisted_at) }}{% elif transfer.listed %}listed{% if transfer.source_updated_on %}, changed at the source {{ transfer.source_updated_on }}{% endif %}{% else %}not in the source's list{% endif %}
       {% if transfer.transferred_at %}<br>transferred {{ when(transfer.transferred_at) }}: {{ transfer.documents }} documents, {{ transfer.pages }} pages{% endif %}
@@ -123,10 +123,14 @@
 {% if judgement.error %}
 <div class="alert">{{ judgement.error }}</div>
 {% elif judgement.requirements == requirements %}
+{% if judgement.unread %}<div class="alert"><b>This trial could not be read:</b> {{ judgement.unread }} So every item counts as not reported. The weekly run tries again.</div>
+<p class="small muted">EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of trial results must contain. <a href="/reports/items">All trials</a></p>
+{% else %}
 <p class="small muted">EU law (Annex IV of Regulation 536/2014) lists 24 items that a summary of trial results must contain. {% if only_study_report %}This
   trial has no summary, so this is what its study report has{% else %}This is what the summary of this trial has{% endif %}, as
   TrialWatch reads the list.{% if study_report_read and not only_study_report %} What the summary lacks was looked for in the study report too, and counts when it is there.{% endif %}
   An AI looked for each answer, and code checked that its quote is on the page. <a href="/reports/items">All trials</a></p>
+{% endif %}
 {% set reported = items_reported(judgement.parts) %}
 <p class="verdict">{% if judgement.label == "nobody took part" %}Its results say that nobody took part, so most items make no sense here and none is held against the trial.{% elif reported.share is none %}No item could be settled.{% else %}<b>{{ percentage(judgement) }}</b> of the items are reported in full: {{ reported.reported }} of {{ reported.settled }}.{% if reported.undecided %} {{ reported.undecided }} more could not be settled.{% endif %}{% endif %} <span class="small muted">Checked {{ when(judgement.started_at) }}</span></p>
 {% if judgement.label != "nobody took part" %}
@@ -217,6 +221,7 @@
           {% elif step.name == "pages" %}
             <p class="small">{{ step.data.total_pages }} pages{% if not step.data.every_page_readable %} · <span class="flag">not every page could be read</span>{% if step.data.read_whole %} <span class="muted">(few enough to count as reading the whole document)</span>{% endif %}{% endif %}</p>
             <ul class="small">{% for document in step.data.documents %}<li>document {{ document.doc }}: <a href="/files/{{ document.file }}">{{ document.title or document.file[:12] }}</a> ({{ document.kind }}, {{ document.pages }} pages{% if document.unreadable_pages %}; no text on pages {{ document.unreadable_pages | join(", ") }}{% endif %})</li>{% endfor %}</ul>
+            {% if step.data.documents_unreadable %}<p class="small flag">Can't be read, so not looked at: {{ step.data.documents_unreadable | join(", ") }}</p>{% endif %}
             {% if step.data.documents_without_text %}<p class="small flag">Linked but not read yet: {{ step.data.documents_without_text | join(", ") }}</p>{% endif %}
           {% elif step.name == "retrieval" and not step.data.whole %}
             <p class="small muted">Full-text search per question: the top {{ step.data.top_k }} pages, each sent with its neighbours.</p>

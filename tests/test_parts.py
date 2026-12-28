@@ -35,13 +35,15 @@ class Reader(FakeClient):
     """A model that reads: it answers a question when the passage that answers it (`passages`, by question
     key: the quote and its kind) is on a page it is shown, and "no" otherwise."""
 
-    def __init__(self, passages, fail_at=None, cut_off_at=None):
+    def __init__(self, passages, fail_at=None, cut_off_at=None, refuse_from=None):
         super().__init__()
         self.passages = passages
         # the call, by its number, that fails
         self.fail_at = fail_at
         # the call, by its number, whose answer is longer than the room it has
         self.cut_off_at = cut_off_at
+        # the first call, by its number, it refuses, and every one after
+        self.refuse_from = refuse_from
 
     def create(self, **request):
         self.requests.append(request)
@@ -49,6 +51,8 @@ class Reader(FakeClient):
             raise api_error(anthropic.InternalServerError, "overloaded")
         if len(self.requests) == self.cut_off_at:
             return self.message([], "max_tokens")
+        if self.refuse_from is not None and len(self.requests) >= self.refuse_from:
+            return self.message([], "refusal")
         return self.message(self.read(request), "end_turn")
 
     def read(self, request):
@@ -88,7 +92,8 @@ def pages_sent(request):
 
 
 def seed_documents(conn, pages_of, ct_number=CT):
-    """A trial with these documents: each one's page texts by its CTIS id (SUMMARY, REPORT)."""
+    """A trial with these documents: each one's page texts by its CTIS id (SUMMARY, REPORT),
+    or None for a file that can't be read."""
     core.act_as(conn, "test-person")
     documents = []
     for uuid in pages_of:
@@ -112,6 +117,8 @@ def seed_documents(conn, pages_of, ct_number=CT):
 
     def extract(content):
         for uuid, pages in pages_of.items():
+            if uuid.encode() in content and pages is None:
+                raise ValueError("damaged")
             if uuid.encode() in content:
                 return list(pages)
         raise AssertionError("an unknown document")
@@ -349,6 +356,23 @@ def test_a_summary_nobody_could_read_yet_is_never_missing_anything(conn):
     _result, judgement, _run_id = check(conn, Reader({"F4": [(DECLARATION, "other")]}), trial, ANNEX)
     # the whole report was read, but what it lacks may be in the summary
     assert (judgement.parts["F4"], judgement.parts["F3"]) == ("reported", "undecided")
+
+
+def test_what_the_readable_documents_lack_is_missing_when_another_cannot_be_read(conn):
+    trial = seed_documents(conn, {SUMMARY: None, REPORT: WITH_DECLARATION})
+    result, judgement, run_id = check(conn, Reader({"F4": [(DECLARATION, "other")]}), trial, ANNEX)
+    assert (judgement.parts["F4"], judgement.parts["F3"]) == ("reported", "missing")
+    assert judgement.unread is None  # it was read, but for one document, which the trace names
+    assert steps(conn, run_id, "pages")[0]["documents_unreadable"] == ["Document 103"]
+    assert len(result.document_versions) == 2
+
+
+def test_a_refused_study_report_leaves_the_summary_to_judge_on(conn):
+    trial = seed_documents(conn, {SUMMARY: SHORT_SUMMARY, REPORT: WITH_DECLARATION})
+    client = Reader({"B1:recruited": FACTS["participants"]}, refuse_from=2)
+    _result, judgement, _run_id = check(conn, client, trial, ANNEX)
+    assert (judgement.error, judgement.unread) == (None, None)
+    assert judgement.parts["F4"] == "missing" and judgement.parts["B1"] != "missing"
 
 
 def test_a_failed_part_never_makes_an_answer_missing(conn):

@@ -60,7 +60,7 @@ class Scored:
     # part -> [compared, agreed]; parts ours left open are counted apart
     parts: dict[str, list[int]] = field(default_factory=dict)
     parts_open: dict[str, int] = field(default_factory=dict)
-    # (ours, theirs) -> items, ours being full, not full or undecided (left to a person)
+    # (ours, theirs) -> items, ours being full, not full or undecided
     labels: dict[tuple[str, str], int] = field(default_factory=dict)
     # the reading's labels, which say what each one means (checks/requirements.py)
     label_rules: tuple[requirements.LabelRule, ...] = ()
@@ -153,6 +153,10 @@ def compare_run(conn: psycopg.Connection, run_id: int, dataset: Dataset) -> Scor
             scored.unpriced += billed[trial_id].unpriced_calls
         if judgement.error:
             scored.errors[item.key] = judgement.error
+            continue
+        if judgement.unread:
+            # counted as not reported because nothing was read: it says nothing about how well we read
+            scored.errors[item.key] = f"could not be read: {judgement.unread}"
             continue
         if set_aside(dataset, judgement.latest_published_at):
             scored.set_aside.append(item.key)

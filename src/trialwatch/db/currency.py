@@ -92,7 +92,7 @@ def check_state(
         if current:
             continue
         if error is not None and error_before is not None and _error_kind(error) == _error_kind(error_before):
-            # asked (and paid for) again each refresh, failing alike: worth a person's look
+            # asked (and paid for) again each refresh, failing alike
             found[trial_id] = f"check failed again, as before the refresh: {error[:200]}"
         elif error is not None:
             found[trial_id] = f"check failed: {error[:200]}"

@@ -404,7 +404,7 @@ def test_a_document_a_person_unlinked_stays_unlinked(conn):
 def test_page_text_is_extracted_once_and_fingerprinted(conn, monkeypatch):
     core.act_as(conn, "ctis-adapter", "process")
     result = transfer(conn, FakeCtis(RECORD), extract=unreadable)
-    assert result.statuses == {CT: "failed"}  # files without page text: the evidence is not complete
+    assert result.statuses == {CT: "complete"}  # a file that can't be read keeps no trial from its check
     monkeypatch.setattr("trialwatch.trials.pages.extract_pages", two_pages)
     first = extract_missing(conn)
     again = extract_missing(conn)
@@ -458,7 +458,7 @@ def test_a_trials_log_line_gives_its_fetch_and_its_reading_apart(conn, caplog):
     assert re.fullmatch(rf"transfer ctis {CT} complete in \d+ s, its files read in \d+ s", line), line
 
 
-def test_a_file_whose_reading_runs_out_of_memory_is_tried_again_not_left_to_people(conn):
+def test_a_file_whose_reading_runs_out_of_memory_is_tried_again(conn):
     # memory depends on what else is read at once, not on the file: another attempt may read it
     core.act_as(conn, "ctis-adapter", "process")
 
@@ -663,7 +663,7 @@ def test_a_pdf_cut_short_is_downloaded_once_more(conn):
     assert result.failed == {}
 
 
-def test_a_pdf_still_cut_short_is_kept_with_a_warning_left_to_people(conn):
+def test_a_pdf_still_cut_short_is_kept_with_a_warning(conn):
     core.act_as(conn, "ctis-adapter", "process")
     fake = FakeCtis(RECORD)
     fake.cut_short[SUMMARY["uuid"]] = 2
@@ -674,67 +674,58 @@ def test_a_pdf_still_cut_short_is_kept_with_a_warning_left_to_people(conn):
     assert result.statuses == {CT: "complete"}  # a warning: the file is stored, its pages read
 
 
-def test_a_file_that_cannot_be_read_is_left_to_people_not_tried_again(conn):
+def test_a_file_that_cannot_be_read_is_named_and_the_transfer_completes(conn):
     # 2022-501485-22-00 (2026-11-25): CTIS stores a 32.7 MB PDF as its first 17.8 MB; pypdf fails on it
     # the same way every time, so the job must not fail and try again for it
     core.act_as(conn, "ctis-adapter", "process")
     result = transfer(conn, FakeCtis(RECORD), extract=unreadable)
-    assert result.statuses == {CT: "failed"}  # the trial's evidence is not complete: a person sees why
+    assert result.statuses == {CT: "complete"}  # its check reads what can be read (ADR-012)
     assert result.failed == {}
     assert len(result.left) == 2
     for where, message in result.left.items():
         assert where.startswith(f"{CT}/file ") and message == "ValueError: not read in this test"
     errors = conn.execute("SELECT errors FROM core.ingest_run WHERE id = %s", (result.run_id,)).fetchone()[0]
     assert set(errors) == set(result.left)  # the run records everything that went wrong
+    whys = conn.execute("SELECT DISTINCT unreadable FROM core.file").fetchall()
+    assert whys == [("ValueError: not read in this test",)]
+
+
+def test_a_file_cut_short_that_cannot_be_read_is_counted_once(conn):
+    core.act_as(conn, "ctis-adapter", "process")
+    fake = FakeCtis(RECORD)
+    fake.cut_short[SUMMARY["uuid"]] = 2
+    result = transfer(conn, fake, extract=unreadable)
+    assert len(result.left) == 2  # the summary and the study report, each once
+    for where in result.left:
+        assert where.startswith(f"{CT}/file ")
 
 
 def failing_days(conn):
     return conn.execute(
-        "SELECT e.failures, e.stuck FROM core.evidence_status e WHERE e.source_key = %s", (CT,)
-    ).fetchone()
+        "SELECT e.failures FROM core.evidence_status e WHERE e.source_key = %s", (CT,)
+    ).fetchone()[0]
 
 
 def a_day_earlier(conn):
     conn.execute("UPDATE core.evidence_transfer SET failed_on = failed_on - 1 WHERE source_key = %s", (CT,))
 
 
-def test_a_trial_failing_on_three_days_is_stuck_until_it_completes(conn):
+def test_a_trial_failing_day_after_day_is_taken_again_each_time(conn):
     core.act_as(conn, "ctis-adapter", "process")
     fake = FakeCtis(RECORD)
     fake.download_errors[REPORT["uuid"]] = ValueError("too large to download: 400 MB")
     transfer(conn, fake)
     transfer(conn, fake)  # a retry the same day (a job's attempts during an outage) counts once
-    assert failing_days(conn) == (1, False)
+    assert failing_days(conn) == 1
     a_day_earlier(conn)
     transfer(conn, fake)
     a_day_earlier(conn)
     transfer(conn, fake)
-    assert failing_days(conn) == (3, True)
-    assert core.keys_to_transfer(conn, "ctis", "failed") == []
-    assert core.keys_to_transfer(conn, "ctis", "stuck") == [CT]
-    fake.download_errors.clear()
-    transfer(conn, fake)  # a person transfers it again
-    assert failing_days(conn) == (0, False)
-
-
-def test_a_stuck_trial_the_source_changed_is_taken_again(conn):
-    core.act_as(conn, "ctis-adapter", "process")
-    fake = FakeCtis(RECORD)
-    fake.download_errors[REPORT["uuid"]] = ValueError("too large to download: 400 MB")
-    for _ in range(3):
-        transfer(conn, fake)
-        a_day_earlier(conn)
-    assert failing_days(conn) == (3, True)
-    source = conn.execute("SELECT id FROM core.source WHERE code = 'ctis'").fetchone()[0]
-    run = core.start_ingest(conn, "ctis", {}, kind="list")
-    conn.execute(
-        "INSERT INTO core.source_listing (source_id, source_key, source_updated_on, last_run) "
-        "VALUES (%s, %s, current_date, %s) "
-        "ON CONFLICT (source_id, source_key) DO UPDATE SET source_updated_on = current_date",
-        (source, CT, run),
-    )
-    assert failing_days(conn)[1] is False
+    assert failing_days(conn) == 3
     assert core.keys_to_transfer(conn, "ctis", "failed") == [CT]
+    fake.download_errors.clear()
+    transfer(conn, fake)
+    assert failing_days(conn) == 0
 
 
 # The next trial is fetched while the last one's files are read (children; here, threads in this process)

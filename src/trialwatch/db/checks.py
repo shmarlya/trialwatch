@@ -211,10 +211,11 @@ class CurrentOutcome:
 
 def current_outcome(conn: psycopg.Connection, trial_id: int, requirements: str) -> CurrentOutcome | None:
     """The trial's current judgement against the requirement set (checks.judgement_current) as an
-    Outcome, or None when it has none."""
+    Outcome, or None when it has none, or one that only says that the trial could not be read."""
     row = conn.execute(
         "SELECT run_id, label, parts, trial_record_id, document_versions FROM checks.judgement_current "
-        "WHERE trial_id = %s AND requirements = %s",
+        "c WHERE trial_id = %s AND requirements = %s AND NOT EXISTS (SELECT FROM checks.judgement j "
+        "WHERE j.run_id = c.run_id AND j.trial_id = c.trial_id AND j.unread IS NOT NULL)",
         (trial_id, requirements),
     ).fetchone()
     if row is None:
@@ -255,11 +256,12 @@ def confirmed_trials(conn: psycopg.Connection, run_id: int) -> dict[int, int]:
 
 def save_judgement(conn: psycopg.Connection, run_id: int, trial_id: int, *, parts: dict, label: str | None,
                    served_by: list[str], record_id: int | None, document_versions: list[int], duration_ms: int,
-                   error: str | None) -> None:
+                   error: str | None, unread: str | None = None) -> None:
     conn.execute(
         "INSERT INTO checks.judgement (run_id, trial_id, parts, label, served_by, trial_record_id, document_versions, "
-        "duration_ms, error) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-        (run_id, trial_id, Jsonb(parts), label, served_by, record_id, list(document_versions), duration_ms, error),
+        "duration_ms, error, unread) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (run_id, trial_id, Jsonb(parts), label, served_by, record_id, list(document_versions), duration_ms, error,
+         unread),
     )
 
 
@@ -282,6 +284,8 @@ class RunJudgement:
     parts: dict
     label: str | None
     error: str | None
+    # why the trial could not be read: all its items count as not reported (ADR-012); None: it was read
+    unread: str | None
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: Decimal | None
@@ -296,7 +300,7 @@ def judgements(conn: psycopg.Connection, run_id: int) -> dict[int, RunJudgement]
     with conn.cursor(row_factory=class_row(RunJudgement)) as cur:
         rows = cur.execute(
             """
-            SELECT j.trial_id, j.parts, j.label, j.error, c.input_tokens, c.output_tokens, c.cost_usd,
+            SELECT j.trial_id, j.parts, j.label, j.error, j.unread, c.input_tokens, c.output_tokens, c.cost_usd,
                    (SELECT max(v.published_at) FROM core.document_version v WHERE v.id = ANY(j.document_versions))
                        AS latest_published_at,
                    (SELECT s.data->'trace' FROM checks.step s

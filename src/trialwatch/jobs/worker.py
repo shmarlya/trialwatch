@@ -251,7 +251,7 @@ def _record(
     if outcome is not None:
         result = outcome.result
         # what another attempt can't fix is shown with the rest, but fails nothing (Outcome)
-        failures = {**outcome.failed, **outcome.left}
+        failures = {**outcome.failed, **outcome.faults, **outcome.left}
     jobs_db.record_attempt(queue, job.id, failures, progress.counted())
     if ctx.cancelled:
         result = _with_currency(queue, ctx, job, result, worker)
@@ -276,7 +276,7 @@ def _record(
                 f"(round {waiting.round}), at batch prices; the job goes on when it has ended (within 24 hours)")
         return "waiting"
     # the step failed as a whole (it raised, or said so: Outcome.broken): failed once no attempt is left.
-    # It ran, but items failed (worth another attempt) or were left to people: partial at the end.
+    # It ran, but items failed: partial at the end. What could not be read fails nothing: a note says it.
     whole = error is not None or (outcome is not None and outcome.broken is not None)
     if error is None and outcome is not None and outcome.broken is not None:
         error = outcome.broken
@@ -287,7 +287,11 @@ def _record(
         result = _with_currency(queue, ctx, job, result, worker)
     if error is None:
         if outcome is not None and outcome.left:
-            text = f"{len(outcome.left)} left to a person"
+            note = not_read_text(outcome.left)
+            result = {**result, "note": note}
+            ctx.add(note)
+        if outcome is not None and outcome.faults:
+            text = failures_text(outcome.faults)
             jobs_db.finish(queue, job.id, "partial", result, text)
             ctx.add(f"partial: {text}")
             return "partial"
@@ -307,6 +311,21 @@ def _record(
     jobs_db.try_later(queue, job.id, delay, result, error)
     ctx.add(f"tried again in {_minutes(delay)}")
     return "queued"
+
+
+def not_read_text(left: dict[str, str]) -> str:
+    """What a job could not read, counted: files (a transfer names one "KEY/file …") and trials."""
+    files = 0
+    for name in left:
+        if name.startswith("ocr, ") or "/" in name:
+            files += 1
+    trials = len(left) - files
+    counts = []
+    if files:
+        counts.append(f"{files} {'file' if files == 1 else 'files'}")
+    if trials:
+        counts.append(f"{trials} {'trial' if trials == 1 else 'trials'}")
+    return f"{' and '.join(counts)} could not be read. Nothing to do: the next weekly run tries again."
 
 
 def _with_currency(

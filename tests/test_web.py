@@ -340,9 +340,10 @@ def test_the_faq_is_public_and_answers_what_people_ask():
     faq = TestClient(web.app).get("/faq")
     assert faq.status_code == 200
     questions = re.findall(r"<summary>(.*?)</summary>", faq.text)
-    assert 8 <= len(questions) <= 12, questions
+    assert 8 <= len(questions) <= 13, questions
     assert "Where does the data come from?" in questions
     assert "What does the percentage mean?" in questions
+    assert "What if a trial can't be read?" in questions
     assert '<a href="/faq" aria-current="page">FAQ</a>' in faq.text
 
 

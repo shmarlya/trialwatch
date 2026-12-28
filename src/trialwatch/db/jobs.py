@@ -208,7 +208,7 @@ def last_line_id(conn: psycopg.Connection, job_id: int) -> int:
 
 
 # The lines a job's page shows that say something went wrong
-PROBLEM_LINES = r"(fail|error|stopped|stuck|warning|can't|not read|not moved)"
+PROBLEM_LINES = r"(fail|error|stopped|stuck|warning|can't|could not|not read|not moved)"
 
 
 def line_count(conn: psycopg.Connection, job_id: int, problems: bool = False) -> int:

@@ -533,7 +533,7 @@ def test_the_refresh_runs_ocr_for_every_file_before_its_checks(app_conn, fake_wo
     assert looked == [None]
 
 
-def test_ocr_that_fails_in_the_refresh_makes_it_partial_and_is_not_tried_again_with_it(app_conn, fake_world,
+def test_ocr_that_fails_in_the_refresh_is_noted_and_not_tried_again_with_it(app_conn, fake_world,
                                                                                     monkeypatch):
     from trialwatch.jobs import refresh
     from trialwatch.trials import pages
@@ -547,7 +547,8 @@ def test_ocr_that_fails_in_the_refresh_makes_it_partial_and_is_not_tried_again_w
     job_id = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
-    assert (job.status, job.attempts) == ("partial", 1), job.last_error
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None)
+    assert job.result["note"].startswith("2 files could not be read.")
     assert set(job.failures) == {"ocr, aaa", "ocr, bbb"}
 
 
@@ -589,7 +590,8 @@ def test_a_check_that_failed_is_checked_again_at_the_next_refresh(app_conn, fake
     assert check_job.result["currency"]["not_current"] == 0
 
 
-def test_a_file_that_cannot_be_read_makes_the_refresh_partial_without_a_retry(app_conn, fake_world, monkeypatch):
+def test_a_refresh_with_files_that_cannot_be_read_succeeds_with_a_note(app_conn, fake_world, admin_client,
+                                                                       monkeypatch):
     # 2022-501485-22-00 (2026-11-25): one PDF CTIS publishes cut short failed every refresh, and each
     # failed refresh was tried again, though reading the same bytes can only fail the same way
     def cut_short(content):
@@ -599,13 +601,16 @@ def test_a_file_that_cannot_be_read_makes_the_refresh_partial_without_a_retry(ap
     job_id = refresh_job(app_conn)
     work(app_conn, monkeypatch)
     job = jobs_db.job(app_conn, job_id)
-    assert (job.status, job.attempts, job.last_error) == ("partial", 1, "2 left to a person"), line_texts(app_conn, job_id)
-    # its page still lists them, for a person to look at
+    assert (job.status, job.attempts, job.last_error) == ("succeeded", 1, None), line_texts(app_conn, job_id)
+    # its page lists them, and says that nobody has to do anything
+    assert job.result["note"] == "2 files could not be read. Nothing to do: the next weekly run tries again."
+    page = admin_client.get(f"/jobs/{job_id}").text
+    assert job.result["note"] in page and "Could not be read" in page and "left to a person" not in page
     assert len(job.failures) == 2
     for name, why in job.failures.items():
         assert name.startswith("transfer ctis, ") and "/file " in name and "Stream has ended" in why
-    assert len(job.result["transfer ctis"]["left_to_people"]) == 2
-    assert any("left to a person" in line for line in line_texts(app_conn, job_id))
+    assert len(job.result["transfer ctis"]["could_not_be_read"]) == 2
+    assert any("could not be read, " in line for line in line_texts(app_conn, job_id))
 
 
 def test_a_failed_transfer_fails_the_attempt_and_the_next_carries_on(app_conn, fake_world, monkeypatch):
@@ -992,11 +997,18 @@ def test_a_finished_jobs_page_offers_to_redo_what_failed(app_conn, admin_client)
 def test_a_partial_job_says_what_did_not_succeed_in_the_list(app_conn, admin_client):
     job_id = queue(app_conn, "transfer", {"source": "ctis", "keys": ["2025-000001-01-00"]}, actor="admin@test.example")
     jobs_db.record_attempt(app_conn, job_id, {"2025-000001-01-00/file 9626e32b175a": "the file is cut short"}, (1, 1))
-    jobs_db.finish(app_conn, job_id, "partial", {}, "1 left to a person")
+    jobs_db.finish(app_conn, job_id, "partial", {}, "1 failed")
     page = admin_client.get("/admin/jobs?tab=ended").text
     assert f'<a href="/jobs/{job_id}#failed">1 did not succeed</a>' in page
     assert "needs attention" not in page
     assert "What did not succeed" in admin_client.get(f"/jobs/{job_id}").text
+
+
+def test_a_job_counts_the_files_and_the_trials_it_could_not_read():
+    left = {"transfer ctis, 2025-000001-01-00/file 9626e32b175a": "cut short", "ocr, aaa": "out of memory",
+            "2025-000002-01-00": "Our AI refused to read its results documents."}
+    note = worker.not_read_text(left)
+    assert note == "2 files and 1 trial could not be read. Nothing to do: the next weekly run tries again."
 
 
 # --- jobs waiting on a Message Batch (ADR-009) -----------------------------------------------------

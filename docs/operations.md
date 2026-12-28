@@ -235,9 +235,8 @@ recorded (they are billed) and the job ends cancelled. TrialWatch's own batched 
 judged is published. The refresh does not run batched checks or tags itself: it queues a check job and a tagging
 job (automatic); one still open from an earlier refresh fails the refresh's step, loudly.
 
-How a job ends: **succeeded**, everything done; **partial**, it ran to its end but some items did not succeed (a
-trial whose transfer still failed on the last attempt, a check call that failed, or a file or answer left to a
-person, which is never tried again); **failed**, it could not run as a whole (a crash, the database or the network
+How a job ends: **succeeded**, everything done, with a note when files or trials could not be read (ADR-012); **partial**, it ran to its end but some items did not succeed (a
+trial whose transfer still failed on the last attempt, or a check call that failed); **failed**, it could not run as a whole (a crash, the database or the network
 gone, a source whose list could not be read, a refresh step that broke, an error a retry can't fix); or
 **cancelled**. A partial or failed job's page lists what did not succeed, each with a button to do it again;
 partial jobs are listed under Ended, not in the staff banner (what they left is often for good: a file the source
@@ -266,7 +265,7 @@ reports it reads up to 600 pages, in 5 to 10 parts, each a batch of its own, so 
 takes some rounds more.
 A request the model was already asked, exactly, is answered from its recorded call, so an unchanged trial costs
 nothing; a judgement that comes out the same is confirmed (`checks.confirmation`), a different one is saved and
-published. Nothing is left out for an earlier result: no "stuck" trials, no failures left to a person, no "nothing
+published. Nothing is left out for an earlier result: no "stuck" trials, no failures waiting for a person, no "nothing
 changed". The last of its jobs to end writes the **currency report** (its result's `currency` and its lines): every
 trial not current with its source, its documents or today's code, step by step (transfer, OCR, check, tags), with
 why (`src/trialwatch/jobs/currency.py`). A step that fails doesn't stop the others: a step that broke as a whole

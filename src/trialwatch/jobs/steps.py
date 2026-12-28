@@ -150,14 +150,17 @@ class JobContext(Context):
 @dataclass
 class Outcome:
     """How a step ended: what it did (jobs.job.result), what failed that is worth another attempt
-    (item -> error), and what failed that another attempt can't fix, left to people (a check refused, a
-    file the source publishes broken); the result names those too (left_to_people). A job whose items
-    failed or were left ends `partial` (jobs/worker.py). `broken` says why the step failed as a whole
+    (item -> error), what could not be read, now or by another attempt (`left`: a file the source publishes
+    broken, a trial the model refuses; the result names those too, could_not_be_read), and what failed for
+    good for a reason of ours (`faults`: a request the API takes for invalid). What could not be read needs
+    nobody: the job succeeds with a note (ADR-012). A job whose items failed ends `partial`
+    (jobs/worker.py). `broken` says why the step failed as a whole
     (the source's list could not be read): the job ends `failed`, as if it had raised."""
 
     result: dict = field(default_factory=dict)
     failed: dict[str, str] = field(default_factory=dict)
     left: dict[str, str] = field(default_factory=dict)
+    faults: dict[str, str] = field(default_factory=dict)
     broken: str | None = None
     # the step waits on this Message Batch (core.llm_batch id): the job waits, and runs again once
     # Anthropic has answered it (worker.py)
@@ -242,10 +245,10 @@ def run_transfer(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcom
             raise PermanentError(str(exc)) from exc
     ctx.add(result.summary())
     for name, error in result.left.items():
-        ctx.add(f"  left to a person, {name}: {error}")
+        ctx.add(f"  could not be read, {name}: {error}")
     outcome = {"ingest_run": result.run_id, "summary": result.summary(), "trials": result.trials,
                "complete": result.complete, "new_versions": result.new_versions,
-               "left_to_people": dict(result.left)}
+               "could_not_be_read": dict(result.left)}
     if params.get("which"):
         outcome["chosen"] = _chosen_keys(ctx, keys)
     return Outcome(outcome, dict(result.failed), dict(result.left))
@@ -353,18 +356,23 @@ def run_check(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcome:
         return Outcome({"trials": 0, "skipped": len(summary.skipped)})
     ctx.add(summary.summary())
     passing = {}
-    left_to_people = {}
+    faults = {}
+    not_read = dict(summary.unread)
     for name, error in summary.failed.items():
         if is_transient(error):
             passing[name] = error
+        elif error.endswith(evidence.EARLIER_STAYS):
+            not_read[name] = error
         else:
-            left_to_people[name] = error
-    for name, error in left_to_people.items():
-        ctx.add(f"  left to a person, {name}: {error}")
+            faults[name] = error
+    for name, error in not_read.items():
+        ctx.add(f"  could not be read, {name}: {error}")
+    for name, error in faults.items():
+        ctx.add(f"  failed, {name}: {error}")
     result = {"check_run": summary.run_id, "summary": summary.summary(), "trials": len(trial_ids),
-              "labels": summary.labels, "confirmed": summary.confirmed, "left_to_people": left_to_people,
+              "labels": summary.labels, "confirmed": summary.confirmed, "could_not_be_read": not_read,
               "cost_usd": str(summary.cost_usd), "cost": llm.dollars(summary.cost_usd)}
-    return Outcome(result, passing, left_to_people)
+    return Outcome(result, passing, not_read, faults)
 
 
 # --- annotate (patient search, ADR-008) ----------------------------------------------------------
@@ -465,7 +473,7 @@ def run_annotate(ctx: Context, conn: psycopg.Connection, params: dict) -> Outcom
         if is_transient(error):
             passing[f"trial {trial_id}"] = error
         else:
-            ctx.add(f"  left to a person, trial {trial_id}: {error}")
+            ctx.add(f"  could not be tagged, trial {trial_id}: {error}")
     ctx.add(f"annotation run {summary.run_id}: {summary.tagged} of {summary.trials} tagged ({summary.unchanged} "
             f"unchanged), {summary.kept} tags kept, "
             f"{summary.dropped} dropped, {llm.dollars(summary.cost_usd)}")

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from trialwatch import db
 from trialwatch.checks import requirements as requirement_sets
-from trialwatch.checks.views import FactView, ItemView, item_views, items_reported
+from trialwatch.checks.views import FactView, ItemView, has_only, item_views, items_reported
 from trialwatch.db import auth as auth_db
 from trialwatch.db import core, overview
 from trialwatch.db import items as items_db
@@ -25,6 +25,8 @@ from trialwatch.web.deps import Requires, country_names, default_settings
 router = APIRouter()
 # Sites placed by their address or postal code; any other distance is from the middle of their city
 EXACT_PLACES = ("postcode", "source")
+# Programs tell this answer from an address that isn't there by these words: don't change them
+NO_RESULT = "TrialWatch has no published result for this EU trial number"
 
 
 @router.get("/api/recruiting")
@@ -109,7 +111,7 @@ def result_of(
     quotes found. 404 without one, and for a pending trial (ADR-013), without saying which of these it is."""
     response.headers["X-Robots-Tag"] = "noindex"
     requirements = default_settings().requirements
-    nothing = HTTPException(404, "TrialWatch has no published result for this EU trial number")
+    nothing = HTTPException(404, NO_RESULT)
     if "\x00" in number:
         # the database refuses it
         raise nothing
@@ -125,6 +127,7 @@ def result_of(
             raise nothing
         asked = items_db.asked_questions(conn, judgement.run_id, trial_id)
         questions = overview.run_questions(conn, judgement.run_id, trial_id)
+        steps = overview.run_steps(conn, judgement.run_id, trial_id)
     answer = {
         "number": row.name,
         "title": row.title,
@@ -136,12 +139,17 @@ def result_of(
         "withdrawn": None,
         "nobody_took_part": judgement.label == overview.NOBODY,
         "unread": judgement.unread,
+        # the trial has no results summary: all of this is what its study report has
+        "only_study_report": has_only("study-report", steps),
         "share_reported": None,
         "items": [],
     }
     if judgement.withdrawn_at is not None:
-        # a program would easily pass the items on without this, so it gets none
+        # a program would easily pass on what the check found without this, so it gets none of it
         answer["withdrawn"] = {"on": judgement.withdrawn_at.date(), "reason": judgement.withdrawn_note}
+        answer["nobody_took_part"] = None
+        answer["unread"] = None
+        answer["only_study_report"] = None
         return answer
     if answer["nobody_took_part"]:
         return answer
@@ -164,7 +172,16 @@ def _item(item: ItemView) -> dict:
 
 def _question(fact: FactView) -> dict:
     """A question with its answer, and its quote only when the quote was found in the document."""
-    question = {"text": fact.text, "answer": fact.answer, "quote": None, "page_no": None, "document": None}
+    question = {
+        "text": fact.text,
+        "answer": fact.answer,
+        # the kind of document that alone has it ("study report"), when the results summary doesn't
+        "only_in": fact.only_in,
+        "read_from_picture": fact.from_picture,
+        "quote": None,
+        "page_no": None,
+        "document": None,
+    }
     evidence = fact.evidence
     if evidence is None or not evidence.found or not evidence.verified:
         return question

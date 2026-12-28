@@ -5,6 +5,17 @@ import pytest
 from fastapi.testclient import TestClient
 from test_evidence import CT, seed
 from test_items import COUNT, PAGES, SECOND, judged_items, judged_with_other_questions
+from test_parts import (
+    ANNEX,
+    DECLARATION,
+    REPORT,
+    SHORT_SUMMARY,
+    SUMMARY,
+    WITH_DECLARATION,
+    Reader,
+    check,
+    seed_documents,
+)
 from test_search_web import IN_LYON, NEAR_PARIS, trials  # noqa: F401  (a fixture)
 
 from trialwatch import telemetry
@@ -70,7 +81,10 @@ def test_without_a_published_result_nothing_is_found(public, app_conn):
     assert public.get(f"/api/results/{CT}").status_code == 404
     judged_with_other_questions(app_conn, trial)
     assert public.get(f"/api/results/{CT}").status_code == 404
-    assert public.get(f"/api/results/{SECOND}").status_code == 404
+    unknown = public.get(f"/api/results/{SECOND}")
+    # the server for companies knows this answer by its words
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "TrialWatch has no published result for this EU trial number"}
     assert public.get("/api/results/%00").status_code == 404
 
 
@@ -87,3 +101,35 @@ def test_a_hidden_trial_has_no_result_and_a_withdrawn_one_only_says_so(public, a
     answer = public.get(f"/api/results/{CT}").json()
     assert answer["withdrawn"]["reason"] == "read the wrong page"
     assert answer["items"] == [] and answer["share_reported"] is None
+
+
+@pytest.mark.parametrize("found", ["nobody took part", "unread"])
+def test_a_withdrawn_result_gives_nothing_of_what_the_check_found(public, app_conn, found):
+    trial = seed(app_conn, pages=PAGES)
+    run_id = judged_items(app_conn, trial)
+    if found == "unread":
+        app_conn.execute("UPDATE checks.judgement SET unread = 'damaged' WHERE run_id = %s", (run_id,))
+    else:
+        app_conn.execute("UPDATE checks.judgement SET label = %s WHERE run_id = %s", (found, run_id))
+    before = public.get(f"/api/results/{CT}").json()
+    assert before["nobody_took_part"] or before["unread"] == "damaged"
+    core.act_as(app_conn, "test-person")
+    checks_db.withdraw_judgement(app_conn, run_id, trial, "read the wrong page")
+    answer = public.get(f"/api/results/{CT}").json()
+    assert answer["withdrawn"]["reason"] == "read the wrong page"
+    assert (answer["nobody_took_part"], answer["unread"], answer["only_study_report"]) == (None, None, None)
+
+
+def test_what_only_the_study_report_has_is_marked(public, app_conn):
+    trial = seed_documents(app_conn, {SUMMARY: SHORT_SUMMARY, REPORT: WITH_DECLARATION})
+    check(app_conn, Reader({"F4": [(DECLARATION, "other")]}), trial, ANNEX)
+    answer = public.get(f"/api/results/{CT}").json()
+    assert answer["only_study_report"] is False
+    items = {item["code"]: item for item in answer["items"]}
+    assert [question["only_in"] for question in items["F4"]["questions"]] == ["study report"]
+
+
+def test_a_trial_with_only_a_study_report_says_so(public, app_conn):
+    trial = seed_documents(app_conn, {REPORT: WITH_DECLARATION})
+    check(app_conn, Reader({"F4": [(DECLARATION, "other")]}), trial, ANNEX)
+    assert public.get(f"/api/results/{CT}").json()["only_study_report"] is True

@@ -33,8 +33,8 @@ How does another program, such as an MCP server for AI assistants, get TrialWatc
 
 We choose B. `/api/recruiting` takes the parameters of `/find`; `/api/results/<EU number>` gives the 24 items of a
 trial's published result with their quotes. They are open to anyone, since the pages are. A pending trial (ADR-013)
-is not found; a withdrawn result says that it was withdrawn and why, without its items. A search is as private as on
-`/find` (ADR-008).
+is not found; a withdrawn result says that it was withdrawn and why, and nothing of what the check found. An
+answer found only in the study report says so, as on the page. A search is as private as on `/find` (ADR-008).
 
 ## Consequences
 

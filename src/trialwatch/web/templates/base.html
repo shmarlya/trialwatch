@@ -37,6 +37,10 @@
   .retrieval { padding: 4px 0; border-bottom: 1px solid var(--line); }
   .retrieval:last-child { border-bottom: 0; }
   ol.endpoints { margin: 0; padding-left: 18px; }
+  .not-for-people { position: absolute; left: -9999px; }
+  .user-report { margin-bottom: var(--sp-3); }
+  .user-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details.erase summary { cursor: pointer; color: var(--muted); }
   details.prompt { margin-top: 16px; }
   details.prompt summary { cursor: pointer; }
   details.prompt pre { margin-top: 10px; }
@@ -66,6 +70,7 @@
       {% if can("view.internal") %}{{ nav("/gold", "Gold") }}{% endif %}
       {% if can("job.view") %}{{ nav("/admin/jobs", "Jobs") }}{% endif %}
       {% if can("spend.view") %}{{ nav("/admin/spend", "Spend") }}{% endif %}
+      {% if can("report.handle") %}{{ nav("/admin/reports", "User reports" ~ (" (" ~ open_user_reports ~ ")" if open_user_reports else "")) }}{% endif %}
       {% if can("user.manage") %}{{ nav("/admin/users", "Users") }}{% endif %}
       {% if can("ops.view") %}{{ nav("/admin/health", "Health") }}{% endif %}
     </nav>
@@ -87,6 +92,7 @@
 </main>
 <footer class="app-footer small muted">
   Alpha version: results and features may change or be wrong. · <a href="/faq">How it works</a> ·
+  {% if takes_reports %}<a href="/privacy">Privacy</a> ·{% endif %}
   Trial data: EU Clinical Trials Information System (CTIS), European Medicines Agency ·
   Medical concepts: MeSH, U.S. National Library of Medicine ·
   Place data © <a href="https://www.geonames.org">GeoNames</a>, CC BY 4.0

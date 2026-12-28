@@ -19,6 +19,7 @@ ones start from the [template](ADR-template.md).
 | [ADR-011](ADR-011-one-check-the-24-items.md) | One check, the 24 items of Annex IV; the reviewers' three questions are read from its answers | accepted |
 | [ADR-012](ADR-012-no-person-in-a-run.md) | No person in a run: a trial that can't be read counts as not reported | accepted |
 | [ADR-013](ADR-013-pending-trials.md) | An admin can hide a trial while it is looked into (amends ADR-007) | accepted |
+| [ADR-014](ADR-014-reports-from-visitors.md) | Visitors report incorrect data; only admins read it, and it is deleted after 12 months | accepted |
 
 The [AI decision map](ai-decision-map.md) lists the 21 decisions every production AI system has to make, each
 tied to a TrialWatch case and a lab; the [roadmap](roadmap.md) of 2026-11-01 orders them into ADR sessions.

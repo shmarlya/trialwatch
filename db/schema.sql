@@ -37,6 +37,13 @@ CREATE SCHEMA core;
 
 
 --
+-- Name: feedback; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA feedback;
+
+
+--
 -- Name: geo; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -1828,6 +1835,69 @@ ALTER TABLE core.trial_record ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: trial_report; Type: TABLE; Schema: feedback; Owner: -
+--
+
+CREATE TABLE feedback.trial_report (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    trial_id bigint NOT NULL,
+    run_id bigint,
+    email text,
+    message text,
+    status text DEFAULT 'open'::text NOT NULL,
+    closed_at timestamp with time zone,
+    closed_by bigint,
+    note text,
+    erased_at timestamp with time zone,
+    CONSTRAINT trial_report_closed_check CHECK ((((status = 'open'::text) = (closed_at IS NULL)) AND ((closed_at IS NULL) = (closed_by IS NULL)))),
+    CONSTRAINT trial_report_status_check CHECK ((status = ANY (ARRAY['open'::text, 'fixed'::text, 'not an error'::text, 'details deleted'::text])))
+);
+
+
+--
+-- Name: TABLE trial_report; Type: COMMENT; Schema: feedback; Owner: -
+--
+
+COMMENT ON TABLE feedback.trial_report IS 'what a visitor reported as wrong on a trial''s page; personal data, for admins only';
+
+
+--
+-- Name: COLUMN trial_report.run_id; Type: COMMENT; Schema: feedback; Owner: -
+--
+
+COMMENT ON COLUMN feedback.trial_report.run_id IS 'the run whose result the page showed; NULL: it showed none';
+
+
+--
+-- Name: COLUMN trial_report.note; Type: COMMENT; Schema: feedback; Owner: -
+--
+
+COMMENT ON COLUMN feedback.trial_report.note IS 'what the admin who closed it wrote, for admins only';
+
+
+--
+-- Name: COLUMN trial_report.erased_at; Type: COMMENT; Schema: feedback; Owner: -
+--
+
+COMMENT ON COLUMN feedback.trial_report.erased_at IS 'when the email, message and note were deleted';
+
+
+--
+-- Name: trial_report_id_seq; Type: SEQUENCE; Schema: feedback; Owner: -
+--
+
+ALTER TABLE feedback.trial_report ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME feedback.trial_report_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: address_point; Type: TABLE; Schema: geo; Owner: -
 --
 
@@ -2895,6 +2965,14 @@ ALTER TABLE ONLY core.trial_sponsor
 
 
 --
+-- Name: trial_report trial_report_pkey; Type: CONSTRAINT; Schema: feedback; Owner: -
+--
+
+ALTER TABLE ONLY feedback.trial_report
+    ADD CONSTRAINT trial_report_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: address_point address_point_pkey; Type: CONSTRAINT; Schema: geo; Owner: -
 --
 
@@ -3355,6 +3433,20 @@ CREATE INDEX trial_sponsor_organisation_idx ON core.trial_sponsor USING btree (o
 
 
 --
+-- Name: trial_report_status_idx; Type: INDEX; Schema: feedback; Owner: -
+--
+
+CREATE INDEX trial_report_status_idx ON feedback.trial_report USING btree (status, created_at DESC);
+
+
+--
+-- Name: trial_report_trial_idx; Type: INDEX; Schema: feedback; Owner: -
+--
+
+CREATE INDEX trial_report_trial_idx ON feedback.trial_report USING btree (trial_id);
+
+
+--
 -- Name: address_point_latitude_idx; Type: INDEX; Schema: geo; Owner: -
 --
 
@@ -3709,6 +3801,13 @@ CREATE TRIGGER trial_source_audit AFTER INSERT OR DELETE OR UPDATE ON core.trial
 --
 
 CREATE TRIGGER trial_sponsor_audit AFTER INSERT OR DELETE OR UPDATE ON core.trial_sponsor FOR EACH ROW EXECUTE FUNCTION core.audit('trial_id,organisation_id');
+
+
+--
+-- Name: trial_report trial_report_audit; Type: TRIGGER; Schema: feedback; Owner: -
+--
+
+CREATE TRIGGER trial_report_audit AFTER INSERT OR DELETE OR UPDATE ON feedback.trial_report FOR EACH ROW EXECUTE FUNCTION core.audit('id', 'email,message,note');
 
 
 --
@@ -4445,6 +4544,30 @@ ALTER TABLE ONLY core.trial_sponsor
 
 
 --
+-- Name: trial_report trial_report_closed_by_fkey; Type: FK CONSTRAINT; Schema: feedback; Owner: -
+--
+
+ALTER TABLE ONLY feedback.trial_report
+    ADD CONSTRAINT trial_report_closed_by_fkey FOREIGN KEY (closed_by) REFERENCES core.actor(id);
+
+
+--
+-- Name: trial_report trial_report_run_id_fkey; Type: FK CONSTRAINT; Schema: feedback; Owner: -
+--
+
+ALTER TABLE ONLY feedback.trial_report
+    ADD CONSTRAINT trial_report_run_id_fkey FOREIGN KEY (run_id) REFERENCES checks.run(id);
+
+
+--
+-- Name: trial_report trial_report_trial_id_fkey; Type: FK CONSTRAINT; Schema: feedback; Owner: -
+--
+
+ALTER TABLE ONLY feedback.trial_report
+    ADD CONSTRAINT trial_report_trial_id_fkey FOREIGN KEY (trial_id) REFERENCES core.trial(id);
+
+
+--
 -- Name: country_name country_name_iso2_fkey; Type: FK CONSTRAINT; Schema: geo; Owner: -
 --
 
@@ -4611,4 +4734,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261208120000'),
     ('20261227110000'),
     ('20261228130000'),
-    ('20261228150000');
+    ('20261228150000'),
+    ('20261228170000');

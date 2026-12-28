@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "components.html" import pager, tabs as tab_bar %}
+{% from "macros.html" import when %}
+{% block title %}Reports from users · TrialWatch{% endblock %}
+{% block content %}
+<h1>Reports from users</h1>
+<p class="sub">What visitors say is incorrect on a trial's page. A report changes nothing by itself. Set the trial to pending to hide it from the public while you look.</p>
+{% if not contact %}<div class="alert warn">The form is off: visitors can't send reports until the privacy page can name a contact. Set <code>TRIALWATCH_PRIVACY_NAME</code> and <code>TRIALWATCH_PRIVACY_EMAIL</code> and restart the website.</div>{% endif %}
+
+{% if pending %}
+<div class="panel">
+  <h3 class="panel-title">Hidden from the public now ({{ pending | length }})</h3>
+  {% for trial in pending %}
+  <div class="stat"><span><a href="/trials/{{ trial.id }}">{{ trial.name }}</a> <span class="small muted">since {{ when(trial.pending_at) }}, by {{ who(trial.pending_by) }}{% if trial.pending_note %}: {{ trial.pending_note }}{% endif %}</span></span>
+    <form method="post" action="/trials/{{ trial.id }}/show"><input type="hidden" name="back" value="/admin/reports"><button class="secondary small">Show it again</button></form></div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{{ tab_bar([("/admin/reports", "Open (" ~ open_reports ~ ")"), ("/admin/reports?tab=closed", "Closed (" ~ closed_reports ~ ")")], "/admin/reports" if still_open else "/admin/reports?tab=closed") }}
+{% for report in rows %}
+<div class="panel user-report">
+  <h3 class="panel-title"><a href="/trials/{{ report.trial_id }}{% if report.run_id %}?run={{ report.run_id }}{% endif %}">{{ report.trial }}</a>
+    {% if report.trial_pending %}<span class="badge error">pending</span>{% endif %}
+    {% if not still_open %}<span class="badge info">{{ report.status }}</span>{% endif %}</h3>
+  {% if report.erased_at %}
+  <p class="muted">The sender's details and message were deleted {{ when(report.erased_at) }}.</p>
+  {% else %}
+  <p class="user-message">{{ report.message }}</p>
+  <p class="small">{% if report.email %}<a href="mailto:{{ report.email }}">{{ report.email }}</a>{% else %}<span class="muted">no email given</span>{% endif %}</p>
+  {% endif %}
+  <p class="small muted">Sent {{ when(report.created_at) }}{% if report.run_id %} · about the result of <a href="/runs/{{ report.run_id }}">run {{ report.run_id }}</a>{% endif %}{% if report.closed_at %} · closed {{ when(report.closed_at) }} by {{ who(report.closed_by) }}{% endif %}{% if report.note %} · {{ report.note }}{% endif %}</p>
+  <div class="actions">
+    {% if not report.trial_pending and still_open %}
+    <form method="post" action="/trials/{{ report.trial_id }}/pending"><input type="hidden" name="back" value="/admin/reports"><input type="hidden" name="note" value="A user reported incorrect data."><button class="small">Set trial to pending</button></form>
+    {% endif %}
+    {% if still_open %}
+    <form class="inline" method="post" action="/admin/reports/{{ report.id }}/close">
+      <select name="outcome" aria-label="Close as">{% for outcome in outcomes %}<option>{{ outcome }}</option>{% endfor %}</select>
+      <input type="text" name="note" placeholder="note for admins (optional)" aria-label="Note"> <button class="secondary small">Close</button>
+    </form>
+    {% endif %}
+    {% if not report.erased_at %}
+    <details class="erase"><summary class="small">Delete the sender's details…</summary>
+      <form method="post" action="/admin/reports/{{ report.id }}/erase"><span class="small">Deletes the email and message{% if report.email %} from every report with this email address{% endif %}{% if still_open %}, and closes what is open{% endif %}. This can't be undone.</span> <button class="danger small">Delete</button></form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<p class="muted">{% if still_open %}No open reports.{% else %}No closed reports.{% endif %}</p>
+{% endfor %}
+{% if pages > 1 %}{{ pager("/admin/reports?tab=" ~ ("open" if still_open else "closed") ~ "&", page, pages, noun="report") }}{% endif %}
+{% endblock %}

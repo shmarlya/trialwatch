@@ -40,11 +40,16 @@ services:
       # The site's public name: requests for any other name are refused (DNS rebinding)
       TRIALWATCH_HOSTS: ${TRIALWATCH_DOMAIN:?}
       # Only Coolify's proxy reaches this service, so its X-Forwarded-* headers are trusted
-      # (the client's address for the sign-in throttle, https for the session cookie)
+      # (https for the session cookie; who connected to it, for the limits on sign-in and reports:
+      # src/trialwatch/web/visitor.py)
       FORWARDED_ALLOW_IPS: "*"
       # The first admin, added at start if no user has this email (ADR-006)
       TRIALWATCH_ADMIN_EMAIL: ${TRIALWATCH_ADMIN_EMAIL:-}
       TRIALWATCH_ADMIN_PASSWORD: ${TRIALWATCH_ADMIN_PASSWORD:-}
+      # Who answers for visitors' personal data, named on /privacy; without both, the form "Report incorrect
+      # data" is off (docs/operations.md)
+      TRIALWATCH_PRIVACY_NAME: ${TRIALWATCH_PRIVACY_NAME:-}
+      TRIALWATCH_PRIVACY_EMAIL: ${TRIALWATCH_PRIVACY_EMAIL:-}
     healthcheck:
       # /healthz answers (the image's own check, with time for the migrations first)
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz', timeout=3)"]

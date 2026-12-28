@@ -46,6 +46,7 @@ from trialwatch.auth import accounts
 from trialwatch.auth import routes as auth_routes
 from trialwatch.checks import routes as checks_routes
 from trialwatch.db import reference as reference_db
+from trialwatch.feedback import routes as feedback_routes
 from trialwatch.gold import routes as gold_routes
 from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
@@ -213,8 +214,8 @@ async def server_error(request: Request, exc: Exception) -> Response:
     reference = telemetry.trace_id()
     if reference is None:
         reference = secrets.token_hex(4)
-    if request.url.path in telemetry.PRIVATE_PATHS:
-        # where it was raised, but not its message: the message may quote what someone searched for
+    if telemetry.is_private(request.url.path):
+        # where it was raised, but not its message: the message may quote what someone searched for or wrote
         frames = "".join(traceback.format_tb(exc.__traceback__))
         log.error(
             "unhandled error, reference %s, on %s %s: %s\n%s",
@@ -269,6 +270,7 @@ PARTS = (
     reports,
     items,
     trials_routes,
+    feedback_routes,
     checks_routes,
     search_routes,
     gold_routes,

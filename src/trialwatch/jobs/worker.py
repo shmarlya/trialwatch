@@ -44,6 +44,7 @@ from trialwatch.db import auth as auth_db
 from trialwatch.db import batches as batches_db
 from trialwatch.db import core
 from trialwatch.db import costs as costs_db
+from trialwatch.db import feedback as feedback_db
 from trialwatch.db import health as health_db
 from trialwatch.db import jobs as jobs_db
 from trialwatch.db import reports as reports_db
@@ -379,6 +380,10 @@ def housekeeping(queue: psycopg.Connection) -> None:
     resumed = jobs_db.resume_held(queue, cap_room(queue))
     if resumed:
         log.info("held jobs resumed: %s", resumed)
+    # what visitors wrote about themselves is deleted 12 months after their report was closed (ADR-014)
+    erased = feedback_db.erase_old(queue)
+    if erased:
+        log.info("deleted the senders' details of %s old reports", erased)
     # what changed while no job ran (a merge, a check run from the command line) reaches the reports within
     # a minute; while a job runs, its heartbeat does this
     refresh_reports(queue)

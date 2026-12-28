@@ -8,6 +8,7 @@
 <p class="sub">{{ row.title or "No registered information yet" }}{% if row.sponsor %} · {{ row.sponsor }}{% endif %}{% if row.status %} · {{ row.status }}{% endif %}</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 <div class="actions">
+  {% if takes_reports and not row.pending_at and (patient or judgement and judgement.published) %}<a class="button secondary" href="/trials/{{ row.id }}/report{% if judgement %}?run={{ judgement.run_id }}{% endif %}">Report incorrect data</a>{% endif %}
   {% if can("trial.transfer") %}{% for transfer in transferable %}
   <form method="post" action="/trials/{{ row.id }}/transfer"><input type="hidden" name="source" value="{{ transfer.source }}"><button class="secondary">{% if transfer.status == "not transferred" %}Transfer evidence{% else %}Transfer again{% endif %} from {{ transfer.source }}</button></form>
   {% endfor %}

@@ -23,6 +23,8 @@ The settings (each read by a function below):
   check turns bad, through which mail server, and as whom (trialwatch.alerts)
 - TRIALWATCH_PRIVACY_NAME / TRIALWATCH_PRIVACY_EMAIL: who answers for visitors' personal data, named on the
   privacy page; without both, visitors can't report incorrect data (trialwatch.feedback)
+- TRIALWATCH_COMPANY_KEYS_SECRET: what the companies' server sends to get the keys that work; without it, nobody
+  gets them (trialwatch.companies)
 """
 
 import os
@@ -202,6 +204,19 @@ def privacy_contact() -> PrivacyContact | None:
     if not name or not email:
         return None
     return PrivacyContact(name, email)
+
+
+# A shorter secret could be guessed; it counts as none
+SHORTEST_KEYS_SECRET = 32
+
+
+def company_keys_secret() -> str | None:
+    """What the companies' server must send to get their keys' fingerprints: TRIALWATCH_COMPANY_KEYS_SECRET; None
+    when unset or too short."""
+    configured = os.environ.get("TRIALWATCH_COMPANY_KEYS_SECRET", "").strip()
+    if len(configured) < SHORTEST_KEYS_SECRET:
+        return None
+    return configured
 
 
 def alert_recipients() -> list[str]:

@@ -1,6 +1,6 @@
 \restrict dbmate
 
--- Dumped from database version 18.6
+-- Dumped from database version 18.7
 -- Dumped by pg_dump version 18.6
 
 SET statement_timeout = 0;
@@ -27,6 +27,13 @@ CREATE SCHEMA auth;
 --
 
 CREATE SCHEMA checks;
+
+
+--
+-- Name: companies; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA companies;
 
 
 --
@@ -1051,6 +1058,85 @@ CREATE TABLE checks.step (
 
 
 --
+-- Name: access_key; Type: TABLE; Schema: companies; Owner: -
+--
+
+CREATE TABLE companies.access_key (
+    id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    key_sha256 bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    ended_at timestamp with time zone,
+    ended_by bigint,
+    CONSTRAINT access_key_ended_check CHECK (((ended_at IS NULL) = (ended_by IS NULL))),
+    CONSTRAINT access_key_key_sha256_check CHECK ((length(key_sha256) = 32))
+);
+
+
+--
+-- Name: TABLE access_key; Type: COMMENT; Schema: companies; Owner: -
+--
+
+COMMENT ON TABLE companies.access_key IS 'every key a company got, as its SHA-256: the key itself is shown once and never stored';
+
+
+--
+-- Name: COLUMN access_key.ended_at; Type: COMMENT; Schema: companies; Owner: -
+--
+
+COMMENT ON COLUMN companies.access_key.ended_at IS 'when an admin revoked or replaced it; NULL: it works';
+
+
+--
+-- Name: access_key_id_seq; Type: SEQUENCE; Schema: companies; Owner: -
+--
+
+ALTER TABLE companies.access_key ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME companies.access_key_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: company; Type: TABLE; Schema: companies; Owner: -
+--
+
+CREATE TABLE companies.company (
+    id bigint NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    created_by bigint NOT NULL,
+    CONSTRAINT company_name_check CHECK (((name = btrim(name)) AND ((length(name) >= 1) AND (length(name) <= 100)) AND (name !~ '[[:cntrl:]]'::text)))
+);
+
+
+--
+-- Name: TABLE company; Type: COMMENT; Schema: companies; Owner: -
+--
+
+COMMENT ON TABLE companies.company IS 'companies that may get an access key; for admins only';
+
+
+--
+-- Name: company_id_seq; Type: SEQUENCE; Schema: companies; Owner: -
+--
+
+ALTER TABLE companies.company ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME companies.company_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: actor; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -1499,20 +1585,6 @@ ALTER TABLE core.llm_call ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
--- Name: organisation_id_seq; Type: SEQUENCE; Schema: core; Owner: -
---
-
-ALTER TABLE core.organisation ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME core.organisation_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-
---
 -- Name: log_event; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -1579,6 +1651,20 @@ COMMENT ON TABLE core.metric_point IS 'each minute''s counters, histograms and g
 
 ALTER TABLE core.metric_point ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME core.metric_point_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: organisation_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.organisation ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.organisation_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -2661,6 +2747,30 @@ ALTER TABLE ONLY checks.step
 
 
 --
+-- Name: access_key access_key_key_sha256_key; Type: CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.access_key
+    ADD CONSTRAINT access_key_key_sha256_key UNIQUE (key_sha256);
+
+
+--
+-- Name: access_key access_key_pkey; Type: CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.access_key
+    ADD CONSTRAINT access_key_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: company company_pkey; Type: CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.company
+    ADD CONSTRAINT company_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: actor actor_kind_name_key; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -3216,6 +3326,20 @@ CREATE INDEX run_job_idx ON checks.run USING btree (job_id);
 
 
 --
+-- Name: access_key_working_idx; Type: INDEX; Schema: companies; Owner: -
+--
+
+CREATE UNIQUE INDEX access_key_working_idx ON companies.access_key USING btree (company_id) WHERE (ended_at IS NULL);
+
+
+--
+-- Name: company_name_idx; Type: INDEX; Schema: companies; Owner: -
+--
+
+CREATE UNIQUE INDEX company_name_idx ON companies.company USING btree (lower(name));
+
+
+--
 -- Name: audit_log_actor_idx; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -3594,6 +3718,20 @@ CREATE TRIGGER report_change AFTER UPDATE OF finished_at ON checks.run FOR EACH 
 
 
 --
+-- Name: access_key access_key_audit; Type: TRIGGER; Schema: companies; Owner: -
+--
+
+CREATE TRIGGER access_key_audit AFTER INSERT OR DELETE OR UPDATE ON companies.access_key FOR EACH ROW EXECUTE FUNCTION core.audit('id', 'key_sha256');
+
+
+--
+-- Name: company company_audit; Type: TRIGGER; Schema: companies; Owner: -
+--
+
+CREATE TRIGGER company_audit AFTER INSERT OR DELETE OR UPDATE ON companies.company FOR EACH ROW EXECUTE FUNCTION core.audit('id');
+
+
+--
 -- Name: actor actor_audit; Type: TRIGGER; Schema: core; Owner: -
 --
 
@@ -3957,6 +4095,38 @@ ALTER TABLE ONLY checks.step
 
 ALTER TABLE ONLY checks.step
     ADD CONSTRAINT step_trial_id_fkey FOREIGN KEY (trial_id) REFERENCES core.trial(id);
+
+
+--
+-- Name: access_key access_key_company_id_fkey; Type: FK CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.access_key
+    ADD CONSTRAINT access_key_company_id_fkey FOREIGN KEY (company_id) REFERENCES companies.company(id);
+
+
+--
+-- Name: access_key access_key_created_by_fkey; Type: FK CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.access_key
+    ADD CONSTRAINT access_key_created_by_fkey FOREIGN KEY (created_by) REFERENCES core.actor(id);
+
+
+--
+-- Name: access_key access_key_ended_by_fkey; Type: FK CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.access_key
+    ADD CONSTRAINT access_key_ended_by_fkey FOREIGN KEY (ended_by) REFERENCES core.actor(id);
+
+
+--
+-- Name: company company_created_by_fkey; Type: FK CONSTRAINT; Schema: companies; Owner: -
+--
+
+ALTER TABLE ONLY companies.company
+    ADD CONSTRAINT company_created_by_fkey FOREIGN KEY (created_by) REFERENCES core.actor(id);
 
 
 --
@@ -4735,4 +4905,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227110000'),
     ('20261228130000'),
     ('20261228150000'),
-    ('20261228170000');
+    ('20261228170000'),
+    ('20261229190000');

@@ -77,6 +77,12 @@
   ("New password", "Set another password for the user."),
 ] %}
 
+{% set COMPANIES_LEGEND = [
+  ("Key", "works, or revoked. The key itself is not kept: a company that lost it needs a new one."),
+  ("Replace", "Makes a new key and ends the one the company has now."),
+  ("Revoke", "Ends the key; the company stays in the list."),
+] %}
+
 {% set ROLES_LEGEND = [
   ("✓", "The role may do it; public is anyone not signed in."),
 ] %}

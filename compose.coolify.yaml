@@ -50,6 +50,9 @@ services:
       # data" is off (docs/operations.md)
       TRIALWATCH_PRIVACY_NAME: ${TRIALWATCH_PRIVACY_NAME:-}
       TRIALWATCH_PRIVACY_EMAIL: ${TRIALWATCH_PRIVACY_EMAIL:-}
+      # What the companies' server sends to get the keys made on /admin/companies: a random text of 32 characters or
+      # more, the same there; empty: it gets none (docs/operations.md)
+      TRIALWATCH_COMPANY_KEYS_SECRET: ${TRIALWATCH_COMPANY_KEYS_SECRET:-}
     healthcheck:
       # /healthz answers (the image's own check, with time for the migrations first)
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz', timeout=3)"]

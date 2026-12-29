@@ -122,6 +122,9 @@ worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafa
    - for sign-in: `TRIALWATCH_ADMIN_EMAIL`, `TRIALWATCH_ADMIN_PASSWORD` (the first admin, 12+ characters);
    - for reports of incorrect data: `TRIALWATCH_PRIVACY_NAME`, `TRIALWATCH_PRIVACY_EMAIL` (who answers for visitors'
      personal data, shown publicly on `/privacy`; without both, the form and the page are off);
+   - for companies' access keys, made on `/admin/companies` (ADR-016): `TRIALWATCH_COMPANY_KEYS_SECRET`, a random text of
+     32 characters or more (`openssl rand -hex 32`), the same as in the settings of the companies' server; without it
+     that server gets no keys;
    - for checks and AI tags: `ANTHROPIC_API_KEY`;
    - optional: `TRIALWATCH_TAG` (default `latest`; `sha-<commit>` pins one), `POSTGRES_USER` and `POSTGRES_DB`
      (both `trialwatch`).
@@ -503,6 +506,7 @@ erDiagram
 | `core.llm_call` | every model call, one row each, failed ones too: model asked and model that answered, operation (check, annotate), run, trial, call number, job, the request as sent (no system prompt; files by sha256), the answer, stop reason, latency, error, the provider's request id, and each billed attempt priced (more than one after a fallback, or a refusal in a batch asked again directly) with their sums: tokens, cost, attempts on an unpriced model; tier (direct or batch), its batch and its custom id there |
 | `core.llm_batch`, `core.llm_batch_item` | each Message Batch a run sent (ADR-009): Anthropic's id, operation, job, run, round, status, estimated cost, Anthropic's counts, when sent, ended and collected; and its requests: custom id (the sha256 of the request), trial, call number, model, and the call it was recorded as |
 | `feedback.trial_report` | what visitors reported as incorrect (ADR-014): trial, run shown, email, message, status, who closed it and when, `erased_at`; the audit log has none of the personal columns |
+| `companies.company`, `companies.access_key` | companies with access keys (ADR-016): name, who added it; each key it got as its SHA-256 (left out of the audit log), who made and who ended it; one key per company works at most |
 | `core.app_setting` | settings an admin changes (audited): `spend.monthly_cap_usd` |
 | `core.backup` | each nightly backup: file, size in bytes, when ([backups](#backups)) |
 | `core.metric_point`, `core.log_event` | what the web server and the worker record about themselves each minute: counters, histograms and gauges (kept 90 days), warnings and errors (30 days), for [Health](#health) |

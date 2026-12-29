@@ -1,0 +1,25 @@
+# The production stack (compose.coolify.yaml) in a Claude cloud session, on the code of this checkout.
+# Start it with ops/cloud/up.sh. It keeps production's Postgres 18, images, limits and start-up; what differs:
+# - web and worker run the published image with this branch's code and migrations mounted over the image's own.
+#   A branch that changes uv.lock or the Dockerfile needs a newly built image instead.
+# - the database and the site are published on localhost, for `uv run` and the tests
+# - no model key and no alert emails, whatever the environment holds
+services:
+  web:
+    ports:
+      - "127.0.0.1:8010:8010"
+    environment:
+      ANTHROPIC_API_KEY: ""
+    volumes: &checkout
+      - ./src/trialwatch:/app/.venv/lib/python3.13/site-packages/trialwatch:ro
+      - ./db/migrations:/app/db/migrations:ro
+      - ./data/gold:/app/data/gold:ro
+  worker:
+    environment:
+      ANTHROPIC_API_KEY: ""
+      TRIALWATCH_ALERT_EMAIL: ""
+      TRIALWATCH_SMTP_URL: ""
+    volumes: *checkout
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"

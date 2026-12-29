@@ -6,8 +6,8 @@ step-by-step trace of each trial it judged.
 
 Started by `trialwatch web`. This module puts the app together: the requests it answers, the error
 pages, health, and each part's routes (trials/routes.py, checks/routes.py, search/routes.py,
-gold/routes.py, sources/routes.py, jobs/routes.py, auth/routes.py, web/home.py), which share
-web/deps.py. Pages are rendered on the server from templates/; the only scripts are the job page's
+gold/routes.py, sources/routes.py, jobs/routes.py, auth/routes.py, companies/routes.py, web/home.py),
+which share web/deps.py. Pages are rendered on the server from templates/; the only scripts are the job page's
 polling of its own progress and small conveniences (scroll to a quote). All SQL is in trialwatch.db.
 
 Who may do what is the action → role chart in trialwatch.auth.actions (ADR-006). Anyone not signed in
@@ -45,6 +45,7 @@ from trialwatch import config, db, telemetry
 from trialwatch.auth import accounts
 from trialwatch.auth import routes as auth_routes
 from trialwatch.checks import routes as checks_routes
+from trialwatch.companies import routes as companies_routes
 from trialwatch.db import reference as reference_db
 from trialwatch.feedback import routes as feedback_routes
 from trialwatch.gold import routes as gold_routes
@@ -278,6 +279,7 @@ PARTS = (
     sources_routes,
     jobs_routes,
     auth_routes,
+    companies_routes,
     health_page,
 )
 

@@ -41,6 +41,7 @@
   .user-report { margin-bottom: var(--sp-3); }
   .user-message { white-space: pre-wrap; overflow-wrap: anywhere; }
   details.erase summary { cursor: pointer; color: var(--muted); }
+  .new-key { overflow-wrap: anywhere; user-select: all; }
   details.prompt { margin-top: 16px; }
   details.prompt summary { cursor: pointer; }
   details.prompt pre { margin-top: 10px; }
@@ -71,6 +72,7 @@
       {% if can("job.view") %}{{ nav("/admin/jobs", "Jobs") }}{% endif %}
       {% if can("spend.view") %}{{ nav("/admin/spend", "Spend") }}{% endif %}
       {% if can("report.handle") %}{{ nav("/admin/reports", "User reports" ~ (" (" ~ open_user_reports ~ ")" if open_user_reports else "")) }}{% endif %}
+      {% if can("company.manage") %}{{ nav("/admin/companies", "Companies") }}{% endif %}
       {% if can("user.manage") %}{{ nav("/admin/users", "Users") }}{% endif %}
       {% if can("ops.view") %}{{ nav("/admin/health", "Health") }}{% endif %}
     </nav>

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "staff_legends.html" import COMPANIES_LEGEND %}
+{% from "components.html" import data_table %}
+{% from "macros.html" import when %}
+{% block title %}Companies · TrialWatch{% endblock %}
+{% block content %}
+<h1>Companies</h1>
+<p class="sub">Who may connect an AI assistant to TrialWatch, each with a key of its own. A new, replaced or revoked key takes effect within a minute.</p>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if not keys_can_be_asked_for %}<div class="alert warn">Keys made here don't work yet: set <code>TRIALWATCH_COMPANY_KEYS_SECRET</code> ({{ shortest_secret }} characters or more) to the same value for this website and for the companies' server, and restart both.</div>{% endif %}
+{% if key %}
+<div class="alert success" role="status">
+  <p><b>The key of {{ made_for }}</b>, shown only now. Copy it and give it to the company:</p>
+  <p><code class="new-key">{{ key }}</code></p>
+</div>
+{% endif %}
+
+{% if rows %}
+{% call data_table(legend=COMPANIES_LEGEND) %}
+  <tr><th>Company</th><th>Added</th><th>Key</th><th>Change</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td>{{ row.name }}</td>
+    <td class="small">{{ when(row.created_at) }} by {{ who(row.created_by) }}</td>
+    <td class="small">
+      {% if row.has_working_key %}<span class="badge full">works</span> made {{ when(row.key_created_at) }}
+      {% elif row.key_id %}<span class="badge none">revoked</span> {{ when(row.key_ended_at) }} by {{ who(row.key_ended_by) }}
+      {% else %}<span class="badge none">none</span>{% endif %}
+    </td>
+    <td>
+      {% if row.has_working_key %}
+      <details class="erase"><summary class="small">Replace the key…</summary>
+        <form method="post" action="/admin/companies/{{ row.id }}/key"><input type="hidden" name="replaces" value="{{ row.key_id }}"><span class="small">The key it has now stops working.</span> <button class="secondary small">Replace</button></form>
+      </details>
+      <details class="erase"><summary class="small">Revoke the key…</summary>
+        <form method="post" action="/admin/companies/{{ row.id }}/revoke"><input type="hidden" name="key_id" value="{{ row.key_id }}"><span class="small">The company can't connect until you make it a new key.</span> <button class="danger small">Revoke</button></form>
+      </details>
+      {% else %}
+      <form method="post" action="/admin/companies/{{ row.id }}/key"><button class="secondary small">Make a new key</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{% else %}
+<p class="muted">No companies yet.</p>
+{% endif %}
+
+<h2>Add a company</h2>
+<form class="panel step narrow" method="post" action="/admin/companies">
+  <label>Name<input type="text" name="name" maxlength="{{ longest_name }}" autocomplete="off" required></label>
+  <button>Add and make its key</button>
+</form>
+{% endblock %}

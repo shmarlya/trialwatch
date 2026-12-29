@@ -58,6 +58,7 @@ ACTIONS = (
     Action("job.retry", "Try a failed, cancelled or held job again now", (ADMIN,)),
     Action("schedule.edit", "Change when scheduled jobs run, switch them on or off, start one now", (ADMIN,)),
     Action("spend.cap.set", "Set the monthly spending cap for automatic checks", (ADMIN,)),
+    Action("company.manage", "Add companies, make, replace and revoke their access keys (/admin/companies)", (ADMIN,)),
     Action("user.manage", "Add users, change their role or password, disable them; see this chart", (ADMIN,)),
     Action("ops.view", "See TrialWatch's own health (/admin/health: checks, timings, warnings and errors) and, on "
            "a server of our own, Grafana (/grafana/)",

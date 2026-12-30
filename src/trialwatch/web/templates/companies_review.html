@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "components.html" import badge, data_table %}
+{% from "companies_macros.html" import company_tabs, link_preview, ask_for_review, or_write_to %}
+{% set title = "Results review for ClinicalTrials.gov · TrialWatch" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{{ link_preview(title, "ClinicalTrials.gov sent your trial results back? Get a list of what to correct, with suggested wording. Free for the first five companies, as a test.") }}{% endblock %}
+{% block content %}
+{{ company_tabs("/companies/results-review") }}
+<section class="hero">
+  <div>
+    {{ badge("Test, free for the first five companies", "undecided") }}
+    <h1>ClinicalTrials.gov sent your results back?</h1>
+    <p class="lead">We read your results and the reviewers' comments. You get a list of what to correct, with suggested
+      wording for each point.</p>
+    <p class="hero-actions">{{ ask_for_review(contact) }} {{ or_write_to(contact) }}</p>
+  </div>
+  <section class="panel" aria-labelledby="condition">
+    <h2 class="panel-title" id="condition">Before you say yes</h2>
+    <p>This is a test, and it can fail. We may miss problems or get something wrong, and the reviewers may send your
+      results back again. You decide what to change, and you stay responsible for what you send.</p>
+    <p class="small muted more">No company has used this service yet. That is why it is free.</p>
+  </section>
+</section>
+
+<h2>Most first versions come back</h2>
+<div class="grid glance">
+  <section class="panel"><p class="figure">10%</p>
+    <p class="small muted">of companies that posted results for one trial passed the review with their first version</p></section>
+  <section class="panel"><p class="figure">62 days</p>
+    <p class="small muted">or more is what half of them needed from their first version to the one that passed</p></section>
+  <section class="panel"><p class="figure">25 days</p>
+    <p class="small muted">is <a href="https://research.washington.edu/research/hsd/clinical-trials/how-to-report-clinical-trial-results/" rel="noreferrer">the time you have</a>
+      to correct results after the reviewers' comments</p></section>
+</div>
+<p class="small muted">The first two figures are our own count from ClinicalTrials.gov, made on 30 December 2026: 594
+  companies that had results posted for exactly one trial since 1 December 2025.</p>
+
+<h2>How it works</h2>
+<ol class="steps">
+  <li><b>You send us the trial number.</b> Nothing else: please don't send unpublished documents.</li>
+  <li><b>We read what is public.</b> That is your results with the reviewers' comments on ClinicalTrials.gov. If the
+    trial also has results in the EU register, we add what they lack of the 24 items EU law asks for.</li>
+  <li><b>You get the list.</b> Each point says where the problem is, what to correct and how you could word it.</li>
+  <li><b>You correct and send your results again.</b> If they come back once more, you get a second list.</li>
+</ol>
+
+<h2>What the list looks like</h2>
+<p class="small muted">An invented example. It is not from a real trial.</p>
+{% call data_table(class="stack", sortable=false, label="An invented example of the list") %}
+  <tr><th>Where</th><th>What to correct</th><th>Suggested wording</th></tr>
+  <tr><td data-label="Where">Primary outcome, time frame</td>
+    <td data-label="What to correct">“End of study” does not say when each participant was measured.</td>
+    <td data-label="Suggested wording">“Baseline and Week 24”</td></tr>
+  <tr><td data-label="Where">Primary outcome, description</td>
+    <td data-label="What to correct">The score has no range, and nothing says whether a high score is good or bad.</td>
+    <td data-label="Suggested wording">“Total score from 0 to 52. A higher score means worse symptoms.”</td></tr>
+  <tr><td data-label="Where">Adverse events, participants at risk</td>
+    <td data-label="What to correct">52 participants are at risk, but only 48 started treatment.</td>
+    <td data-label="Suggested wording">“48”, with the note “All participants who took at least one dose”</td></tr>
+{% endcall %}
+
+<h2>Good to know</h2>
+<div class="grid offers">
+  <section class="panel">
+    <h3>What we ask in return</h3>
+    <p>A 20-minute call once the reviewers have answered, and your permission to publish how many rounds it took. We name
+      your company only if you agree.</p>
+  </section>
+  <section class="panel">
+    <h3>Who writes the list</h3>
+    <p>An AI model, Anthropic's Claude, drafts it. A point can be wrong or missing, so somebody who knows your trial has
+      to check each one before you use it.</p>
+  </section>
+  <section class="panel">
+    <h3>What we can't do</h3>
+    <p>We can't help if ClinicalTrials.gov doesn't show your results and the comments publicly. We don't send results for
+      you, give legal advice or promise that the reviewers accept them.</p>
+  </section>
+</div>
+{% if contact %}<p class="hero-actions closing">{{ ask_for_review(contact) }} {{ or_write_to(contact) }}</p>{% endif %}
+{% endblock %}

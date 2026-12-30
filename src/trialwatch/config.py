@@ -22,7 +22,8 @@ The settings (each read by a function below):
 - TRIALWATCH_ALERT_EMAIL / TRIALWATCH_SMTP_URL / TRIALWATCH_ALERT_FROM: who the worker emails when a health
   check turns bad, through which mail server, and as whom (trialwatch.alerts)
 - TRIALWATCH_PRIVACY_NAME / TRIALWATCH_PRIVACY_EMAIL: who answers for visitors' personal data, named on the
-  privacy page; without both, visitors can't report incorrect data (trialwatch.feedback)
+  privacy page; without both, visitors can't report incorrect data (trialwatch.feedback). Companies write to the
+  same address (trialwatch.web.for_companies)
 - TRIALWATCH_COMPANY_KEYS_SECRET: what the companies' server sends to get the keys that work; without it, nobody
   gets them (trialwatch.companies)
 """

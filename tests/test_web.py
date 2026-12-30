@@ -322,7 +322,7 @@ def test_the_home_page_has_the_search_and_the_cards_and_the_checked_trials_their
     assert 'checked-trials' not in home and 'id="by-country"' not in home
     assert '<a href="/checked">Trials</a>' in home and 'href="/faq"' in home
     menu = re.findall(r'<a href="(/[a-z]*)"[^>]*>[^<]+</a>', home.split('aria-label="Main"')[1].split("</nav>")[0])
-    assert menu == ["/", "/reports", "/checked", "/faq"]
+    assert menu == ["/", "/reports", "/checked", "/faq", "/companies"]
     checked = public.get("/checked").text
     assert 'class="data-table checked-trials stack" data-sortable' in checked and "What the percentage means" in checked
     for words in ("24 items", "Each item", "nobody took part", "outdated", "withdrawn"):

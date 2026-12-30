@@ -339,3 +339,33 @@ a.card-link .small.muted { color: var(--link); }
 .numbers-table th[scope="row"] { text-transform: none; letter-spacing: 0; font-size: var(--fs-base); color: var(--text); }
 .numbers-table td.num { font-size: var(--fs-base); }
 .numbers-table tr.here > * { background: var(--info-bg); }
+
+/* --- The pages for companies (companies*.html) ----------------------------------------------------------- */
+.hero { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: var(--sp-6); align-items: center;
+        margin: var(--sp-5) 0 var(--sp-6); }
+.hero h1 { font-size: var(--fs-xl); line-height: 1.2; letter-spacing: -.01em; margin: var(--sp-2) 0 var(--sp-3); text-wrap: balance; }
+.lead { font-size: var(--fs-md); color: var(--muted); margin: 0 0 var(--sp-4); max-width: 60ch; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; margin: 0; }
+.hero-actions.closing { margin-top: var(--sp-5); }
+.hero .panel p { margin: 0; }
+.hero .panel p.more { margin-top: var(--sp-3); }
+.offers .panel { display: flex; flex-direction: column; align-items: flex-start; }
+.offers h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-base); }
+.offers .badge + h3 { margin-top: var(--sp-2); }
+.offers p { margin: 0; }
+.offers .offer-link { margin-top: auto; padding-top: var(--sp-3); font-weight: 600; }
+.prose { max-width: 760px; }
+.questions { margin: 0; padding: 0; list-style: none; }
+.questions li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); }
+.questions li:last-child { border-bottom: 0; padding-bottom: 0; }
+.steps { list-style: none; counter-reset: step; margin: 0 0 var(--sp-3); padding: 0; max-width: 760px; }
+.steps li { counter-increment: step; position: relative; padding: 2px 0 var(--sp-4) 40px; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center;
+                    width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: var(--on-primary);
+                    font-weight: 700; font-size: var(--fs-sm); }
+.steps li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 30px; bottom: 4px;
+                                    border-left: 2px solid var(--line); }
+@media (max-width: 760px) {
+  .hero { grid-template-columns: 1fr; gap: var(--sp-5); margin-top: var(--sp-4); }
+  .hero h1 { font-size: 26px; }
+}

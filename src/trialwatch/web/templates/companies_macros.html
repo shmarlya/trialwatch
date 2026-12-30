@@ -1,0 +1,35 @@
+{#- What the pages for companies share: their tabs, what a shared link shows, and the ways to write to us -#}
+{% from "components.html" import tabs %}
+
+{% macro company_tabs(current) -%}
+{{ tabs([("/companies", "Overview"), ("/companies/results-review", "Results review"), ("/companies/ai-assistant", "AI assistant")], current) }}
+{%- endmacro %}
+
+{# For search engines, and for the preview a mail or chat program shows of a link #}
+{% macro link_preview(title, description) -%}
+<meta name="description" content="{{ description }}">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:site_name" content="TrialWatch">
+<meta property="og:type" content="website">
+{%- endmacro %}
+
+{# A button that opens an email to us with its subject and first lines written; nothing when the site names no address #}
+{% macro write_button(contact, text, subject, body) -%}
+{% if contact %}<a class="button" href="mailto:{{ contact.email }}?subject={{ subject | urlencode }}&amp;body={{ body | urlencode }}">{{ text }}</a>{% endif %}
+{%- endmacro %}
+
+{% set REVIEW_SUBJECT = "Free check of our returned results" %}
+{% set REVIEW_BODY = "Trial number on ClinicalTrials.gov (NCT…): \n\nYour name and company: \n\nPlease don't attach unpublished documents.\n" %}
+{% macro ask_for_review(contact) -%}
+{{ write_button(contact, "Ask for a free check", REVIEW_SUBJECT, REVIEW_BODY) }}
+{%- endmacro %}
+
+{% macro ask_for_key(contact) -%}
+{{ write_button(contact, "Ask for a key", "A key for our AI assistant", "Company: \n\nWhich assistant do you use (Claude, Claude Code, another)? \n") }}
+{%- endmacro %}
+
+{# The address itself, for whoever has no email program behind the button #}
+{% macro or_write_to(contact) -%}
+{% if contact %}<span class="small muted">or write to <a href="mailto:{{ contact.email }}">{{ contact.email }}</a></span>{% endif %}
+{%- endmacro %}

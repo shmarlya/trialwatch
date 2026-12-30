@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "components.html" import badge %}
+{% from "companies_macros.html" import company_tabs, link_preview, ask_for_key, or_write_to %}
+{% set title = "TrialWatch in your AI assistant" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{{ link_preview(title, "Connect Claude or another AI assistant to TrialWatch: search the EU trials that recruit now, and see what a trial's published results lack.") }}{% endblock %}
+{% block content %}
+{{ company_tabs("/companies/ai-assistant") }}
+<section class="hero">
+  <div>
+    {{ badge("Live, with a key", "full") }}
+    <h1>Ask your AI assistant about EU clinical trials</h1>
+    <p class="lead">Connect Claude, or another assistant that supports MCP, to TrialWatch. It answers from the EU
+      register's public data and links to each trial's page.</p>
+    <p class="hero-actions">{{ ask_for_key(contact) }} {{ or_write_to(contact) }}</p>
+  </div>
+  <section class="panel" aria-labelledby="questions">
+    <h2 class="panel-title" id="questions">Questions you can ask</h2>
+    <ul class="questions">
+      <li>Which asthma trials recruit within 50 km of Lyon?</li>
+      <li>Which phase 3 trials in Spain take people over 75 with heart failure?</li>
+      <li>Which of the 24 items are missing from the results of our trial 2023-509876-12-00?</li>
+    </ul>
+  </section>
+</section>
+
+<h2>What it does</h2>
+<div class="grid offers">
+  <section class="panel">
+    <h3>Finds recruiting trials</h3>
+    <p>Search by condition, in any EU language, and by place, distance, age, sex and phase. With a place, the nearest
+      trials come first.</p>
+  </section>
+  <section class="panel">
+    <h3>Shows what published results lack</h3>
+    <p>Give an EU trial number and get the missing items as a list of things to fix. It can also show the quotes for the
+      items that are reported.</p>
+  </section>
+</div>
+
+<h2>How to connect</h2>
+<ol class="steps">
+  <li><b>Ask us for a key.</b> Each company gets its own.</li>
+  <li><b>Add TrialWatch to your assistant.</b> In Claude, add a custom connector with the address
+    <code>https://mcp.trialwatch.app/mcp</code> and your key. On a Team or Enterprise plan, an owner does this once for
+    everyone.</li>
+  <li><b>Ask your question.</b> Name TrialWatch in it if the assistant doesn't use it by itself.</li>
+</ol>
+<p class="small muted">Any other assistant or program works if it supports MCP and can send the key in a request header.</p>
+
+<h2>Good to know</h2>
+<div class="grid offers">
+  <section class="panel">
+    <h3>Public data only</h3>
+    <p>It knows what TrialWatch's public pages show. It can't read a draft or a document that is not published.</p>
+  </section>
+  <section class="panel">
+    <h3>What we record</h3>
+    <p>Our log says which company used which of the two functions, and whether it worked. It never says what was asked.</p>
+  </section>
+  <section class="panel">
+    <h3>It can be wrong</h3>
+    <p>An AI reads the results documents, so check the quotes on the trial's page. The search is not medical advice.</p>
+  </section>
+</div>
+{% endblock %}

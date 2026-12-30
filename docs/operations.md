@@ -121,7 +121,8 @@ worker's `cpus: 2.0`: set it to 1.0 and `TRIALWATCH_PDF_READERS` to 1). No Grafa
    - required: `TRIALWATCH_DOMAIN` (e.g. `trialwatch.app`), `POSTGRES_PASSWORD`;
    - for sign-in: `TRIALWATCH_ADMIN_EMAIL`, `TRIALWATCH_ADMIN_PASSWORD` (the first admin, 12+ characters);
    - for reports of incorrect data: `TRIALWATCH_PRIVACY_NAME`, `TRIALWATCH_PRIVACY_EMAIL` (who answers for visitors'
-     personal data, shown publicly on `/privacy`; without both, the form and the page are off);
+     personal data, shown publicly on `/privacy`; without both, the form and the page are off). The pages for
+     companies (`/companies`) show the same address and ask companies to write to it;
    - for companies' access keys, made on `/admin/companies` (ADR-016): `TRIALWATCH_COMPANY_KEYS_SECRET`, a random text of
      32 characters or more (`openssl rand -hex 32`), the same as in the settings of the companies' server; without it
      that server gets no keys;

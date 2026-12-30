@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>{% block title %}TrialWatch{% endblock %}</title>
+{% block head %}{% endblock %}
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/brand.css?v={{ asset_version }}">
 <link rel="stylesheet" href="/static/components.css?v={{ asset_version }}">
@@ -61,6 +62,7 @@
       {{ nav("/reports", "Reports") }}
       {{ nav("/checked", "Trials") }}
       {{ nav("/faq", "FAQ") }}
+      {{ nav("/companies", "For companies") }}
       {% if can("view.internal") %}{{ nav("/sources", "Sources") }}{% endif %}
       {% if can("view") %}
       {{ nav("/trials", "All trials") }}

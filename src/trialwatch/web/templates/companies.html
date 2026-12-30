@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "components.html" import badge %}
+{% from "companies_macros.html" import company_tabs, link_preview %}
+{% set title = "TrialWatch for companies" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{{ link_preview(title, "Find what is missing from your clinical trial results in the EU register, and get help when ClinicalTrials.gov sends your results back.") }}{% endblock %}
+{% block content %}
+{{ company_tabs("/companies") }}
+<section class="hero">
+  <div>
+    <h1>See what your trial results are missing</h1>
+    <p class="lead">EU law asks for 24 items in every summary of trial results. In the US, the reviewers of
+      ClinicalTrials.gov send results back when something is wrong. We show you what to fix.</p>
+    <p class="hero-actions"><a class="button" href="/companies/results-review">Get returned results checked</a>
+      <a class="button secondary" href="/checked">See all EU checks</a></p>
+  </div>
+  <section class="panel" aria-labelledby="look-up">
+    <h2 class="panel-title" id="look-up">Look up your own trials</h2>
+    <form class="col" method="get" action="/checked" role="search">
+      <label>Company name or EU trial number
+        <input type="text" name="q" required maxlength="200" placeholder="2023-509876-12-00"></label>
+      <button>Show our checks</button>
+    </form>
+    {% if total.total %}<p class="small muted more">We have checked the published EU results of {{ "{:,}".format(total.total) }} trials.
+      {{ "{:,}".format(total.complete) }} of them report{% if total.complete == 1 %}s{% endif %} every item that applies.</p>{% endif %}
+  </section>
+</section>
+
+<h2>What we offer</h2>
+<div class="grid offers">
+  <section class="panel">
+    {{ badge("Live, free", "full") }}
+    <h3>Public EU checks</h3>
+    <p>We check the published results of trials in the EU register against the 24 items. For each item we
+      find, you see the quote and its page.</p>
+    <p class="offer-link"><a href="/checked">Browse the checked trials</a></p>
+  </section>
+  <section class="panel">
+    {{ badge("Test, free for five companies", "undecided") }}
+    <h3>Results review</h3>
+    <p>ClinicalTrials.gov sent your results back? You get a list of what to correct, with suggested wording for each
+      point.</p>
+    <p class="offer-link"><a href="/companies/results-review">How the review works</a></p>
+  </section>
+  <section class="panel">
+    {{ badge("Live, with a key", "full") }}
+    <h3>AI assistant connection</h3>
+    <p>Ask Claude or another AI assistant which trials recruit now, or what a trial's published results lack. It
+      answers from TrialWatch's data.</p>
+    <p class="offer-link"><a href="/companies/ai-assistant">What it can answer</a></p>
+  </section>
+</div>
+
+<h2>Who it is for</h2>
+<div class="grid offers">
+  <section class="panel">
+    <h3>Small drug companies</h3>
+    <p>If you post results only once every few years, the rules are new each time. Start with the
+      <a href="/companies/results-review">results review</a>.</p>
+  </section>
+  <section class="panel">
+    <h3>Research organisations and medical writers</h3>
+    <p>You prepare results for several sponsors. Look up what a sponsor's published results lack, here or through your
+      <a href="/companies/ai-assistant">AI assistant</a>.</p>
+  </section>
+  <section class="panel">
+    <h3>Recruitment teams and patient organisations</h3>
+    <p>You need to know which trials are open, and where. Search the {% if recruiting %}{{ "{:,}".format(recruiting) }} {% endif %}trials
+      that recruit now <a href="/find">on the site</a> or through your <a href="/companies/ai-assistant">AI assistant</a>.</p>
+  </section>
+</div>
+
+<h2>Customers get no better public result</h2>
+<div class="prose">
+  <p>TrialWatch publishes what it finds about every trial, with the same rules for every sponsor. Nobody can pay us to
+    change, hide or delay a result. {% if takes_reports %}If a result is wrong, use <b>Report incorrect data</b> on the trial's page. That is
+    free for everyone.{% endif %}</p>
+  <p>Our checks are made by an AI and can be wrong. <a href="/faq">How they work</a></p>
+  {% if contact %}<p>Questions? Write to <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>.</p>{% endif %}
+</div>
+{% endblock %}

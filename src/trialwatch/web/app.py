@@ -6,14 +6,14 @@ step-by-step trace of each trial it judged.
 
 Started by `trialwatch web`. This module puts the app together: the requests it answers, the error
 pages, health, and each part's routes (trials/routes.py, checks/routes.py, search/routes.py,
-gold/routes.py, sources/routes.py, jobs/routes.py, auth/routes.py, companies/routes.py, web/home.py),
-which share web/deps.py. Pages are rendered on the server from templates/; the only scripts are the job page's
+gold/routes.py, sources/routes.py, jobs/routes.py, auth/routes.py, companies/routes.py, web/home.py,
+web/for_companies.py), which share web/deps.py. Pages are rendered on the server from templates/; the only scripts are the job page's
 polling of its own progress and small conveniences (scroll to a quote). All SQL is in trialwatch.db.
 
 Who may do what is the action → role chart in trialwatch.auth.actions (ADR-006). Anyone not signed in
 sees the home page (what TrialWatch is, the trials with a published result with filters, the last and
-next scheduled run, and the money spent on model calls), the sign-in page, and what "view.published"
-opens: a trial with a published judgement and its whole trace, that run, the prompts, the requirement
+next scheduled run, and the money spent on model calls), the pages for companies, the sign-in page, and what
+"view.published" opens: a trial with a published judgement and its whole trace, that run, the prompts, the requirement
 sets and the files a registry gave or a published judgement quotes (ADR-007); and the patient search
 (/find, ADR-008) with the page of each trial that recruits now, judged or not. Every other page and
 every action needs a signed-in admin or moderator whose role the chart allows. Those pages decide once
@@ -53,7 +53,7 @@ from trialwatch.jobs import routes as jobs_routes
 from trialwatch.search import routes as search_routes
 from trialwatch.sources import routes as sources_routes
 from trialwatch.trials import routes as trials_routes
-from trialwatch.web import api, health_page, home, items, reports
+from trialwatch.web import api, for_companies, health_page, home, items, reports
 from trialwatch.web.deps import LOCAL_HOSTS, SignInNeeded, host_name, wants_page, see_other
 
 
@@ -268,6 +268,7 @@ def readyz() -> JSONResponse:
 
 PARTS = (
     home,
+    for_companies,
     reports,
     items,
     api,
